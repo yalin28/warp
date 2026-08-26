@@ -177,6 +177,9 @@ impl UriHost {
                         );
                     });
             }
+            UriHost::Team if FeatureFlag::WarpLite.is_enabled() => {
+                log::info!("Ignoring team URI in Warp Lite: {url}");
+            }
             UriHost::Team => {
                 match url.path_segments().into_iter().flatten().last() {
                     // If the last segment of the URL is "settings", open the team settings page.
@@ -300,6 +303,9 @@ impl UriHost {
                 } else {
                     log::warn!("Failed to open conversation with uri={url}");
                 }
+            }
+            UriHost::Drive if FeatureFlag::WarpLite.is_enabled() => {
+                log::info!("Ignoring Drive URI in Warp Lite: {url}");
             }
             UriHost::Drive => {
                 // We expect the uri to have the ID of the object we are trying to open and the object_type.

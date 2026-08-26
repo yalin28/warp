@@ -9850,10 +9850,15 @@ impl Workspace {
             MenuItemFields::new("Documentation")
                 .with_on_select_action(WorkspaceAction::ViewUserDocs)
                 .into_item(),
-            MenuItemFields::new("Feedback")
-                .with_on_select_action(WorkspaceAction::SendFeedback)
-                .into_item(),
         ]);
+
+        if !FeatureFlag::WarpLite.is_enabled() {
+            items.push(
+                MenuItemFields::new("Feedback")
+                    .with_on_select_action(WorkspaceAction::SendFeedback)
+                    .into_item(),
+            );
+        }
 
         #[cfg(not(target_family = "wasm"))]
         items.push(
@@ -9862,12 +9867,14 @@ impl Workspace {
                 .into_item(),
         );
 
-        items.extend([
-            MenuItemFields::new("Join our Slack community")
-                .with_on_select_action(WorkspaceAction::JoinSlack)
-                .into_item(),
-            MenuItem::Separator,
-        ]);
+        if !FeatureFlag::WarpLite.is_enabled() {
+            items.extend([
+                MenuItemFields::new("Join our Slack community")
+                    .with_on_select_action(WorkspaceAction::JoinSlack)
+                    .into_item(),
+                MenuItem::Separator,
+            ]);
+        }
 
         if self.auth_state.is_anonymous_or_logged_out() {
             items.push(
@@ -9877,33 +9884,35 @@ impl Workspace {
             );
         }
 
-        // Check if the user is on any paid plan to determine whether to show "Billing and Usage" or "Upgrade"
-        let is_on_paid_plan = UserWorkspaces::as_ref(app)
-            .current_workspace()
-            .map(|workspace| workspace.billing_metadata.is_user_on_paid_plan())
-            .unwrap_or(false);
+        if !FeatureFlag::WarpLite.is_enabled() {
+            // Check if the user is on any paid plan to determine whether to show "Billing and Usage" or "Upgrade"
+            let is_on_paid_plan = UserWorkspaces::as_ref(app)
+                .current_workspace()
+                .map(|workspace| workspace.billing_metadata.is_user_on_paid_plan())
+                .unwrap_or(false);
 
-        if is_on_paid_plan {
+            if is_on_paid_plan {
+                items.push(
+                    MenuItemFields::new("Billing and usage")
+                        .with_on_select_action(WorkspaceAction::ShowSettingsPage(
+                            SettingsSection::BillingAndUsage,
+                        ))
+                        .into_item(),
+                );
+            } else {
+                items.push(
+                    MenuItemFields::new("Upgrade")
+                        .with_on_select_action(WorkspaceAction::ShowUpgrade)
+                        .into_item(),
+                );
+            }
+
             items.push(
-                MenuItemFields::new("Billing and usage")
-                    .with_on_select_action(WorkspaceAction::ShowSettingsPage(
-                        SettingsSection::BillingAndUsage,
-                    ))
-                    .into_item(),
-            );
-        } else {
-            items.push(
-                MenuItemFields::new("Upgrade")
-                    .with_on_select_action(WorkspaceAction::ShowUpgrade)
+                MenuItemFields::new("Invite a friend")
+                    .with_on_select_action(WorkspaceAction::ShowReferralSettingsPage)
                     .into_item(),
             );
         }
-
-        items.push(
-            MenuItemFields::new("Invite a friend")
-                .with_on_select_action(WorkspaceAction::ShowReferralSettingsPage)
-                .into_item(),
-        );
 
         if !self.auth_state.is_anonymous_or_logged_out() {
             items.push(
@@ -15130,7 +15139,7 @@ impl Workspace {
             SettingsViewEvent::LaunchNetworkLogging => {
                 self.open_network_log_pane(ctx);
             }
-            SettingsViewEvent::OpenWarpDrive => {
+            SettingsViewEvent::OpenWarpDrive if !FeatureFlag::WarpLite.is_enabled() => {
                 self.close_all_overlays(ctx);
                 self.open_or_toggle_warp_drive(
                     false, /* toggle */
@@ -15139,6 +15148,7 @@ impl Workspace {
                 );
                 ctx.notify();
             }
+            SettingsViewEvent::OpenWarpDrive => {}
             SettingsViewEvent::SignupAnonymousUser => {
                 self.initiate_user_signup(AnonymousUserSignupEntrypoint::SignUpButton, ctx);
             }
@@ -23697,7 +23707,8 @@ impl Workspace {
                 entry_focus: GlobalSearchEntryFocus::Results,
             });
         }
-        if *WarpDriveSettings::as_ref(ctx).enable_warp_drive {
+        if !FeatureFlag::WarpLite.is_enabled() && *WarpDriveSettings::as_ref(ctx).enable_warp_drive
+        {
             views.push(ToolPanelView::WarpDrive);
         }
         views
@@ -24317,7 +24328,7 @@ impl TypedActionView for Workspace {
                 mode: palette_mode,
                 source,
             } => self.toggle_palette(*palette_mode, *source, ctx),
-            ShowUpgrade => {
+            ShowUpgrade if !FeatureFlag::WarpLite.is_enabled() => {
                 send_telemetry_from_ctx!(TelemetryEvent::UserMenuUpgradeClicked, ctx);
 
                 let auth_state = AuthStateProvider::as_ref(ctx).get();
@@ -24330,14 +24341,18 @@ impl TypedActionView for Workspace {
 
                 ctx.open_url(&upgrade_url);
             }
-            ShowReferralSettingsPage => {
+            ShowUpgrade => {}
+            ShowReferralSettingsPage if !FeatureFlag::WarpLite.is_enabled() => {
                 self.show_settings_with_section(Some(SettingsSection::Referrals), ctx);
             }
-            JoinSlack => self.join_slack(ctx),
+            ShowReferralSettingsPage => {}
+            JoinSlack if !FeatureFlag::WarpLite.is_enabled() => self.join_slack(ctx),
+            JoinSlack => {}
             ViewUserDocs => self.view_user_docs(ctx),
             ViewLatestChangelog => self.view_latest_changelog(ctx),
             ViewPrivacyPolicy => self.view_privacy_policy(ctx),
-            SendFeedback => self.send_feedback(ctx),
+            SendFeedback if !FeatureFlag::WarpLite.is_enabled() => self.send_feedback(ctx),
+            SendFeedback => {}
             #[cfg(not(target_family = "wasm"))]
             ViewLogs => self.view_logs(ctx),
             ChangeCursor(cursor) => self.change_cursor(*cursor, ctx),
@@ -24543,7 +24558,9 @@ impl TypedActionView for Workspace {
                 ctx.notify();
             }
             OpenWarpDrive => {
-                if WarpDriveSettings::is_warp_drive_enabled(ctx) {
+                if !FeatureFlag::WarpLite.is_enabled()
+                    && WarpDriveSettings::is_warp_drive_enabled(ctx)
+                {
                     self.open_left_panel_view(&LeftPanelAction::WarpDrive, ctx);
                 }
             }
@@ -26026,7 +26043,9 @@ impl TypedActionView for Workspace {
                 }
             }
             ToggleWarpDrive => {
-                if WarpDriveSettings::is_warp_drive_enabled(ctx) {
+                if !FeatureFlag::WarpLite.is_enabled()
+                    && WarpDriveSettings::is_warp_drive_enabled(ctx)
+                {
                     let is_showing =
                         self.left_panel_view.as_ref(ctx).active_view() == ToolPanelView::WarpDrive;
                     self.toggle_left_panel_view(&LeftPanelAction::WarpDrive, is_showing, ctx);

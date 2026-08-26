@@ -336,6 +336,19 @@ pub enum SettingsSection {
     WarpCloudAgentAPIKeys,
 }
 
+fn is_warp_lite_hidden_settings_section(section: SettingsSection) -> bool {
+    matches!(
+        section,
+        SettingsSection::BillingAndUsage
+            | SettingsSection::CloudEnvironments
+            | SettingsSection::WarpCloudAgentAPIKeys
+            | SettingsSection::Teams
+            | SettingsSection::Referrals
+            | SettingsSection::SharedBlocks
+            | SettingsSection::WarpDrive
+    )
+}
+
 use std::fmt::{self, Display};
 
 use crate::util::bindings::custom_tag_to_keystroke;
@@ -1397,6 +1410,10 @@ impl SettingsView {
             SettingsPage::new(about_page_handle),
         ]);
 
+        if FeatureFlag::WarpLite.is_enabled() {
+            settings_pages.retain(|page| !is_warp_lite_hidden_settings_section(page.section));
+        }
+
         // Build sidebar nav items. Umbrellas group their subpages here and
         // nowhere else, so this list is the only place membership is declared.
         let mut nav_items = vec![
@@ -1438,6 +1455,16 @@ impl SettingsView {
             SettingsNavItem::Page(SettingsSection::About),
         ];
 
+        if FeatureFlag::WarpLite.is_enabled() {
+            nav_items.retain(|item| match item {
+                SettingsNavItem::Page(section) => !is_warp_lite_hidden_settings_section(*section),
+                SettingsNavItem::Umbrella(umbrella) => !umbrella
+                    .subpages
+                    .iter()
+                    .all(|section| is_warp_lite_hidden_settings_section(*section)),
+            });
+        }
+
         if FeatureFlag::WarpControlCli.is_enabled() {
             let shared_blocks_index = nav_items
                 .iter()
@@ -1452,6 +1479,12 @@ impl SettingsView {
         }
 
         let initial_page = match page {
+            Some(section)
+                if FeatureFlag::WarpLite.is_enabled()
+                    && is_warp_lite_hidden_settings_section(section) =>
+            {
+                SettingsSection::Account
+            }
             Some(SettingsSection::Scripting) if !FeatureFlag::WarpControlCli.is_enabled() => {
                 SettingsSection::Account
             }

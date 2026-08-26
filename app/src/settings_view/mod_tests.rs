@@ -66,6 +66,34 @@ fn signed_in_account_without_workspace_shows_free_badge_once() {
     assert!(presentation.show_personal_upgrade);
 }
 
+#[test]
+fn warp_lite_hides_cloud_and_commercial_settings() {
+    let hidden = [
+        SettingsSection::BillingAndUsage,
+        SettingsSection::CloudEnvironments,
+        SettingsSection::WarpCloudAgentAPIKeys,
+        SettingsSection::Teams,
+        SettingsSection::Referrals,
+        SettingsSection::SharedBlocks,
+        SettingsSection::WarpDrive,
+    ];
+    for section in hidden {
+        assert!(is_warp_lite_hidden_settings_section(section));
+    }
+
+    let preserved = [
+        SettingsSection::Account,
+        SettingsSection::Appearance,
+        SettingsSection::Features,
+        SettingsSection::Keybindings,
+        SettingsSection::Privacy,
+        SettingsSection::About,
+    ];
+    for section in preserved {
+        assert!(!is_warp_lite_hidden_settings_section(section));
+    }
+}
+
 // ── MatchData behavior ──────────────────────────────────────────────────────
 
 #[test]

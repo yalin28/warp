@@ -506,6 +506,7 @@ cross_repo_context = []
 codebase_index_persistence = ["full_source_code_embedding"]
 well_known_mcp_ids = []
 factory_mcp = []
+warp_lite = []
 default = [
     "agent_mode",
     "osc_hyperlinks",

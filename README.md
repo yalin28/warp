@@ -102,8 +102,8 @@ git switch -c codex/feat/short-description
 ### M1：功能盘点与入口裁剪
 
 - [x] 建立功能清单，分为“必须保留、暂时隐藏、完全删除、待定”（见 [M1_FEATURE_INVENTORY.md](M1_FEATURE_INVENTORY.md)）。
-- [ ] 盘点 AI、Drive、团队、账户、Billing、Feedback 和 onboarding 入口。
-- [ ] 隐藏不需要的菜单、按钮、设置页、快捷命令和命令面板入口。
+- [x] 盘点 AI、Drive、团队、账户、Billing、Feedback 和 onboarding 入口（见 [M1_FEATURE_INVENTORY.md](M1_FEATURE_INVENTORY.md)）。
+- [ ] 隐藏不需要的菜单、按钮、设置页、快捷命令和命令面板入口。（第一批低风险入口已完成，剩余旁路待审计）
 - [ ] 检查被隐藏功能是否仍会初始化后台服务或订阅事件。
 
 #### M1 参考案例（GitHub forks）

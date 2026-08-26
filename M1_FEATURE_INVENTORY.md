@@ -1,6 +1,6 @@
 # Warp Lite M1 功能清单
 
-状态：盘点基线
+状态：入口盘点完成，第一批低风险入口已裁剪
 
 日期：2026-08-26
 
@@ -85,6 +85,18 @@ M1 暂无项目进入此类。删除前必须先完成：入口隐藏、启动�
 
 隐藏入口时必须以 action/binding 名称为索引继续追踪，避免留下“菜单已隐藏、快捷命令仍可打开”的旁路。
 
+### 分类入口审计结果
+
+| 范围 | 已确认入口与旁路 | 当前取舍 | 后续检查 |
+| --- | --- | --- | --- |
+| AI / Agents | Settings 的 Agents umbrella（Warp Agent、Profiles、MCP、Knowledge、第三方 CLI agents）；`workspace:show_ai_settings_page`；终端 Agent/AI action；Cloud Agent capacity、conversation 和 onboarding modal | 待定，保留本地或 BYO 能力，暂不按“云端功能”整体隐藏 | 区分本地/BYO、第三方 CLI、托管 Agent、云端历史和用量请求；检查 `app/src/ai/` 的启动模型与订阅 |
+| Drive / 共享对象 | `SettingsSection::WarpDrive`、`SharedBlocks`、Cloud platform umbrella；左侧面板；`OpenWarpDrive`、`ViewInWarpDrive`、分享/导入/导出 action；环境变量和 workflow 的 Drive 链接 | 暂时隐藏 | 继续追踪 action、deeplink、恢复会话和 `app/src/drive/` 的后台同步依赖 |
+| 团队 / 账户 / Billing | `Workspace::user_menu_items`；Settings 的 Account、Teams、Billing and usage；`workspace:show_settings_account_page`、Teams、Billing bindings；`RootView` 的 Auth/Account-first 状态机 | Teams、Billing、Referral 暂时隐藏；Account、登录/登出待 M2 确认 | 不把隐藏账户入口误当成停止认证初始化；验证匿名终端、退出登录和后续登录状态迁移 |
+| Feedback / 社区 | 用户菜单 Feedback、Slack、Invite a friend；Resource Center footer 的 Docs、Slack、Feedback；`workspace:send_feedback`、`workspace:link_to_slack`、`workspace:show_invite_modal` | Feedback、Slack、Referral 暂时隐藏；Documentation 是否保留待定 | 同时移除菜单、Resource Center 和命令面板旁路，保留本地日志查看能力 |
+| Onboarding | `RootView` 的 pre-login Agent onboarding、account-first/post-auth onboarding；`Workspace::start_agent_onboarding_tutorial`；HOA one-time modal；`settings/onboarding.rs` 对 AI、Drive、Tab 和 Agent 设置的写入 | 待定，保留必要的本地首次启动流程 | 先确认匿名本地终端的首次启动路径，再决定关闭 Agent/HOA/account-first 哪些分支；不能只隐藏按钮 |
+
+已确认的深链接边界还包括 `SettingsSection::from_slug`、`settings_widget_deeplink_target` 和 `RootView` 的认证状态转换。后续设置页裁剪必须保证：被隐藏页面不会出现在导航、搜索、命令面板或 deeplink 可达路径中；保留页面仍能从会话恢复和合法设置链接打开。
+
 ## 启动阶段的后台初始化审计线索
 
 以下模型当前在 `app/src/lib.rs::initialize_app` 中注册，尚未因为本清单中的初步分类而改变：
@@ -99,10 +111,35 @@ M1 暂无项目进入此类。删除前必须先完成：入口隐藏、启动�
 
 结论：M1 目前只完成“识别并记录”，没有把上述服务误判为可随 UI 一起删除。M1 的入口隐藏完成后，需要逐项回到这里确认：功能隐藏时是否仍初始化、是否订阅事件、是否触发网络请求，以及哪些依赖必须保留给匿名本地终端。
 
+## 第一批入口裁剪实现
+
+`WarpLite` 当前只在 `warp-oss` channel 默认启用，其他 channel 不受影响。第一批实现集中在可逆的入口层：
+
+- 隐藏 Warp Drive 的左侧面板、设置页、相关快捷键和导出命令。
+- 隐藏 Teams、Billing、Referrals、Shared Blocks、Cloud platform 的设置导航、直接打开 binding 和设置页 deeplink 的入口回退。
+- 隐藏 Feedback、Slack、Invite a friend 的用户菜单、Resource Center footer 和命令面板 binding。
+- 保留 Account、Appearance、Features、Keybindings、Privacy、About、Documentation，以及 Agents/Code 设置入口，避免把本地或 BYO 能力与云端功能一并裁剪。
+
+这批改动只处理用户可达入口，没有停止 Drive、Auth、AI 或同步模型的启动初始化，也没有删除云对象恢复、分享/导入等底层 action。Drive、Team 的 URI 和 RootView action 也会在 Warp Lite 边界直接忽略，避免通过外部链接绕过 UI；其余云对象旁路属于下一步的后台行为审计范围。
+
+### M1 启动与订阅审计结论
+
+第一轮代码审计确认，被隐藏的入口仍共享以下全局依赖，M1 暂不贸然跳过注册：
+
+| 依赖 | 当前行为 | M1 取舍 |
+| --- | --- | --- |
+| `AuthStateProvider`、`ServerApiProvider`、`AuthManager` | 启动时建立认证和 API 客户端；匿名终端及后续登录仍依赖它们 | 保留，M2 再拆分认证与请求策略 |
+| `UserWorkspaces`、`TeamUpdateManager` | 团队元数据同时提供 AI policy、workspace context 和部分本地 UI 判断；登录后由 `TeamTesterStatus` 触发轮询 | 保留 singleton，先不停止轮询，避免影响 Agent/BYO 和恢复路径 |
+| `CloudModel`、`UpdateManager`、`SyncQueue` | 云对象缓存、未同步 action、notebook/workflow、设置同步和退出保护共享这些 handle | 保留注册；Drive UI 隐藏不等于可以删除本地缓存和同步状态 |
+| `CloudViewModel`、`AIDocumentModel`、`AgentConversationsModel` | 订阅 `UpdateManager`，分别服务云对象视图、notebook 和 Agent 会话更新 | 保留，需在 AI/云端会话边界明确后再按能力拆分 |
+| `Listener`、`CloudPreferencesSyncer` | 分别监听云对象 websocket 和云端偏好同步；Listener 只有在团队或非 welcome 对象出现后才启动 websocket | M1 记录为网络旁路，M2 统一进入 LocalOnly/网络策略改造 |
+
+结论是：本批入口裁剪已验证“隐藏 UI 不会自动停止后台行为”，但还没有把它误报为离线完成。M1 剩余工作是补齐可观察的启动/订阅验证；停止网络和服务初始化属于 M2 的服务边界。
+
 ## 后续执行顺序
 
-1. 以本清单为基线，补齐 AI、Drive、团队、账户、Billing、Feedback 和 onboarding 的所有入口。
-2. 选择一组明确的“暂时隐藏”入口，统一处理菜单、设置页、快捷命令、命令面板和 deeplink。
+1. 以本清单为基线，补齐 AI、Drive、团队、账户、Billing、Feedback 和 onboarding 的所有入口。（已完成）
+2. 选择一组明确的“暂时隐藏”入口，统一处理菜单、设置页、快捷命令、命令面板和 deeplink。（第一批已完成）
 3. 对被隐藏功能建立初始化/订阅检查，必要时再给启动模型增加条件。
 4. 在 macOS 上验证匿名、断网、首次启动以及终端/标签页/分屏/搜索/会话恢复。
 5. 只有在上述验证通过后，才考虑清理状态或删除实现。
