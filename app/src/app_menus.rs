@@ -151,11 +151,13 @@ fn make_new_app_menu(ctx: &AppContext) -> Menu {
         ))
     }
 
-    menu_items.extend([
-        MenuItem::Separator,
-        updateable_custom_item_without_checkmark(CustomAction::ReferAFriend, ctx),
-        MenuItem::Separator,
-    ]);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        menu_items.extend([
+            MenuItem::Separator,
+            updateable_custom_item_without_checkmark(CustomAction::ReferAFriend, ctx),
+            MenuItem::Separator,
+        ]);
+    }
 
     let preferences_menu_items = vec![
         updateable_custom_item_without_checkmark(CustomAction::ShowSettings, ctx),
@@ -374,9 +376,14 @@ fn make_new_edit_menu(ctx: &AppContext) -> Menu {
 }
 
 fn make_new_view_menu(ctx: &AppContext) -> Menu {
-    let mut items = vec![
-        updateable_custom_item_without_checkmark(CustomAction::ToggleWarpDrive, ctx),
-        MenuItem::Separator,
+    let mut items = vec![];
+    if !FeatureFlag::WarpLite.is_enabled() {
+        items.extend([
+            updateable_custom_item_without_checkmark(CustomAction::ToggleWarpDrive, ctx),
+            MenuItem::Separator,
+        ]);
+    }
+    items.extend([
         updateable_custom_item_without_checkmark(CustomAction::CommandPalette, ctx),
         updateable_custom_item_without_checkmark(CustomAction::NavigationPalette, ctx),
         updateable_custom_item_without_checkmark(CustomAction::LaunchConfigPalette, ctx),
@@ -435,7 +442,7 @@ fn make_new_view_menu(ctx: &AppContext) -> Menu {
             },
             None,
         )),
-    ];
+    ]);
 
     let is_compact_mode = matches!(
         TerminalSettings::handle(ctx)
@@ -565,9 +572,17 @@ fn make_new_blocks_menu(ctx: &AppContext) -> Menu {
         ctx,
     ));
     items.push(MenuItem::Separator);
+    items.push(updateable_custom_item_without_checkmark(
+        CustomAction::CreateBlockPermalink,
+        ctx,
+    ));
+    if !FeatureFlag::WarpLite.is_enabled() {
+        items.push(non_updateable_custom_item(
+            CustomAction::ViewSharedBlocks,
+            ctx,
+        ));
+    }
     items.extend([
-        updateable_custom_item_without_checkmark(CustomAction::CreateBlockPermalink, ctx),
-        non_updateable_custom_item(CustomAction::ViewSharedBlocks, ctx),
         updateable_custom_item_without_checkmark(CustomAction::ToggleBookmarkBlock, ctx),
         updateable_custom_item_without_checkmark(CustomAction::FindWithinBlock, ctx),
         MenuItem::Separator,
@@ -605,11 +620,24 @@ fn make_new_drive_menu(ctx: &AppContext) -> Menu {
         CustomAction::NewTeamEnvVars,
         ctx,
     ));
+    items.push(MenuItem::Separator);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        items.push(updateable_custom_item_without_checkmark(
+            CustomAction::ToggleWarpDrive,
+            ctx,
+        ));
+    }
+    items.push(updateable_custom_item_without_checkmark(
+        CustomAction::SearchDrive,
+        ctx,
+    ));
+    if !FeatureFlag::WarpLite.is_enabled() {
+        items.push(updateable_custom_item_without_checkmark(
+            CustomAction::OpenTeamSettings,
+            ctx,
+        ));
+    }
     items.extend([
-        MenuItem::Separator,
-        updateable_custom_item_without_checkmark(CustomAction::ToggleWarpDrive, ctx),
-        updateable_custom_item_without_checkmark(CustomAction::SearchDrive, ctx),
-        updateable_custom_item_without_checkmark(CustomAction::OpenTeamSettings, ctx),
         updateable_custom_item_without_checkmark(CustomAction::OpenAIFactCollection, ctx),
         updateable_custom_item_without_checkmark(CustomAction::OpenMCPServerCollection, ctx),
     ]);
