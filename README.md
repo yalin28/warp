@@ -1,112 +1,230 @@
-<a href="https://www.warp.dev">
-    <img width="1024" alt="Warp Agentic Development Environment product preview" src="https://github.com/user-attachments/assets/9976b2da-2edd-4604-a36c-8fd53719c6d4" />
-</a>
-&nbsp;
-<p align="center">
-  <a href="https://www.warp.dev"><img height="20" alt="Built with Warp" src="https://raw.githubusercontent.com/warpdotdev/brand-assets/main/Github/Built-With-Warp-Export@2x.png" /></a>
-  &nbsp;
-  <a href="https://oz.warp.dev"><img height="20" alt="Powered by Oz" src="https://raw.githubusercontent.com/warpdotdev/brand-assets/main/Github/Powered-By-Oz-Export@2x.png" /></a>
-</p>
+# Warp Personal Edition
 
-<p align="center">
-  <a href="https://www.warp.dev">Website</a>
-  ·
-  <a href="https://www.warp.dev/code">Code</a>
-  ·
-  <a href="https://www.warp.dev/agents">Agents</a>
-  ·
-  <a href="https://www.warp.dev/terminal">Terminal</a>
-  ·
-  <a href="https://www.warp.dev/drive">Drive</a>
-  ·
-  <a href="https://docs.warp.dev">Docs</a>
-  ·
-  <a href="https://www.warp.dev/blog/how-warp-works">How Warp Works</a>
-</p>
+这是基于 [Warp](https://github.com/warpdotdev/warp) 的个人版本，用于持续进行本地化、功能裁剪和界面调整。
 
-> [!NOTE]
-> OpenAI is the founding sponsor of the new, open-source Warp repository, and the new agentic management workflows are powered by GPT models.
+本项目不是官方 Warp 产品，也不代表 Warp 官方立场。当前目标是先保留稳定的终端能力，再逐步减少不需要的云端功能，建立适合个人使用的版本。
 
-<h1></h1>
+## 当前目标
 
-## About
+- 以 macOS 作为第一阶段的主要验证平台。
+- 保留终端、标签页、分屏、搜索、主题、快捷键和设置等核心能力。
+- 完成简体中文界面，优先覆盖菜单、设置、命令面板和常用提示。
+- 按“隐藏入口 → 停止行为 → 清理状态 → 删除实现”的顺序裁剪功能。
+- 减少不必要的登录、云同步、团队、托管 AI、反馈和后台网络行为。
+- 在功能稳定后，再处理应用名称、图标、Bundle ID、数据目录和发布流程。
 
-[Warp](https://www.warp.dev) is an agentic development environment, born out of the terminal. Use Warp's built-in coding agent, or bring your own CLI agent (Claude Code, Codex, Gemini CLI, and others).
+## 分支关系
 
-## Installation
-
-You can [download Warp](https://www.warp.dev/download) and [read our docs](https://docs.warp.dev/) for platform-specific instructions.
-
-## Warp Contributions Overview Dashboard
-
-Explore [build.warp.dev](https://build.warp.dev) to:
-- Watch thousands of Oz agents triage issues, write specs, implement changes, and review PRs
-- View top contributors and in-flight features
-- Track your own issues with GitHub sign-in
-- Click into active agent sessions in a web-compiled Warp terminal
-
-## Oz for OSS
-
-Maintaining a popular open-source project? [Apply for Oz credits](https://tally.so/r/LZWxqG) to explore [Oz for OSS](https://github.com/warpdotdev/oz-for-oss).
-
-Oz for OSS is our partner program for bringing the same agentic open-source management workflows used in this repository to select partner repositories. We work directly with maintainers to implement workflows for issue triage, PR review, community management, and contributor coordination in a way that fits each project.
-
-## Licensing
-
-Warp's UI framework (the `warpui_core` and `warpui` crates) are licensed under the [MIT license](LICENSE-MIT).
-
-The rest of the code in this repository is licensed under the [AGPL v3](LICENSE-AGPL).
-
-## Open Source & Contributing
-
-Warp's client codebase is open source and lives in this repository. We welcome community contributions and have designed a lightweight workflow to help new contributors get started. For the full contribution flow, read our [CONTRIBUTING.md](CONTRIBUTING.md) guide.
-
-> [!TIP]
-> **Chat with contributors and the Warp team** in the [`#oss-contributors`](https://warpcommunity.slack.com/archives/C0B0LM8N4DB) Slack channel — a good place for ad-hoc questions, design discussion, and pairing with maintainers. New here? [Join the Warp Slack community](https://go.warp.dev/join-preview) first, then jump into `#oss-contributors`.
-
-### Issue to PR
-
-Before filing, [search existing issues](https://github.com/warpdotdev/warp/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc) for your bug or feature request. If nothing exists, [file an issue](https://github.com/warpdotdev/warp/issues/new/choose) using our templates. Security vulnerabilities should be reported privately as described in [CONTRIBUTING.md](CONTRIBUTING.md#reporting-security-issues).
-
-Once filed, a Warp maintainer reviews the issue and may apply a readiness label: [`ready-to-spec`](https://github.com/warpdotdev/warp/issues?q=is%3Aissue+is%3Aopen+label%3Aready-to-spec) signals the design is open for contributors to spec out, and [`ready-to-implement`](https://github.com/warpdotdev/warp/issues?q=is%3Aissue+is%3Aopen+label%3Aready-to-implement) signals the design is settled and code PRs are welcome. Anyone can pick up a labeled issue — mention **@oss-maintainers** on an issue if you'd like it considered for a readiness label.
-
-### Building the Repo Locally
-
-To build and run Warp from source:
-
-```bash
-./script/bootstrap   # platform-specific setup
-./script/run         # build and run Warp
-./script/presubmit   # fmt, clippy, and tests
+```text
+官方仓库
+upstream/master
+        │ fetch
+        ▼
+个人 fork 的同步基线
+origin/master
+        │
+        │ 本地 master 跟踪此分支
+        ▼
+本地同步基线
+master
+        │
+        │ 作为个人版本的开发基线
+        ▼
+本地个人主线
+personal/main
+        │
+        ├── codex/feat/...
+        ├── codex/fix/...
+        ├── codex/refactor/...
+        └── codex/style/...
 ```
 
-See [AGENTS.md](AGENTS.md) for the full engineering guide, including coding style, testing, and platform-specific notes.
+### 分支含义
 
-## Joining the Team
+| 分支 | 用途 | 规则 |
+| --- | --- | --- |
+| `upstream/master` | 官方 Warp 仓库的远端跟踪分支 | 只用于获取上游更新，不直接提交 |
+| `origin/master` | 个人 fork 中的上游同步基线 | 尽量保持与 `upstream/master` 一致 |
+| `master` | 本地同步基线，目前跟踪 `origin/master` | 不放个人功能修改 |
+| `personal/main` | 个人版本的长期主线 | 集成已验证的个人修改 |
+| `codex/*` | 单个功能、修复或重构的短期分支 | 从 `personal/main` 创建，完成后合并回主线 |
 
-Interested in joining the team? See our [open roles](https://www.warp.dev/careers).
+当前 `personal/main` 由上游基线派生，包含个人版本的两次 Metal 构建相关提交。它目前尚未关联远端分支；首次发布时使用：
 
-## Support and Questions
+```bash
+git push -u origin personal/main
+```
 
-1. See our [docs](https://docs.warp.dev/) for a comprehensive guide to Warp's features.
-2. Join our [Slack Community](https://go.warp.dev/join-preview) to connect with other users and get help from the Warp team — contributors hang out in [`#oss-contributors`](https://warpcommunity.slack.com/archives/C0B0LM8N4DB).
-3. Try our [Preview build](https://www.warp.dev/download-preview) to test the latest experimental features.
-4. Mention **@oss-maintainers** on any issue to escalate to the team — for example, if you encounter problems with the automated agents.
+### 同步上游
 
-## Code of Conduct
+先更新官方代码，再更新个人 fork 的同步基线：
 
-We ask everyone to be respectful and empathetic. Warp follows the [Code of Conduct](CODE_OF_CONDUCT.md). To report violations, email warp-coc at warp.dev.
+```bash
+git fetch upstream
 
-## Open Source Dependencies
+git switch master
+git merge --ff-only upstream/master
+git push origin master
+```
 
-We'd like to call out a few of the [open source dependencies](https://docs.warp.dev/help/licenses) that have helped Warp to get off the ground:
+然后将上游变化合并到个人版本：
 
-- [Tokio](https://github.com/tokio-rs/tokio)
-- [NuShell](https://github.com/nushell/nushell)
-- [Fig Completion Specs](https://github.com/withfig/autocomplete)
-- [Warp Server Framework](https://github.com/seanmonstar/warp)
-- [Alacritty](https://github.com/alacritty/alacritty)
-- [Hyper HTTP library](https://github.com/hyperium/hyper)
-- [FontKit](https://github.com/servo/font-kit)
-- [Core-foundation](https://github.com/servo/core-foundation-rs)
-- [Smol](https://github.com/smol-rs/smol)
+```bash
+git switch personal/main
+git merge master
+```
+
+如果 `master` 与 `upstream/master` 已经产生分叉，不要强行覆盖历史；先检查差异，再单独处理冲突。
+
+### 开始一次功能修改
+
+```bash
+git switch personal/main
+git pull
+git switch -c codex/feat/short-description
+```
+
+功能完成后，先运行针对性验证，再合并回 `personal/main`。不要直接在 `master` 上开发个人功能，也不要把多个无关修改混成一个提交。
+
+## 项目计划
+
+### M0：建立可运行基线
+
+- [x] 保留 `master` 作为上游同步基线。
+- [x] 建立 `personal/main` 个人版本主线。
+- [x] 支持没有完整 Xcode Metal 工具链时的构建 fallback。
+- [x] 修正 Metal 工具缺失与 shader 编译失败的判断边界。
+- [x] 通过 `cargo fmt --all -- --check`。
+- [x] 通过 `RUSTC_WRAPPER= cargo check -p warpui`。
+- [ ] 将 `personal/main` 推送到 `origin/personal/main`。
+- [ ] 在本机完成一次应用启动和核心终端操作验证。
+
+### M1：功能盘点与入口裁剪
+
+- [ ] 建立功能清单，分为“必须保留、暂时隐藏、完全删除、待定”。
+- [ ] 盘点 AI、Drive、团队、账户、Billing、Feedback 和 onboarding 入口。
+- [ ] 隐藏不需要的菜单、按钮、设置页、快捷命令和命令面板入口。
+- [ ] 检查被隐藏功能是否仍会初始化后台服务或订阅事件。
+
+### M2：本地优先与网络行为
+
+- [ ] 停止不需要的认证、云同步和后台任务初始化。
+- [ ] 审查遥测、崩溃报告、反馈和自动更新行为。
+- [ ] 验证退出登录、断网和首次启动场景。
+- [ ] 确认离线状态下可以创建终端、打开标签页、分屏、搜索和恢复会话。
+- [ ] 为个人版本建立网络请求与后台服务检查清单。
+
+### M3：简体中文
+
+- [ ] 确定 i18n 资源格式和 fallback 规则。
+- [ ] 先翻译菜单、右键菜单、设置页和命令面板。
+- [ ] 再翻译常用提示、错误信息和保留的 onboarding。
+- [ ] 保留命令、路径、快捷键、模型名和代码片段的原文。
+- [ ] 检查占位符、复数、长文本和中文字体 fallback。
+- [ ] 覆盖中文输入法组合输入和键盘导航。
+
+### M4：界面调整
+
+- [ ] 整理颜色、字体、圆角和间距等设计 token。
+- [ ] 调整设置页、菜单、侧栏和常用终端界面的布局。
+- [ ] 验证浅色/深色、高 DPI、窗口缩放和长中文文本。
+- [ ] 保持鼠标、键盘、快捷键和辅助功能行为正常。
+- [ ] 对交互变化补充针对性测试或截图回归记录。
+
+### M5：个人身份与发布
+
+- [ ] 确定个人版本名称、图标和品牌使用边界。
+- [ ] 修改应用显示名称、Bundle ID、数据目录和 URL scheme。
+- [ ] 评估自动更新、日志、崩溃报告和遥测目标。
+- [ ] 配置 macOS 代码签名和 notarization 流程。
+- [ ] 不将证书、私钥、provisioning profile、API key 或 notarization 凭据提交到仓库。
+- [ ] 验证构建产物可以与官方 Warp 并行安装，不共用用户数据目录。
+
+### M6：长期维护
+
+- [ ] 建立固定的上游同步周期。
+- [ ] 每次同步后验证启动、终端、标签页、分屏、会话恢复和中文界面。
+- [ ] 删除已经确认不再使用的模块、依赖、资源和测试。
+- [ ] 为每个版本记录上游基线、个人修改和已知限制。
+- [ ] 在正式分发前完成许可证、第三方依赖和发布材料检查。
+
+## 开发与验证
+
+初始化环境：
+
+```bash
+./script/bootstrap
+```
+
+运行应用：
+
+```bash
+./script/run
+# 或
+cargo run
+```
+
+常用验证：
+
+```bash
+./script/format
+cargo check -p warpui
+./script/presubmit
+```
+
+构建 macOS bundle：
+
+```bash
+cargo bundle --bin warp
+```
+
+如果本机的 `sccache` 无法启动，可以临时使用：
+
+```bash
+RUSTC_WRAPPER= cargo check -p warpui
+```
+
+## 修改原则
+
+- 先建立可验证的小改动，再逐步扩大范围。
+- 删除功能前先隐藏入口，再停止初始化和网络行为，最后删除实现。
+- 每个提交只解决一个明确问题。
+- 代码、UI、配置、后台服务和命令面板需要一起检查，避免留下残余入口。
+- 任何涉及跨平台、用户数据、认证、网络或发布的改动，都必须先记录影响范围。
+- 不提交个人账号信息、访问令牌、证书、私钥、构建产物和本地缓存。
+
+建议的提交格式：
+
+```text
+type(scope): 简体中文简短摘要
+```
+
+例如：
+
+```text
+feat(i18n): 添加设置页简体中文资源
+fix(minimal): 停止启动时初始化 Drive 服务
+style(settings): 调整设置页侧栏间距
+```
+
+## 许可证、版权与品牌
+
+README 原有的官方产品介绍、营销链接和贡献流程已移除，但许可证和版权声明不能因此删除。
+
+- 仓库的大部分代码使用 GNU AGPL v3，完整文本见 [`LICENSE-AGPL`](LICENSE-AGPL)。
+- `warpui` 和 `warpui_core` 使用 MIT，完整文本见 [`LICENSE-MIT`](LICENSE-MIT)。
+- 第三方依赖的许可证文件分散在各自目录中，发布或打包时必须继续保留并按要求归属。
+- 不要删除或改写源文件中已有的版权、许可证、无担保和修改说明；个人修改应在适当位置标注修改内容和日期。
+- 对外分发修改后的版本前，应提供相应源代码和完整许可证材料，并单独确认 AGPL、第三方依赖和商标要求。
+- 本项目当前不表示获得 Warp 名称、图标或其他品牌资产的授权。正式发布前应使用独立名称和品牌，并自行确认商标边界。
+
+官方许可证文本：[GNU AGPL v3](https://www.gnu.org/licenses/agpl-3.0.en.html) · [MIT License](https://opensource.org/license/mit)
+
+本节是项目维护说明，不构成法律意见。
+
+## 上游项目
+
+- 源项目：[warpdotdev/warp](https://github.com/warpdotdev/warp)
+- 个人 fork：[yalin28/warp](https://github.com/yalin28/warp)
+- 工程说明：[`AGENTS.md`](AGENTS.md)
+- 安全问题：[`SECURITY.md`](SECURITY.md)
