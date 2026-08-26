@@ -101,10 +101,30 @@ git switch -c codex/feat/short-description
 
 ### M1：功能盘点与入口裁剪
 
-- [ ] 建立功能清单，分为“必须保留、暂时隐藏、完全删除、待定”。
+- [x] 建立功能清单，分为“必须保留、暂时隐藏、完全删除、待定”（见 [M1_FEATURE_INVENTORY.md](M1_FEATURE_INVENTORY.md)）。
 - [ ] 盘点 AI、Drive、团队、账户、Billing、Feedback 和 onboarding 入口。
 - [ ] 隐藏不需要的菜单、按钮、设置页、快捷命令和命令面板入口。
 - [ ] 检查被隐藏功能是否仍会初始化后台服务或订阅事件。
+
+#### M1 参考案例（GitHub forks）
+
+为了减少从零实现，先参考上游公开 forks 中已经完成的功能取舍。数据快照为 2026-08-26，Star 和更新时间会随 GitHub 页面变化。forks 页面没有统一的“每月提交数”指标，因此这里用 Star 排名、仓库 `History` 提交总量和 forks 页面最近更新时间作为提交活跃度的可比代理，不把提交总量直接当作代码质量结论。
+
+| Star 排名 | 案例 | Star（forks 页面快照） | History | 最近更新 | 适配方向 |
+| --- | --- | ---: | ---: | --- | --- |
+| 1 | [zerx-lab/zap](https://github.com/zerx-lab/zap) | 约 2k | 810 | 2026-07-10 | local-first、BYOK、无强制云端、SSH、中文界面 |
+| 2 | [cesaryuan/warp-refined](https://github.com/cesaryuan/warp-refined) | 104 | 931 | 2026-07-31 | OpenAI-compatible、本地 AI、BYOK、中文 UI |
+| 3 | [SSYCloud/warp-cn](https://github.com/SSYCloud/warp-cn) | 52 | 277 | 2026-07-28 | 去除登录门控、简体中文、桌面安装包 |
+| 4 | [the1812/warp-offline](https://github.com/the1812/warp-offline) | 12 | 109 | 2026-04-30 | LocalOnly 服务模式、云端入口/网络/遥测裁剪 |
+
+推荐按下面的组合推进，而不是直接复制某一个 fork：
+
+- **M1 入口盘点与裁剪：** 以 [warp-offline 的离线裁剪清单](https://github.com/the1812/warp-offline/blob/master/README.md) 为核对表，重点检查账户、Billing、Team、Drive、Cloud Agent、云端会话、反馈、遥测和自动更新入口；以 [zap](https://github.com/zerx-lab/zap) 的 local-first 产品边界作为保留功能的参考。
+- **M2 本地优先与网络行为：** 优先参考 `zap` 的无强制云端、BYOP 和本地配置思路，再参考 `warp-offline` 的 `ServicesMode::LocalOnly`、后台订阅清理和网络策略。后续实现应先建立个人版的服务边界，再隐藏 UI，避免只删入口而留下后台初始化。
+- **本地 AI/BYOK：** 参考 [warp-refined](https://github.com/cesaryuan/warp-refined) 的自定义 OpenAI-compatible endpoint、本地后端和多轮历史处理；它更适合 AI 路径，不适合作为完整离线裁剪基线。
+- **M3 中文化与发布：** 参考 [warp-cn](https://github.com/SSYCloud/warp-cn) 的中文资源和登录门控处理，以及 `warp-refined` 的语言切换；`warp-cn` 仍保留较多云端能力，不应直接当作 M2 网络方案。
+
+其中，`zap` 是 Star 和持续提交信号最强的综合参考，`warp-offline` 是与当前 M1/M2 todo 最贴近的实现清单。`warp-offline` 的公开说明主要验证过 Windows 10 且近期更新较少，因此只借鉴边界和检查项；代码合并前仍需结合当前 `personal/main` 的模块结构逐项验证。
 
 ### M2：本地优先与网络行为
 
