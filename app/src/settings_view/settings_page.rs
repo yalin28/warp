@@ -51,6 +51,7 @@ use super::warp_agent_page::WarpAgentPageView;
 use super::warp_drive_page::WarpDriveSettingsPageView;
 use super::warpify_page::WarpifyPageView;
 use crate::appearance::Appearance;
+use crate::localization;
 use crate::settings::CloudPreferencesSettings;
 use crate::themes::theme::Fill;
 use crate::ui_components::blended_colors;
@@ -187,6 +188,7 @@ impl SettingsPage {
         match_data: MatchData,
         clicked: bool,
     ) -> Hoverable {
+        let label = localization::text_owned(&self.section.to_string()) + &match_data.to_string();
         appearance
             .ui_builder()
             .button(
@@ -197,7 +199,7 @@ impl SettingsPage {
                 },
                 self.button_state_handle.clone(),
             )
-            .with_text_label(self.section.to_string() + &match_data.to_string())
+            .with_text_label(label)
             .with_style(
                 UiComponentStyles::default()
                     .set_border_width(0.)
@@ -295,12 +297,17 @@ pub fn build_sub_header(
     color_override: Option<Fill>,
 ) -> Container {
     let color = color_override.unwrap_or(appearance.theme().active_ui_text_color());
+    let text_name = text_name.into();
     Container::new(
         Align::new(
-            Text::new_inline(text_name, appearance.ui_font_family(), SUBHEADER_FONT_SIZE)
-                .with_style(Properties::default().weight(Weight::Bold))
-                .with_color(color.into())
-                .finish(),
+            Text::new_inline(
+                localization::text_owned(text_name.as_ref()),
+                appearance.ui_font_family(),
+                SUBHEADER_FONT_SIZE,
+            )
+            .with_style(Properties::default().weight(Weight::Bold))
+            .with_color(color.into())
+            .finish(),
         )
         .left()
         .finish(),
@@ -313,14 +320,19 @@ pub fn render_sub_header_with_description(
     text_name: impl Into<Cow<'static, str>>,
     description: impl Into<Cow<'static, str>>,
 ) -> Box<dyn Element> {
+    let description = description.into();
     Container::new(
         Flex::column()
             .with_child(build_sub_header(appearance, text_name, None).finish())
             .with_child(
                 Align::new(
-                    Text::new(description, appearance.ui_font_family(), CONTENT_FONT_SIZE)
-                        .with_color(appearance.theme().nonactive_ui_text_color().into())
-                        .finish(),
+                    Text::new(
+                        localization::text_owned(description.as_ref()),
+                        appearance.ui_font_family(),
+                        CONTENT_FONT_SIZE,
+                    )
+                    .with_color(appearance.theme().nonactive_ui_text_color().into())
+                    .finish(),
                 )
                 .left()
                 .finish(),
@@ -337,13 +349,18 @@ pub fn render_sub_sub_header(
     text_name: impl Into<Cow<'static, str>>,
     local_only_icon_state: Option<LocalOnlyIconState>,
 ) -> Box<dyn Element> {
+    let text_name = text_name.into();
     let mut sub_sub_header = Flex::row().with_child(
         Container::new(
             Align::new(
-                Text::new_inline(text_name, appearance.ui_font_family(), CONTENT_FONT_SIZE)
-                    .with_style(Properties::default().weight(Weight::Bold))
-                    .with_color(appearance.theme().active_ui_text_color().into())
-                    .finish(),
+                Text::new_inline(
+                    localization::text_owned(text_name.as_ref()),
+                    appearance.ui_font_family(),
+                    CONTENT_FONT_SIZE,
+                )
+                .with_style(Properties::default().weight(Weight::Bold))
+                .with_color(appearance.theme().active_ui_text_color().into())
+                .finish(),
             )
             .left()
             .finish(),
@@ -371,18 +388,23 @@ pub fn render_custom_size_header(
     font_size: f32,
     color_override: Option<Fill>,
 ) -> Box<dyn Element> {
+    let text_name = text_name.into();
     Flex::row()
         .with_child(
             Container::new(
                 Align::new(
-                    Text::new_inline(text_name, appearance.ui_font_family(), font_size)
-                        .with_style(Properties::default().weight(Weight::Bold))
-                        .with_color(
-                            color_override
-                                .unwrap_or(appearance.theme().active_ui_text_color())
-                                .into(),
-                        )
-                        .finish(),
+                    Text::new_inline(
+                        localization::text_owned(text_name.as_ref()),
+                        appearance.ui_font_family(),
+                        font_size,
+                    )
+                    .with_style(Properties::default().weight(Weight::Bold))
+                    .with_color(
+                        color_override
+                            .unwrap_or(appearance.theme().active_ui_text_color())
+                            .into(),
+                    )
+                    .finish(),
                 )
                 .left()
                 .finish(),
@@ -410,6 +432,8 @@ pub fn render_cta_line<A: Action + Clone>(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let sub_text = theme.sub_text_color(theme.background());
+    let link_text = localization::text_owned(link_text);
+    let trailing_copy = localization::text_owned(trailing_copy);
     FormattedTextElement::new(
         FormattedText::new([FormattedTextLine::Line(vec![
             FormattedTextFragment::hyperlink_action(link_text, action),
@@ -484,6 +508,7 @@ pub fn render_full_pane_width_ai_button(
     action: impl Action + Clone,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
+    let text = localization::text_owned(text);
     let (text_color, bg, icon_bg) = if is_any_ai_enabled {
         (
             appearance
@@ -512,7 +537,7 @@ pub fn render_full_pane_width_ai_button(
                         1.,
                         appearance
                             .ui_builder()
-                            .wrappable_text(text.to_string(), true)
+                            .wrappable_text(text.clone(), true)
                             .with_style(UiComponentStyles {
                                 font_size: Some(CONTENT_FONT_SIZE),
                                 font_color: Some(text_color),
@@ -640,6 +665,7 @@ pub fn render_info_icon<T: Clone + Action>(
     let tooltip_text = additional_info
         .tooltip_override_text
         .unwrap_or("Click to learn more in docs".to_owned());
+    let tooltip_text = localization::text_owned(&tooltip_text);
     let icon = Container::new(
         ConstrainedBox::new(
             Icon::Info
@@ -693,13 +719,12 @@ pub fn render_local_only_icon(
     mouse_state: MouseStateHandle,
     custom_tooltip: Option<String>,
 ) -> Box<dyn Element> {
+    let tooltip =
+        custom_tooltip.unwrap_or("This setting is not synced to your other devices".to_owned());
+    let tooltip = localization::text_owned(&tooltip);
     let info_button = appearance
         .ui_builder()
-        .local_only_icon_with_tooltip(
-            13.,
-            custom_tooltip.unwrap_or("This setting is not synced to your other devices".to_owned()),
-            mouse_state.clone(),
-        )
+        .local_only_icon_with_tooltip(13., tooltip, mouse_state.clone())
         .finish();
 
     Container::new(info_button).with_margin_left(4.).finish()
@@ -761,8 +786,12 @@ pub fn render_body_item_label_internal<T: Clone + Action>(
             ToggleState::Disabled => appearance.theme().disabled_ui_text_color(),
         },
     };
-    let label_text = Text::new_inline(label_text, appearance.ui_font_family(), CONTENT_FONT_SIZE)
-        .with_color(label_color.into());
+    let label_text = Text::new_inline(
+        localization::text_owned(&label_text),
+        appearance.ui_font_family(),
+        CONTENT_FONT_SIZE,
+    )
+    .with_color(label_color.into());
     if let Some(icon) = label_icon {
         label.add_child(
             Container::new(
@@ -787,7 +816,7 @@ pub fn render_body_item_label_internal<T: Clone + Action>(
                 Some(
                     appearance
                         .ui_builder()
-                        .span(secondary_text)
+                        .span(localization::text_owned(&secondary_text))
                         .with_style(UiComponentStyles {
                             font_color: Some(
                                 warp_theme
@@ -846,8 +875,9 @@ pub fn render_body_item_label_internal<T: Clone + Action>(
 }
 
 fn render_title_text(text: &str, size: f32, appearance: &Appearance) -> Box<dyn Element> {
+    let text = localization::text_owned(text);
     Align::new(
-        Text::new_inline(text.to_string(), appearance.ui_font_family(), size)
+        Text::new_inline(text, appearance.ui_font_family(), size)
             .with_style(Properties::default().weight(Weight::Bold))
             .with_color(appearance.theme().active_ui_text_color().into())
             .finish(),
@@ -917,6 +947,7 @@ pub fn build_toggle_element(
     }
     column.add_child(header_row.finish());
     if let Some(description_text) = description_text {
+        let description_text = localization::text_owned(&description_text);
         let description = appearance
             .ui_builder()
             .paragraph(description_text)
@@ -953,14 +984,19 @@ pub fn render_dropdown_item_label(
     color_override: Option<Fill>,
     appearance: &Appearance,
 ) -> Box<dyn Element> {
-    let label = Text::new(label_text, appearance.ui_font_family(), CONTENT_FONT_SIZE)
-        .with_color(
-            color_override
-                .unwrap_or(appearance.theme().active_ui_text_color())
-                .into(),
-        )
-        .finish();
+    let label = Text::new(
+        localization::text_owned(&label_text),
+        appearance.ui_font_family(),
+        CONTENT_FONT_SIZE,
+    )
+    .with_color(
+        color_override
+            .unwrap_or(appearance.theme().active_ui_text_color())
+            .into(),
+    )
+    .finish();
     let label = if let Some(secondary_text) = secondary_text {
+        let secondary_text = localization::text_owned(&secondary_text);
         let warp_theme = appearance.theme();
         let secondary_text_child = appearance
             .ui_builder()
@@ -1110,24 +1146,22 @@ pub(crate) fn render_settings_info_banner(
     .finish();
 
     let text = {
+        let text = localization::text_owned(text);
         let mut children = vec![
             Container::new(
-                Text::new(
-                    text.to_string(),
-                    appearance.ui_font_family(),
-                    appearance.ui_font_size(),
-                )
-                .with_color(appearance.theme().active_ui_text_color().into())
-                .finish(),
+                Text::new(text, appearance.ui_font_family(), appearance.ui_font_size())
+                    .with_color(appearance.theme().active_ui_text_color().into())
+                    .finish(),
             )
             .finish(),
         ];
 
         if let Some(subtext) = subtext {
+            let subtext = localization::text_owned(subtext);
             children.push(
                 Container::new(
                     Text::new(
-                        subtext.to_string(),
+                        subtext,
                         appearance.ui_font_family(),
                         appearance.ui_font_size() - 1.,
                     )
@@ -2209,5 +2243,5 @@ pub(super) fn build_reset_button(
             font_size: Some(appearance.ui_font_size() * 0.8),
             ..Default::default()
         })
-        .with_text_label("Reset to default".to_owned())
+        .with_text_label(localization::text_owned("Reset to default"))
 }

@@ -52,6 +52,7 @@ use crate::editor::{
 };
 use crate::features::FeatureFlag;
 use crate::gpu_state::{GPUState, GPUStateEvent};
+use crate::localization::{self, AppLanguage};
 use crate::prompt::editor_modal::OpenSource as PromptEditorOpenSource;
 use crate::server::telemetry::{InputUXChangeOrigin, TelemetryEvent};
 use crate::settings::app_icon::{AppIcon, AppIconSettings, ShowDockIconState};
@@ -65,6 +66,7 @@ use crate::settings::{
 };
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::blockgrid_element::BlockGridElement;
+use crate::terminal::general_settings::{GeneralSettings, Language};
 use crate::terminal::ligature_settings::{LigatureRenderingEnabled, LigatureSettings};
 use crate::terminal::model::ObfuscateSecrets;
 use crate::terminal::model::blockgrid::BlockGrid;
@@ -480,6 +482,7 @@ pub enum AppearancePageAction {
         from_binding: bool,
     },
     SetInputType(InputBoxType),
+    SetLanguage(AppLanguage),
     SetAppIcon(AppIcon),
     ToggleShowDockIcon,
     SetCursorType(CursorDisplayType),
@@ -549,6 +552,7 @@ pub struct AppearanceSettingsPageView {
     input_mode_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
     input_type_radio_state: RadioButtonStateHandle,
     app_icon_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
+    language_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
     workspace_decorations_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
     tab_close_button_position_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
     zoom_level_dropdown: ViewHandle<Dropdown<AppearancePageAction>>,
@@ -669,6 +673,11 @@ impl TypedActionView for AppearanceSettingsPageView {
                 from_binding,
             } => self.set_input_mode(*new_mode, *from_binding, ctx),
             SetInputType(input_type) => self.set_input_type(*input_type, ctx),
+            SetLanguage(language) => {
+                GeneralSettings::handle(ctx).update(ctx, |settings, ctx| {
+                    report_if_error!(settings.language.set_value(*language, ctx));
+                });
+            }
             SetAppIcon(new_icon) => self.set_app_icon(*new_icon, ctx),
             ToggleShowDockIcon => self.toggle_show_dock_icon(ctx),
             SetCursorType(cursor_display_type) => self.set_cursor_type(*cursor_display_type, ctx),
@@ -971,6 +980,19 @@ impl AppearanceSettingsPageView {
             });
             ctx.notify()
         });
+        ctx.subscribe_to_model(&GeneralSettings::handle(ctx), |me, _, event, ctx| {
+            if matches!(
+                event,
+                crate::terminal::general_settings::GeneralSettingsChangedEvent::Language { .. }
+            ) {
+                let language = *GeneralSettings::as_ref(ctx).language;
+                me.language_dropdown.update(ctx, |dropdown, ctx| {
+                    dropdown
+                        .set_selected_by_action(AppearancePageAction::SetLanguage(language), ctx);
+                });
+                ctx.notify();
+            }
+        });
         ctx.subscribe_to_model(&SessionSettings::handle(ctx), |_, _, _, ctx| ctx.notify());
         ctx.subscribe_to_model(&BlockListSettings::handle(ctx), |_, _, _, ctx| ctx.notify());
         ctx.subscribe_to_model(&WindowSettings::handle(ctx), |me, _, evt, ctx| {
@@ -1245,6 +1267,28 @@ impl AppearanceSettingsPageView {
             dropdown
         });
 
+        let language_dropdown = ctx.add_typed_action_view(|ctx| {
+            let mut dropdown = Dropdown::new(ctx);
+            dropdown.set_top_bar_max_width(180.);
+            dropdown.set_menu_width(180., ctx);
+
+            let language = *GeneralSettings::as_ref(ctx).language;
+            dropdown.add_items(
+                AppLanguage::all()
+                    .into_iter()
+                    .map(|language| {
+                        DropdownItem::new(
+                            language.display_name(),
+                            AppearancePageAction::SetLanguage(language),
+                        )
+                    })
+                    .collect(),
+                ctx,
+            );
+            dropdown.set_selected_by_action(AppearancePageAction::SetLanguage(language), ctx);
+            dropdown
+        });
+
         let enforce_min_contrast_dropdown = ctx.add_typed_action_view(|ctx| {
             let mut dropdown = Dropdown::new(ctx);
 
@@ -1325,6 +1369,7 @@ impl AppearanceSettingsPageView {
             input_type_radio_state,
             app_icon_dropdown,
             enforce_min_contrast_dropdown,
+            language_dropdown,
             workspace_decorations_dropdown: Self::build_workspace_decoration_visibility_dropdown(
                 ctx,
             ),
@@ -1349,13 +1394,16 @@ impl AppearanceSettingsPageView {
     }
 
     fn build_page(ctx: &mut ViewContext<Self>) -> PageType<Self> {
-        let mut categories = vec![Category::new(
-            "Themes",
-            vec![
-                Box::new(CreateCustomThemeWidget::default()),
-                Box::new(ThemeSelectWidget::default()),
-            ],
-        )];
+        let mut categories = vec![
+            Category::new("Language", vec![Box::new(LanguageWidget)]),
+            Category::new(
+                "Themes",
+                vec![
+                    Box::new(CreateCustomThemeWidget::default()),
+                    Box::new(ThemeSelectWidget::default()),
+                ],
+            ),
+        ];
 
         if AppIconSettings::as_ref(ctx).is_supported_on_current_platform() {
             categories.push(Category::new(
@@ -2779,6 +2827,39 @@ fn render_group(
 }
 
 #[derive(Default)]
+struct LanguageWidget;
+
+impl SettingsWidget for LanguageWidget {
+    type View = AppearanceSettingsPageView;
+
+    fn search_terms(&self) -> &str {
+        "language locale 中文 chinese english interface"
+    }
+
+    fn render(
+        &self,
+        view: &Self::View,
+        appearance: &Appearance,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        render_dropdown_item(
+            appearance,
+            "Language",
+            Some("Choose the language used by Warp's interface."),
+            None,
+            LocalOnlyIconState::for_setting(
+                Language::storage_key(),
+                Language::sync_to_cloud(),
+                &mut view.local_only_icon_tooltip_states.borrow_mut(),
+                app,
+            ),
+            None,
+            &view.language_dropdown,
+        )
+    }
+}
+
+#[derive(Default)]
 struct CreateCustomThemeWidget {
     mouse_state: MouseStateHandle,
 }
@@ -2852,7 +2933,7 @@ impl ThemeSelectWidget {
                         .with_child(
                             appearance
                                 .ui_builder()
-                                .span(mode_ui_label.to_owned())
+                                .span(localization::text_owned(mode_ui_label))
                                 .with_style(
                                     UiComponentStyles::default()
                                         .set_font_weight(Weight::Bold)
@@ -2874,7 +2955,7 @@ impl ThemeSelectWidget {
                         .with_child(
                             appearance
                                 .ui_builder()
-                                .span(theme_kind.to_string())
+                                .span(localization::text_owned(&theme_kind.to_string()))
                                 .with_style(UiComponentStyles::default().set_margin(Coords {
                                     top: 20.,
                                     bottom: 20.,
@@ -2983,10 +3064,9 @@ impl SettingsWidget for ThemeSelectWidget {
             .with_child(
                 appearance
                     .ui_builder()
-                    .span(
-                        "Automatically switch between light and dark themes when your system does."
-                            .to_string(),
-                    )
+                    .span(localization::text_owned(
+                        "Automatically switch between light and dark themes when your system does.",
+                    ))
                     .with_style(
                         UiComponentStyles::default().set_margin(Coords::default().bottom(10.)),
                     )
@@ -4176,7 +4256,7 @@ impl SettingsWidget for AIFontWidget {
         ai_font_row.add_child(
             appearance
                 .ui_builder()
-                .span("Match terminal".to_string())
+                .span(localization::text_owned("Match terminal"))
                 .build()
                 .with_margin_left(2.)
                 .with_margin_right(16.)
@@ -4204,7 +4284,7 @@ impl TerminalFontWidget {
         line_height.add_child(
             appearance
                 .ui_builder()
-                .label("Line height".to_string())
+                .label(localization::text_owned("Line height"))
                 .with_style(UiComponentStyles {
                     margin: Some(Coords {
                         left: 12.,
@@ -4271,7 +4351,7 @@ impl TerminalFontWidget {
                     font_size: Some(appearance.ui_font_size() * 0.8),
                     ..Default::default()
                 })
-                .with_text_label("Reset to default".to_string());
+                .with_text_label(localization::text_owned("Reset to default"));
 
             button
                 .build()
@@ -4345,7 +4425,7 @@ impl SettingsWidget for TerminalFontWidget {
                             1.,
                             appearance
                                 .ui_builder()
-                                .span("View all available system fonts".to_string())
+                                .span(localization::text_owned("View all available system fonts"))
                                 .build()
                                 .with_margin_left(2.)
                                 .finish(),
@@ -4366,7 +4446,7 @@ impl SettingsWidget for TerminalFontWidget {
         font_weight.add_child(
             appearance
                 .ui_builder()
-                .label("Font weight".to_string())
+                .label(localization::text_owned("Font weight"))
                 .with_style(UiComponentStyles {
                     font_size: Some(CONTENT_FONT_SIZE),
                     ..Default::default()
@@ -4389,7 +4469,7 @@ impl SettingsWidget for TerminalFontWidget {
         font_size.add_child(
             appearance
                 .ui_builder()
-                .label("Font size (px)".to_string())
+                .label(localization::text_owned("Font size (px)"))
                 .with_style(UiComponentStyles {
                     margin: Some(Coords {
                         left: 2.,
@@ -4473,7 +4553,7 @@ impl SettingsWidget for NotebookFontSizeWidget {
                         Align::new(
                             appearance
                                 .ui_builder()
-                                .span("Notebook font size".to_string())
+                                .span(localization::text_owned("Notebook font size"))
                                 .build()
                                 .with_margin_right(16.)
                                 .finish(),
@@ -4499,7 +4579,7 @@ impl SettingsWidget for NotebookFontSizeWidget {
                 .with_child(
                     appearance
                         .ui_builder()
-                        .span("Match terminal".to_string())
+                        .span(localization::text_owned("Match terminal"))
                         .build()
                         .with_margin_left(2.)
                         .with_margin_right(16.)
@@ -4708,7 +4788,9 @@ impl SettingsWidget for CursorTypeWidget {
                     .with_child(
                         appearance
                             .ui_builder()
-                            .span("Cursor type is disabled in Vim mode".to_string())
+                            .span(localization::text_owned(
+                                "Cursor type is disabled in Vim mode",
+                            ))
                             .build()
                             .finish(),
                     )
@@ -5230,7 +5312,7 @@ impl SettingsWidget for DirectoryTabColorsWidget {
             .with_spacing(4.)
             .with_child(
                 Text::new(
-                    "Directory tab colors",
+                    localization::text_owned("Directory tab colors"),
                     appearance.ui_font_family(),
                     appearance.ui_font_size(),
                 )
@@ -5240,7 +5322,9 @@ impl SettingsWidget for DirectoryTabColorsWidget {
             )
             .with_child(
                 Text::new(
-                    "Automatically color tabs based on the directory or repo you're working in.",
+                    localization::text_owned(
+                        "Automatically color tabs based on the directory or repo you're working in.",
+                    ),
                     appearance.ui_font_family(),
                     appearance.ui_font_size(),
                 )
@@ -5478,7 +5562,7 @@ impl SettingsWidget for AltScreenPaddingWidget {
                     Container::new(
                         Align::new(
                             Text::new(
-                                "Uniform padding (px)",
+                                localization::text_owned("Uniform padding (px)"),
                                 appearance.ui_font_family(),
                                 appearance.ui_font_size(),
                             )

@@ -28,6 +28,7 @@ use warpui::{
 };
 
 use crate::appearance::Appearance;
+use crate::localization;
 use crate::safe_triangle::SafeTriangle;
 use crate::themes::theme::Fill;
 use crate::ui_components::buttons::icon_button_with_color;
@@ -272,9 +273,10 @@ impl MenuItemLabel {
     ) -> Box<dyn Element> {
         match self {
             Self::Text(label) => {
-                let mut text = Text::new_inline(label.clone(), font_family, font_size)
-                    .with_color(primary_color.into())
-                    .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE);
+                let mut text =
+                    Text::new_inline(localization::text_owned(label), font_family, font_size)
+                        .with_color(primary_color.into())
+                        .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE);
                 if let Some(config) = clip_config {
                     text = text.with_clip(config).soft_wrap(false);
                 }
@@ -284,7 +286,7 @@ impl MenuItemLabel {
                 let max_height_for_n_lines =
                     *max_lines as f32 * font_size * appearance.line_height_ratio();
                 ConstrainedBox::new(
-                    Text::new(label.clone(), font_family, font_size)
+                    Text::new(localization::text_owned(label), font_family, font_size)
                         .with_color(primary_color.into())
                         .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE)
                         .soft_wrap(true)
@@ -312,17 +314,21 @@ impl MenuItemLabel {
                 row.add_child(
                     Shrinkable::new(
                         1.,
-                        Text::new_inline(primary_text.clone(), font_family, font_size)
-                            .with_color(primary_color.into())
-                            .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE)
-                            .finish(),
+                        Text::new_inline(
+                            localization::text_owned(primary_text),
+                            font_family,
+                            font_size,
+                        )
+                        .with_color(primary_color.into())
+                        .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE)
+                        .finish(),
                     )
                     .finish(),
                 );
                 row.add_child(
                     Container::new(
                         Text::new_inline(
-                            secondary_text.clone(),
+                            localization::text_owned(secondary_text),
                             font_family,
                             font_size * SECONDARY_TEXT_RATIO,
                         )
@@ -348,17 +354,21 @@ impl MenuItemLabel {
 
                 // Add primary text
                 column.add_child(
-                    Text::new_inline(primary_text.clone(), font_family, font_size)
-                        .with_color(primary_color.into())
-                        .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE)
-                        .finish(),
+                    Text::new_inline(
+                        localization::text_owned(primary_text),
+                        font_family,
+                        font_size,
+                    )
+                    .with_color(primary_color.into())
+                    .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE)
+                    .finish(),
                 );
 
                 // Add secondary text with spacing
                 column.add_child(
                     Container::new(
                         Text::new_inline(
-                            secondary_text.clone(),
+                            localization::text_owned(secondary_text),
                             font_family,
                             font_size * SECONDARY_TEXT_RATIO,
                         )

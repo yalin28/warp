@@ -20,10 +20,12 @@ use crate::editor::{
     PlainTextEditorViewAction as EditorAction, PropagateAndNoOpNavigationKeys,
     SingleLineEditorOptions,
 };
+use crate::localization;
 use crate::search::QueryFilter;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::SearchMixer;
 use crate::search::result_renderer::{QueryResultIndex, QueryResultRenderer};
+use crate::terminal::general_settings::{GeneralSettings, GeneralSettingsChangedEvent};
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 
@@ -361,6 +363,12 @@ impl<T: Action + Clone> SearchBar<T> {
 
         ctx.subscribe_to_model(&mixer, |me, _handle, event, ctx| {
             me.handle_mixer_event(event, ctx);
+        });
+        ctx.subscribe_to_model(&GeneralSettings::handle(ctx), |me, _, event, ctx| {
+            if matches!(event, GeneralSettingsChangedEvent::Language { .. }) {
+                me.update_placeholder_text(ctx);
+                ctx.notify();
+            }
         });
 
         let me = Self {
@@ -774,10 +782,16 @@ impl<T: Action + Clone> SearchBar<T> {
                 // Set the appropriate placeholder text if the editor buffer is empty.
                 match self.state.as_ref(ctx).query_filter {
                     Some(filter) => {
-                        editor.set_placeholder_text(filter.placeholder_text(), ctx);
+                        editor.set_placeholder_text(
+                            localization::text_owned(filter.placeholder_text()),
+                            ctx,
+                        );
                     }
                     None => {
-                        editor.set_placeholder_text(self.placeholder_text, ctx);
+                        editor.set_placeholder_text(
+                            localization::text_owned(self.placeholder_text),
+                            ctx,
+                        );
                     }
                 }
             }

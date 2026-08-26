@@ -26,11 +26,12 @@ use crate::ai::cloud_agent_settings::CloudAgentSettings;
 use crate::appearance;
 use crate::banner::BannerState;
 use crate::drive::settings::WarpDriveSettings;
+use crate::localization;
 use crate::resource_center::TipsCompleted;
 use crate::search::command_search::settings::CommandSearchSettings;
 use crate::terminal::BlockListSettings;
 use crate::terminal::alt_screen_reporting::AltScreenReporting;
-use crate::terminal::general_settings::GeneralSettings;
+use crate::terminal::general_settings::{GeneralSettings, GeneralSettingsChangedEvent};
 use crate::terminal::keys_settings::KeysSettings;
 use crate::terminal::ligature_settings::LigatureSettings;
 use crate::terminal::safe_mode_settings::SafeModeSettings;
@@ -127,6 +128,19 @@ pub fn init(
     ctx.add_singleton_model(|_| SettingsInitializer::new());
 
     register_all_settings(ctx);
+
+    localization::set_language(*GeneralSettings::as_ref(ctx).language);
+    ctx.subscribe_to_model(
+        &GeneralSettings::handle(ctx),
+        |general_settings, event, ctx| {
+            if matches!(event, GeneralSettingsChangedEvent::Language { .. }) {
+                localization::set_language(*general_settings.as_ref(ctx).language);
+                ctx.invalidate_all_views();
+                ctx.rebuild_menu_bar();
+                ctx.rebuild_dock_menu();
+            }
+        },
+    );
 
     // One-time migration: copy public settings from the platform-native store
     // into the TOML file so existing users don't lose their customizations

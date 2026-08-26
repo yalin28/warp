@@ -9,6 +9,7 @@ use warpui::{Element, EventContext};
 use crate::appearance::Appearance;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
+use crate::localization;
 use crate::search::{FilterChipRenderer as CommonFilterChipRenderer, QueryFilter};
 use crate::util::color::{ContrastingColor, MinimumAllowedContrast};
 
@@ -42,7 +43,7 @@ impl FilterChipRenderer for QueryFilter {
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(
                         Text::new_inline(
-                            self.display_name(),
+                            localization::text_owned(self.display_name()),
                             appearance.ui_font_family(),
                             font_size,
                         )

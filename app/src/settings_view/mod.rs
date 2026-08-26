@@ -1364,11 +1364,25 @@ impl SettingsView {
                 ..Default::default()
             };
             let mut editor = EditorView::single_line(options, ctx);
-            editor.set_placeholder_text("Search", ctx);
+            editor.set_placeholder_text(crate::localization::text_owned("Search"), ctx);
             editor
         });
 
         ctx.subscribe_to_view(&search_editor, Self::handle_search_editor_event);
+        ctx.subscribe_to_model(
+            &crate::terminal::general_settings::GeneralSettings::handle(ctx),
+            |me, _, event, ctx| {
+                if matches!(
+                    event,
+                    crate::terminal::general_settings::GeneralSettingsChangedEvent::Language { .. }
+                ) {
+                    me.search_editor.update(ctx, |editor, ctx| {
+                        editor.set_placeholder_text(crate::localization::text_owned("Search"), ctx);
+                    });
+                    ctx.notify();
+                }
+            },
+        );
 
         let context_menu = ctx.add_typed_action_view(|_| {
             Menu::new()

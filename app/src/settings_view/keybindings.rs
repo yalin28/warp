@@ -29,6 +29,7 @@ use crate::editor::{
     TextOptions,
 };
 use crate::keyboard::{UserDefinedKeybinding, write_custom_keybinding};
+use crate::localization;
 use crate::search_bar::SearchBar;
 use crate::settings::CloudPreferencesSettings;
 use crate::util::bindings::{
@@ -503,10 +504,27 @@ impl KeybindingsView {
         ctx.subscribe_to_view(&search_editor, move |me, _, event, ctx| {
             me.handle_search_editor_event(event, ctx);
         });
+        ctx.subscribe_to_model(
+            &crate::terminal::general_settings::GeneralSettings::handle(ctx),
+            |me, _, event, ctx| {
+                if matches!(
+                    event,
+                    crate::terminal::general_settings::GeneralSettingsChangedEvent::Language { .. }
+                ) {
+                    me.search_editor.update(ctx, |editor, ctx| {
+                        editor.set_placeholder_text(
+                            localization::text_owned(SEARCH_PLACEHOLDER),
+                            ctx,
+                        );
+                    });
+                    ctx.notify();
+                }
+            },
+        );
 
         search_editor.update(ctx, |editor, ctx| {
             editor.clear_buffer_and_reset_undo_stack(ctx);
-            editor.set_placeholder_text(SEARCH_PLACEHOLDER, ctx);
+            editor.set_placeholder_text(localization::text_owned(SEARCH_PLACEHOLDER), ctx);
         });
 
         let search_bar = ctx.add_typed_action_view(|_| SearchBar::new(search_editor.clone()));
@@ -802,7 +820,7 @@ impl SettingsPageMeta for KeybindingsView {
 
         self.search_editor.update(ctx, |editor, ctx| {
             editor.clear_buffer_and_reset_undo_stack(ctx);
-            editor.set_placeholder_text(SEARCH_PLACEHOLDER, ctx);
+            editor.set_placeholder_text(localization::text_owned(SEARCH_PLACEHOLDER), ctx);
         });
 
         if allow_steal_focus {
@@ -900,9 +918,13 @@ fn render_button(
     line_color: themes::theme::Fill,
 ) -> Box<dyn Element> {
     Container::new(
-        Text::new_inline(text, appearance.ui_font_family(), appearance.ui_font_size())
-            .with_color(line_color.into())
-            .finish(),
+        Text::new_inline(
+            localization::text_owned(text),
+            appearance.ui_font_family(),
+            appearance.ui_font_size(),
+        )
+        .with_color(line_color.into())
+        .finish(),
     )
     .with_uniform_padding(4.0)
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
@@ -919,7 +941,7 @@ fn render_text(
 ) -> Box<dyn Element> {
     let mut text = appearance
         .ui_builder()
-        .wrappable_text(text.to_string(), true);
+        .wrappable_text(localization::text_owned(text), true);
 
     if let Some(styles) = styles {
         text = text.with_style(styles);

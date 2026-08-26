@@ -3,13 +3,15 @@ use std::sync::Arc;
 
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
 use warpui::keymap::{BindingId, DescriptionContext};
-use warpui::{AppContext, Entity, ModelContext, ModelHandle};
+use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity};
 
+use crate::localization;
 use crate::search::action::search_item::MatchedBinding;
 use crate::search::binding_source::BindingSource;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::data_source::{DataSourceSearchError, Query, QueryResult};
 use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
+use crate::terminal::general_settings::GeneralSettings;
 use crate::util::bindings::CommandBinding;
 
 /// Data source for [`CommandBinding`]s. Produces a list of in-app actions a user can currently
@@ -39,6 +41,7 @@ impl CommandBindingDataSource {
         ctx: &mut ModelContext<Self>,
     ) -> Self {
         ctx.observe(&binding_source, Self::on_binding_source_changed);
+        ctx.observe(&GeneralSettings::handle(ctx), Self::on_language_changed);
 
         let searcher = Box::new(full_text_searcher::FullTextActionSearcher::new());
         Self { searcher }
@@ -46,6 +49,7 @@ impl CommandBindingDataSource {
 
     fn new_fuzzy(binding_source: ModelHandle<BindingSource>, ctx: &mut ModelContext<Self>) -> Self {
         ctx.observe(&binding_source, Self::on_binding_source_changed);
+        ctx.observe(&GeneralSettings::handle(ctx), Self::on_language_changed);
 
         let searcher = Box::new(FuzzyActionSearcher {
             all_bindings: Default::default(),
@@ -87,6 +91,16 @@ impl CommandBindingDataSource {
             .map(|binding| (binding.id, binding))
             .collect();
 
+        self.searcher.build_index();
+        ctx.emit(Event::IndexUpdated);
+    }
+
+    fn on_language_changed(
+        &mut self,
+        _: ModelHandle<GeneralSettings>,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        localization::set_language(*GeneralSettings::as_ref(ctx).language);
         self.searcher.build_index();
         ctx.emit(Event::IndexUpdated);
     }
@@ -151,15 +165,22 @@ impl ActionSearcher for FuzzyActionSearcher {
                 // between the search term and the description differ. As a result, we lowercase
                 // both the search term and the description to ensure that we are matching the two
                 // with the same casing.
-                match_indices_case_insensitive(
-                    binding
-                        .description
-                        .in_context(DescriptionContext::Default)
-                        .to_lowercase()
-                        .as_str(),
-                    search_term.to_lowercase().as_str(),
-                )
-                .map(|result| (result, binding))
+                let description = binding.description.in_context(DescriptionContext::Default);
+                let localized_description = localization::text_owned(description);
+                let search_term = search_term.to_lowercase();
+                let raw_match =
+                    match_indices_case_insensitive(&description.to_lowercase(), &search_term);
+                let localized_match = if localized_description == description {
+                    None
+                } else {
+                    match_indices_case_insensitive(
+                        &localized_description.to_lowercase(),
+                        &search_term,
+                    )
+                };
+                localized_match
+                    .or(raw_match)
+                    .map(|result| (result, binding))
             })
             .map(|(match_result, binding)| {
                 MatchedBinding::new(match_result, binding.clone()).into()
@@ -187,6 +208,7 @@ mod full_text_searcher {
     use warp_search_core::define_search_schema;
     use warpui::keymap::{BindingId, DescriptionContext};
 
+    use crate::localization;
     use crate::search::action::data_source::{ActionSearcher, SearcherAction, is_excluded_binding};
     use crate::search::action::search_item::MatchedBinding;
     use crate::search::data_source::QueryResult;
@@ -284,10 +306,18 @@ mod full_text_searcher {
                 let binding_description = binding
                     .description
                     .in_context(DescriptionContext::Default)
-                    .to_lowercase();
+                    .to_owned();
+                let normalized_description = binding_description.to_lowercase();
+                let localized_description =
+                    localization::text_owned(&binding_description).to_lowercase();
+                let action = if localized_description == normalized_description {
+                    normalized_description
+                } else {
+                    format!("{normalized_description} {localized_description}")
+                };
 
                 ActionDocument {
-                    action: binding_description,
+                    action,
                     id: id.0 as u64,
                 }
             });

@@ -4,9 +4,20 @@ use warp_core::settings::macros::define_settings_group;
 use warp_core::settings::{RespectUserSyncSetting, SupportedPlatforms, SyncToCloud};
 
 use crate::banner::BannerState;
+use crate::localization::AppLanguage;
 use crate::resource_center::Tip;
 
 define_settings_group!(GeneralSettings, settings: [
+    language: Language {
+        type: AppLanguage,
+        default: AppLanguage::SimplifiedChinese,
+        supported_platforms: SupportedPlatforms::ALL,
+        sync_to_cloud: SyncToCloud::Never,
+        surface: settings::SettingSurfaces::GUI,
+        private: false,
+        toml_path: "general.language",
+        description: "The language used by Warp's user interface.",
+    },
     show_warning_before_quitting: ShowWarningBeforeQuitting {
         type: bool,
         default: true,

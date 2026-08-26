@@ -585,6 +585,8 @@ pub type FrameDrawnCallback = dyn Fn(&mut AppContext, WindowId);
 
 pub type BeforeOpenUrlCallback = dyn Fn(&str, &AppContext) -> String;
 
+type MenuBarUpdateCallback = dyn FnMut(&mut AppContext);
+
 pub struct AppContext {
     /////////////////////////
     // Fields from AppContext
@@ -740,6 +742,9 @@ pub struct AppContext {
     /// that `warpui_core` does not depend on `reqwest`.
     #[allow(clippy::type_complexity)]
     fallback_font_source_provider: Option<Box<dyn Fn(&str) -> AssetSource>>,
+
+    menu_bar_update_callback: Option<Box<MenuBarUpdateCallback>>,
+    dock_menu_update_callback: Option<Box<MenuBarUpdateCallback>>,
 }
 
 impl AppContext {
@@ -838,6 +843,8 @@ impl AppContext {
             view_parents: Default::default(),
             suppress_focus_for_window: None,
             fallback_font_source_provider: None,
+            menu_bar_update_callback: None,
+            dock_menu_update_callback: None,
         };
 
         // Register a variety of required/core singleton models.
@@ -873,6 +880,38 @@ impl AppContext {
         provider: impl Fn(&str) -> AssetSource + 'static,
     ) {
         self.fallback_font_source_provider = Some(Box::new(provider));
+    }
+
+    /// Registers a platform callback used to rebuild the native application menu bar.
+    pub fn set_menu_bar_update_callback(
+        &mut self,
+        callback: impl FnMut(&mut AppContext) + 'static,
+    ) {
+        self.menu_bar_update_callback = Some(Box::new(callback));
+    }
+
+    /// Rebuilds the native application menu bar when the current platform supports it.
+    pub fn rebuild_menu_bar(&mut self) {
+        if let Some(mut callback) = self.menu_bar_update_callback.take() {
+            callback(self);
+            self.menu_bar_update_callback = Some(callback);
+        }
+    }
+
+    /// Registers a platform callback used to rebuild the native application dock menu.
+    pub fn set_dock_menu_update_callback(
+        &mut self,
+        callback: impl FnMut(&mut AppContext) + 'static,
+    ) {
+        self.dock_menu_update_callback = Some(Box::new(callback));
+    }
+
+    /// Rebuilds the native application dock menu when the current platform supports it.
+    pub fn rebuild_dock_menu(&mut self) {
+        if let Some(mut callback) = self.dock_menu_update_callback.take() {
+            callback(self);
+            self.dock_menu_update_callback = Some(callback);
+        }
     }
 
     pub fn foreground_executor(&self) -> &Rc<executor::Foreground> {

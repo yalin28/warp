@@ -60,17 +60,17 @@ pub trait AppExt {
     fn set_dev_icon(&mut self, value: Cow<'static, [u8]>);
 
     /// Sets the main menu bar constructor function.
-    fn set_menu_bar_builder(&mut self, value: impl FnOnce(&mut AppContext) -> MenuBar + 'static);
+    fn set_menu_bar_builder(&mut self, value: impl Fn(&mut AppContext) -> MenuBar + 'static);
 
     /// Sets the macOS dock menu constructor function.
-    fn set_dock_menu_builder(&mut self, value: impl FnOnce(&mut AppContext) -> Menu + 'static);
+    fn set_dock_menu_builder(&mut self, value: impl Fn(&mut AppContext) -> Menu + 'static);
 
     /// Sets whether the application should show its Dock icon on launch.
     fn set_show_dock_icon_on_launch(&mut self, value: bool);
 }
 
-type MenuBarBuilderFn = Box<dyn FnOnce(&mut AppContext) -> MenuBar>;
-type DockMenuBuilderFn = Box<dyn FnOnce(&mut AppContext) -> Menu>;
+type MenuBarBuilderFn = Box<dyn Fn(&mut AppContext) -> MenuBar>;
+type DockMenuBuilderFn = Box<dyn Fn(&mut AppContext) -> Menu>;
 
 /// The actual application, from the perspective of the platform and the
 /// main event loop.  This is the true owner of all application state.
@@ -192,14 +192,14 @@ impl AppExt for AppBuilder {
         }
     }
 
-    fn set_menu_bar_builder(&mut self, value: impl FnOnce(&mut AppContext) -> MenuBar + 'static) {
+    fn set_menu_bar_builder(&mut self, value: impl Fn(&mut AppContext) -> MenuBar + 'static) {
         match self.as_inner_mut() {
             AppBackend::CurrentPlatform(app) => app.menu_bar_builder = Some(Box::new(value)),
             AppBackend::Headless(_) => (),
         }
     }
 
-    fn set_dock_menu_builder(&mut self, value: impl FnOnce(&mut AppContext) -> Menu + 'static) {
+    fn set_dock_menu_builder(&mut self, value: impl Fn(&mut AppContext) -> Menu + 'static) {
         match self.as_inner_mut() {
             AppBackend::CurrentPlatform(app) => app.dock_menu_builder = Some(Box::new(value)),
             AppBackend::Headless(_) => (),
@@ -271,6 +271,33 @@ pub unsafe extern "C-unwind" fn warp_app_will_finish_launching(this: &mut Object
             ns_app.activateIgnoringOtherApps(true);
         }
 
+        if let Some(menu_bar_builder) = app.menu_bar_builder.take() {
+            let menu_bar_mtm = MainThreadMarker::new_unchecked();
+            app.callbacks.with_mutable_app_context(|ctx| {
+                ctx.set_menu_bar_update_callback(move |ctx| {
+                    let menu_bar = menu_bar_builder(ctx);
+                    let nsmenu = make_main_menu(menu_bar);
+                    let ns_app = NSApplication::sharedApplication(menu_bar_mtm);
+                    ns_app.setMainMenu(Some(&nsmenu));
+                });
+            });
+        }
+
+        if let Some(dock_menu_builder) = app.dock_menu_builder.take() {
+            let dock_menu_mtm = MainThreadMarker::new_unchecked();
+            app.callbacks.with_mutable_app_context(|ctx| {
+                ctx.set_dock_menu_update_callback(move |ctx| {
+                    let dock_menu = dock_menu_builder(ctx);
+                    let nsmenu = make_dock_menu(dock_menu);
+                    let app_delegate = NSApplication::sharedApplication(dock_menu_mtm)
+                        .delegate()
+                        .expect("the warp app always has a delegate");
+                    // `setDockMenu:` is a custom warp app-delegate selector.
+                    let _: () = msg_send![&*app_delegate, setDockMenu: &*nsmenu];
+                });
+            });
+        }
+
         if let Some(init_fn) = app.init_fn.take() {
             app.callbacks.initialize_app(init_fn);
         }
@@ -284,18 +311,10 @@ pub unsafe extern "C-unwind" fn warp_app_will_finish_launching(this: &mut Object
             let _: () = msg_send![&*app_delegate, setReachabilityListener];
         }
 
-        if let Some(menu_bar_builder) = app.menu_bar_builder.take() {
-            let menu_bar = app.callbacks.with_mutable_app_context(menu_bar_builder);
-            let nsmenu = make_main_menu(menu_bar);
-            ns_app.setMainMenu(Some(&nsmenu));
-        }
-
-        if let Some(dock_menu_builder) = app.dock_menu_builder.take() {
-            let dock_menu = app.callbacks.with_mutable_app_context(dock_menu_builder);
-            let nsmenu = make_dock_menu(dock_menu);
-            // `setDockMenu:` is a custom warp app-delegate selector.
-            let _: () = msg_send![&*app_delegate, setDockMenu: &*nsmenu];
-        }
+        app.callbacks.with_mutable_app_context(|ctx| {
+            ctx.rebuild_menu_bar();
+            ctx.rebuild_dock_menu();
+        });
 
         let show_dock_icon = if app.show_dock_icon_on_launch {
             YES

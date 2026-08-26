@@ -15,6 +15,7 @@ use crate::appearance::Appearance;
 use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::features::FeatureFlag;
+use crate::localization;
 use crate::search::command_palette::mixer::CommandPaletteItemAction;
 use crate::search::command_palette::render_util::{
     colors, render_search_item_icon, render_search_item_icon_placeholder,
@@ -75,11 +76,18 @@ impl MatchedBinding {
         item_highlight_state: ItemHighlightState,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
+        let description = self
+            .binding
+            .description
+            .in_context(DescriptionContext::Default);
+        let label = localization::text_owned(description);
+        let matched_indices = if label == description {
+            self.fuzzy_match_result.matched_indices.clone()
+        } else {
+            Vec::new()
+        };
         Text::new_inline(
-            self.binding
-                .description
-                .in_context(DescriptionContext::Default)
-                .to_owned(),
+            label,
             appearance.ui_font_family(),
             appearance.monospace_font_size(),
         )
@@ -91,7 +99,7 @@ impl MatchedBinding {
                 .with_foreground_color(
                     item_highlight_state.main_text_fill(appearance).into_solid(),
                 ),
-            self.fuzzy_match_result.matched_indices.clone(),
+            matched_indices,
         )
         .finish()
     }

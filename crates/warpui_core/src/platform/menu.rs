@@ -7,6 +7,12 @@ pub enum MenuItem {
     Separator,
     Standard(StandardAction),
 
+    /// A standard native action with an application-provided localized title.
+    StandardWithTitle {
+        action: StandardAction,
+        title: String,
+    },
+
     /// Services is a system-defined standard menu on macOS.
     #[cfg(target_os = "macos")]
     Services,
@@ -18,6 +24,7 @@ pub enum MenuItem {
 pub struct Menu {
     pub title: String,
     pub menu_items: Vec<MenuItem>,
+    is_window_menu: bool,
 }
 
 impl Menu {
@@ -25,11 +32,20 @@ impl Menu {
         Menu {
             title: title.into(),
             menu_items,
+            is_window_menu: false,
+        }
+    }
+
+    pub fn new_window<S: Into<String>>(title: S, menu_items: Vec<MenuItem>) -> Self {
+        Menu {
+            title: title.into(),
+            menu_items,
+            is_window_menu: true,
         }
     }
 
     pub fn is_window_menu(&self) -> bool {
-        &self.title == "Window"
+        self.is_window_menu
     }
 }
 
