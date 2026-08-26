@@ -83,7 +83,8 @@ fn compile_metal_shaders() {
     println!("cargo:rerun-if-changed={metal_path}");
     println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
 
-    let min_macos_version = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "12.0".to_string());
+    let min_macos_version =
+        env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "12.0".to_string());
     let min_version_arg = format!("-mmacosx-version-min={min_macos_version}");
 
     let mut compile_args = vec![
@@ -101,13 +102,22 @@ fn compile_metal_shaders() {
         compile_args.push("-gline-tables-only");
     }
 
-    let metal_cmd = Command::new("xcrun").args(&compile_args).output();
-    let has_metal = match metal_cmd {
-        Ok(ref res) => res.status.success(),
-        Err(_) => false,
-    };
+    let has_metal = Command::new("xcrun")
+        .args(["--find", "metal"])
+        .status()
+        .is_ok_and(|status| status.success());
 
     if has_metal {
+        let result = Command::new("xcrun")
+            .args(&compile_args)
+            .output()
+            .expect("error compiling metal shaders to .air");
+        assert!(
+            result.status.success(),
+            "error compiling metal shaders to .air; {}",
+            std::str::from_utf8(&result.stderr).unwrap(),
+        );
+
         let result = Command::new("xcrun")
             .args(["-sdk", "macosx", "metallib", air_path, "-o", lib_path_str])
             .output()
@@ -118,7 +128,9 @@ fn compile_metal_shaders() {
             std::str::from_utf8(&result.stderr).unwrap(),
         );
     } else {
-        println!("cargo:warning=xcrun metal toolchain not found, falling back to runtime shader compilation");
+        println!(
+            "cargo:warning=xcrun metal toolchain not found, falling back to runtime shader compilation"
+        );
         std::fs::write(&lib_path, b"").expect("Failed to write empty shaders.metallib placeholder");
     }
 }
