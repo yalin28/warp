@@ -160,21 +160,32 @@ impl Renderer {
         color_pixel_format: MTLPixelFormat,
         glyph_config: rendering::GlyphConfig,
     ) -> Self {
-        let library = if cfg!(feature = "enable-metal-frame-capture") {
-            let temp_lib_path = std::env::temp_dir().join("shaders.metallib");
-            WRITE_LIB_TO_FILE.call_once(|| {
-                let mut file = File::create(&temp_lib_path).unwrap();
-                file.write_all(METAL_LIB_BYTES).unwrap();
-            });
-            let path = NSString::from_str(temp_lib_path.to_str().unwrap());
-            // `newLibraryWithURL:` is the non-deprecated replacement, but we
-            // load the shader library from a file path here.
-            #[allow(deprecated)]
-            let library = device.newLibraryWithFile_error(&path).unwrap();
-            library
+        let library = if !METAL_LIB_BYTES.is_empty() {
+            if cfg!(feature = "enable-metal-frame-capture") {
+                let temp_lib_path = std::env::temp_dir().join("shaders.metallib");
+                WRITE_LIB_TO_FILE.call_once(|| {
+                    let mut file = File::create(&temp_lib_path).unwrap();
+                    file.write_all(METAL_LIB_BYTES).unwrap();
+                });
+                let path = NSString::from_str(temp_lib_path.to_str().unwrap());
+                // `newLibraryWithURL:` is the non-deprecated replacement, but we
+                // load the shader library from a file path here.
+                #[allow(deprecated)]
+                let library = device.newLibraryWithFile_error(&path).unwrap();
+                library
+            } else {
+                let data = DispatchData::from_static_bytes(METAL_LIB_BYTES);
+                device.newLibraryWithData_error(&data).unwrap()
+            }
         } else {
-            let data = DispatchData::from_static_bytes(METAL_LIB_BYTES);
-            device.newLibraryWithData_error(&data).unwrap()
+            const SHADER_TYPES_H: &str = include_str!("shaders/shader_types.h");
+            const SHADERS_METAL: &str = include_str!("shaders/shaders.metal");
+            let clean_types = SHADER_TYPES_H.replace("#include <simd/simd.h>", "");
+            let combined = SHADERS_METAL.replace("#include \"shader_types.h\"", &clean_types);
+            let source_str = NSString::from_str(&combined);
+            device
+                .newLibraryWithSource_options_error(&source_str, None)
+                .expect("Failed to compile Metal shaders from source at runtime")
         };
 
         let rect_vertex_shader = library
