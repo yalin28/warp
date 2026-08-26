@@ -133,7 +133,8 @@ git switch -c codex/feat/short-description
 
 ### M5：个人身份与发布
 
-- [ ] 确定个人版本名称、图标和品牌使用边界。
+- [x] 初步确定本机个人版本名称为 `Warp Lite`，当前沿用 OSS icon。
+- [ ] 在公开分发前确认 Warp 名称与 OSS icon 的品牌使用边界。
 - [ ] 修改应用显示名称、Bundle ID、数据目录和 URL scheme。
 - [ ] 评估自动更新、日志、崩溃报告和遥测目标。
 - [ ] 配置 macOS 代码签名和 notarization 流程。
