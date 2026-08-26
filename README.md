@@ -96,8 +96,8 @@ git switch -c codex/feat/short-description
 - [x] 修正 Metal 工具缺失与 shader 编译失败的判断边界。
 - [x] 通过 `cargo fmt --all -- --check`。
 - [x] 通过 `RUSTC_WRAPPER= cargo check -p warpui`。
-- [ ] 将 `personal/main` 推送到 `origin/personal/main`。
-- [ ] 在本机完成一次应用启动和核心终端操作验证。
+- [x] 将 `personal/main` 推送到 `origin/personal/main`。
+- [x] 在本机完成一次应用启动和核心终端操作验证。
 
 ### M1：功能盘点与入口裁剪
 
