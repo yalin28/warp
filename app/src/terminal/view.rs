@@ -7558,7 +7558,6 @@ impl TerminalView {
                         preserve_input: false,
                     }
                 }
-                let block_id = model.active_block_id().clone();
                 drop(model);
 
                 ctx.emit(Event::ExecuteCommand(ExecuteCommandEvent {
@@ -7577,26 +7576,6 @@ impl TerminalView {
                         block.on_requested_command_execution_started(action_id.clone(), ctx)
                     });
                 }
-
-                // If the command turns out to be long-running, lock the input in agent mode.
-                ctx.spawn(
-                    // Command execution is triggered by a subscriber to the event above, so
-                    // give some buffer to actually determine if its long running.
-                    Timer::after(Duration::from_millis(LONG_RUNNING_COMMAND_DURATION_MS * 2)),
-                    move |me, _, ctx| {
-                        if me
-                            .model
-                            .lock()
-                            .block_list()
-                            .block_with_id(&block_id)
-                            .is_some_and(|block| block.is_active_and_long_running())
-                        {
-                            me.input.update(ctx, |input, ctx| {
-                                input.set_input_mode_agent(false, ctx);
-                            });
-                        }
-                    },
-                );
 
                 if let Some(metadata) = workflow_telem_metadata {
                     send_telemetry_from_ctx!(TelemetryEvent::WorkflowExecuted(metadata), ctx);
@@ -8543,7 +8522,6 @@ impl TerminalView {
         }
 
         self.input.update(ctx, |input, ctx| {
-            input.set_input_mode_agent(true, ctx);
             input.clear_buffer_and_reset_undo_stack(ctx);
         });
         ctx.notify();
@@ -14489,7 +14467,6 @@ impl TerminalView {
             input
                 .editor()
                 .update(ctx, |editor, ctx| editor.clear_buffer(ctx));
-            input.set_input_mode_agent(false, ctx);
         });
 
         // Send the CreateEnvironment request (shows "/create-environment" instead of full prompt)
@@ -21329,7 +21306,6 @@ impl TerminalView {
         self.input.update(ctx, |input, ctx| {
             input.reset_after_cloud_followup_submission(ctx);
             input.replace_buffer_content(prompt, ctx);
-            input.set_input_mode_agent(true, ctx);
         });
         self.update_pane_configuration(ctx);
         self.focus_input_box(ctx);
@@ -21362,7 +21338,6 @@ impl TerminalView {
         if prompt.trim().is_empty() {
             self.input.update(ctx, |input, ctx| {
                 input.reset_after_cloud_followup_submission(ctx);
-                input.set_input_mode_agent(true, ctx);
             });
             self.update_pane_configuration(ctx);
             self.focus_input_box(ctx);
@@ -21388,7 +21363,6 @@ impl TerminalView {
 
         self.input.update(ctx, |input, ctx| {
             input.reset_after_cloud_followup_submission(ctx);
-            input.set_input_mode_agent(true, ctx);
         });
         self.update_pane_configuration(ctx);
         ctx.notify();
@@ -27009,10 +26983,6 @@ impl TypedActionView for TerminalView {
                         });
                     }
                     self.tag_in_agent_for_user_long_running_command(ctx);
-                } else {
-                    self.input.update(ctx, |input, ctx| {
-                        input.set_input_mode_agent(false, ctx);
-                    });
                 }
                 ctx.notify();
             }

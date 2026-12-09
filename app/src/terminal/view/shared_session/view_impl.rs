@@ -207,7 +207,6 @@ impl TerminalView {
         self.pending_cloud_followup_task_id = Some(task_id);
         self.input.update(ctx, |input, ctx| {
             input.reset_after_cloud_followup_submission(ctx);
-            input.set_input_mode_agent(true, ctx);
             input.editor().update(ctx, |editor, ctx| {
                 editor.set_interaction_state(InteractionState::Editable, ctx);
             });

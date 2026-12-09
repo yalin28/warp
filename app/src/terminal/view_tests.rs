@@ -3314,7 +3314,17 @@ fn cloud_mode_followup_input_uses_explicit_submit_event_even_when_view_pending()
             });
 
             view.input().update(ctx, |input, ctx| {
-                input.set_input_mode_agent(true, ctx);
+                input.ai_input_model().update(ctx, |ai_input, ctx| {
+                    ai_input.set_input_config(
+                        InputConfig {
+                            input_type: InputType::AI,
+                            is_locked: true,
+                        },
+                        false,
+                        None,
+                        ctx,
+                    );
+                });
                 input.replace_buffer_content("follow up", ctx);
                 input.input_enter(ctx);
             });

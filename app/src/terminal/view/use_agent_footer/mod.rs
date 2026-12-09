@@ -459,7 +459,6 @@ impl TerminalView {
         }
 
         self.input.update(ctx, |input, ctx| {
-            input.set_input_mode_agent(true, ctx);
             input.clear_buffer_and_reset_undo_stack(ctx);
         });
         ctx.notify();

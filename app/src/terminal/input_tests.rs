@@ -601,6 +601,20 @@ fn fuzzy_argument_suggestion(
     )
 }
 
+fn lock_input_to_ai(input: &mut Input, ctx: &mut ViewContext<Input>) {
+    input.ai_input_model().update(ctx, |ai_input, ctx| {
+        ai_input.set_input_config(
+            InputConfig {
+                input_type: InputType::AI,
+                is_locked: true,
+            },
+            false,
+            None,
+            ctx,
+        );
+    });
+}
+
 fn editor_model_snapshot(input: &Input, ctx: &mut ViewContext<Input>) -> EditorSnapshot {
     input
         .editor()
@@ -2160,7 +2174,7 @@ fn prompt_submission_auto_queues_during_agent_requested_lrc() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("queue me", ctx);
             input.input_enter(ctx);
         });
@@ -2192,7 +2206,7 @@ fn lrc_queued_prompts_wait_while_subagent_is_active() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("/compact-and test", ctx);
             input.input_enter(ctx);
         });
@@ -2272,7 +2286,7 @@ fn prompt_submission_during_lrc_with_non_lrc_queue_head_uses_generic_origin() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("queue behind it", ctx);
             input.input_enter(ctx);
         });
@@ -2323,7 +2337,7 @@ fn prompt_submission_during_lrc_with_lrc_queue_head_uses_lrc_origin() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("second lrc", ctx);
             input.input_enter(ctx);
         });
@@ -2370,7 +2384,7 @@ fn prompt_submission_does_not_auto_queue_for_user_tagged_lrc() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("steer now", ctx);
             input.input_enter(ctx);
         });
@@ -2399,7 +2413,7 @@ fn prompt_submission_is_not_queued_during_lrc_when_set_to_send_immediately() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("send me", ctx);
             input.input_enter(ctx);
         });
@@ -2430,7 +2444,7 @@ fn prompt_submission_during_lrc_with_queue_default_uses_generic_origin() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("queue me", ctx);
             input.input_enter(ctx);
         });
@@ -2511,7 +2525,7 @@ fn ghost_text_shows_queue_hint_during_agent_requested_lrc() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         let hint = input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.agent_mode_hint_text(ctx)
         });
         assert!(
@@ -2616,7 +2630,7 @@ fn slash_fork_bypasses_prompt_queue_while_in_progress() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("/fork", ctx);
             input.close_input_suggestions(/* should_focus_input */ false, ctx);
             input.input_enter(ctx);
@@ -2651,7 +2665,7 @@ fn slash_compact_still_queues_while_in_progress() {
         let input = terminal.read(&app, |view, _| view.input().clone());
 
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(/* ensure_input_is_focused */ false, ctx);
+            lock_input_to_ai(input, ctx);
             input.replace_buffer_content("/compact", ctx);
             input.close_input_suggestions(/* should_focus_input */ false, ctx);
             input.input_enter(ctx);
@@ -7488,7 +7502,7 @@ fn test_input_mode_setting_methods() {
 
         // Test setting input mode to agent mode
         input.update(&mut app, |input, ctx| {
-            input.set_input_mode_agent(true, ctx);
+            lock_input_to_ai(input, ctx);
         });
 
         let config = input.read(&app, |input, _| {
