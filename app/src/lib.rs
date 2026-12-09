@@ -16,7 +16,6 @@ mod chip_configurator;
 mod cloud_object;
 mod code;
 mod code_review;
-mod coding_entrypoints;
 mod coding_panel_enablement_state;
 mod completer;
 #[allow(dead_code)]
@@ -2073,7 +2072,6 @@ pub(crate) fn initialize_app(
     terminal::init(ctx);
     input::init(ctx);
     editor::init(ctx);
-    onboarding::init(ctx);
     menu::init(ctx);
     tips::tip_view::init(ctx);
     launch_configs::init(ctx);
@@ -2107,10 +2105,6 @@ pub(crate) fn initialize_app(
     env_vars::view::env_var_collection::init(ctx);
     ai::agent::todos::popup::init(ctx);
     terminal::view::init_environment::mode_selector::init(ctx);
-    if !FeatureFlag::WarpLite.is_enabled() {
-        coding_entrypoints::project_buttons::init(ctx);
-        if FeatureFlag::CodeReviewSaveChanges.is_enabled() {}
-    }
 
     let display_count = ctx.windows().display_count();
     ctx.add_singleton_model(|_| DisplayCount(display_count));
