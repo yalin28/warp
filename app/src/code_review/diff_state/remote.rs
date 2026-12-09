@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Remote diff state model.
 //!
 //! Client-side model for a single remote repository diff state subscription

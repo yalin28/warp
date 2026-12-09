@@ -295,13 +295,6 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_inline_model_selector_restores_prompt_on_model_selection);
     register_test!(test_inline_model_selector_restores_prompt_on_chip_toggle_close);
     register_test!(test_paste_and_type_characters_before_bootstrap);
-    register_test!(test_code_review_scroll_anchor_preserved_when_inserting_above);
-    register_test!(test_code_review_scroll_anchor_unchanged_when_inserting_below);
-    register_test!(test_code_review_scroll_preserved_second_file);
-    register_test!(test_code_review_scroll_preserved_deleted_range);
-    register_test!(test_code_review_scroll_preserved_header_range);
-    register_test!(test_code_review_scroll_preserved_footer_range);
-    register_test!(test_code_review_double_click_fully_expands_hidden_section);
     register_test!(test_alt_screen_context_menu_with_sgr_with_mouse_reporting);
     register_test!(test_alt_screen_context_menu_with_sgr_without_mouse_reporting);
     register_test!(test_alt_screen_context_menu_without_sgr_with_mouse_reporting);

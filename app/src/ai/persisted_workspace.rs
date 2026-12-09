@@ -189,7 +189,9 @@ pub enum PersistedWorkspaceEvent {
     /// Emitted when async detection of available servers for a workspace completes.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     AvailableServersDetected {
+        #[allow(dead_code)]
         workspace_path: PathBuf,
+        #[allow(dead_code)]
         servers: Vec<LSPServerType>,
     },
     /// Emitted when the user explicitly adds a repo via a picker (e.g. the tab-config

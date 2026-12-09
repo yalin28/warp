@@ -88,11 +88,6 @@ pub fn create_attachment_reference_and_key(
             let key = diff_set_description.clone();
             (format!("<change:{key}>"), key)
         }
-        DiffSetScope::File(repo_relative_path) => {
-            debug_assert!(!std::path::Path::new(repo_relative_path).is_absolute());
-            let key = repo_relative_path.clone();
-            (format!("<change:{key}>"), key)
-        }
     }
 }
 

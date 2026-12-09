@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use warp_core::ui::Icon;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::color::ContrastingColor;

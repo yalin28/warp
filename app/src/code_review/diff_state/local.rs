@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Code review diff state management.
 //!
 //! Some of the code in this module is adapted from GitHub Desktop, which is licensed under the MIT license,

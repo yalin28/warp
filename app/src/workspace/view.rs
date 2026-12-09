@@ -249,7 +249,6 @@ use crate::code::editor_management::CodeSource;
 #[cfg(feature = "local_fs")]
 use crate::code_review::CodeReviewTelemetryEvent;
 use crate::code_review::GlobalCodeReviewModel;
-use crate::code_review::diff_state::DiffStateModel;
 use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
 use crate::coding_panel_enablement_state::CodingPanelEnablementState;
 use crate::context_chips::ChipRuntimeCapabilities;
@@ -517,7 +516,7 @@ use crate::workspace::view::openwarp_launch_modal::{
 use crate::workspace::view::orchestration_launch_modal::{
     OrchestrationLaunchModal, OrchestrationLaunchModalEvent,
 };
-use crate::workspace::view::right_panel::{RightPanelEvent, RightPanelView};
+use crate::workspace::view::right_panel::RightPanelView;
 use crate::workspace::{ForkFromExchange, ForkedConversationDestination};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::AdminEnablementSetting;
@@ -900,7 +899,6 @@ struct WorkspaceBannerFields {
 #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
 struct CodeReviewPaneContext {
     repo_path: Option<LocalOrRemotePath>,
-    diff_state_model: ModelHandle<DiffStateModel>,
 }
 
 /// Parameters for updating the right panel's 'state.
@@ -2945,12 +2943,7 @@ impl Workspace {
             me.handle_left_panel_event(event, ctx);
         });
 
-        let right_panel_view = ctx.add_typed_action_view(|ctx| {
-            RightPanelView::new(working_directories_model.clone(), ctx)
-        });
-        ctx.subscribe_to_view(&right_panel_view, |me, _, event, ctx| {
-            me.handle_right_panel_event(event.clone(), ctx);
-        });
+        let right_panel_view = ctx.add_typed_action_view(RightPanelView::new);
 
         // Get persisted filters from window snapshot if restoring.
         let agent_management_filters = match workspace_setting {
@@ -3902,8 +3895,6 @@ impl Workspace {
                 tab_color,
                 custom_title,
                 left_panel_open,
-                right_panel_open,
-                is_right_panel_maximized,
                 is_tab_drag_preview,
                 ..
             } => {
@@ -3919,12 +3910,6 @@ impl Workspace {
                 }
                 if self.left_panel_visibility_across_tabs_enabled(ctx) {
                     self.left_panel_open = left_panel_open;
-                }
-                if right_panel_open {
-                    self.right_panel_view.update(ctx, |rp, ctx| {
-                        rp.set_maximized(is_right_panel_maximized, ctx);
-                    });
-                    self.setup_code_review_panel(None, ctx);
                 }
                 self.pending_pane_group_transfer = true;
             }
@@ -4068,11 +4053,6 @@ impl Workspace {
         {
             handle.set_size(right_panel_snapshot.width as f32);
         }
-
-        self.right_panel_view.update(ctx, |rp, ctx| {
-            rp.set_active_pane_group(pane_group.clone(), &self.working_directories_model, ctx);
-            rp.set_maximized(right_panel_snapshot.is_maximized, ctx);
-        });
 
         ctx.notify();
     }
@@ -5095,7 +5075,6 @@ impl Workspace {
         }
 
         let left_active_pane_group = self.active_tab_pane_group().clone();
-        let right_active_pane_group = self.active_tab_pane_group().clone();
         let working_directories_model = self.working_directories_model.clone();
 
         self.left_panel_view.update(ctx, |left_panel, ctx| {
@@ -5105,14 +5084,6 @@ impl Workspace {
                 ctx,
             );
         });
-        self.right_panel_view.update(ctx, |right_pane, ctx| {
-            right_pane.set_active_pane_group(
-                right_active_pane_group,
-                &working_directories_model,
-                ctx,
-            );
-        });
-
         let pane_group = self.active_tab_pane_group();
         let focused_terminal_view_id = self
             .active_tab_pane_group()
@@ -5746,16 +5717,8 @@ impl Workspace {
         } else {
             PanelPosition::Right
         };
-        let code_review_position = if left_items.contains(&HeaderToolbarItemKind::CodeReview) {
-            PanelPosition::Left
-        } else {
-            PanelPosition::Right
-        };
         self.left_panel_view.update(ctx, |view, ctx| {
             view.set_panel_position(tools_position, ctx);
-        });
-        self.right_panel_view.update(ctx, |view, ctx| {
-            view.set_panel_position(code_review_position, ctx);
         });
     }
 
@@ -6169,65 +6132,6 @@ impl Workspace {
                 );
             }
         }
-    }
-
-    fn handle_right_panel_event(&mut self, event: RightPanelEvent, ctx: &mut ViewContext<Self>) {
-        #[cfg(feature = "local_fs")]
-        match event {
-            RightPanelEvent::ToggleMaximize => {
-                self.toggle_right_panel_maximized(ctx);
-            }
-            RightPanelEvent::OpenFileWithTarget {
-                path,
-                target,
-                line_col,
-            } => {
-                // Exit maximized mode so the opened file is visible.
-                if self
-                    .active_tab_pane_group()
-                    .as_ref(ctx)
-                    .is_right_panel_maximized
-                {
-                    self.toggle_right_panel_maximized(ctx);
-                }
-
-                self.open_file_with_target(
-                    path.clone(),
-                    target,
-                    line_col,
-                    CodeSource::Link {
-                        path,
-                        range_start: line_col,
-                        range_end: None,
-                    },
-                    ctx,
-                );
-            }
-            RightPanelEvent::OpenFileInNewTab {
-                path,
-                line_and_column,
-            } => match path {
-                LocalOrRemotePath::Local(path) => {
-                    self.add_tab_for_code_file(path, line_and_column, ctx);
-                }
-                path @ LocalOrRemotePath::Remote(_) => {
-                    self.open_code(
-                        CodeSource::FileTree { location: path },
-                        EditorLayout::NewTab,
-                        line_and_column,
-                        false,
-                        &[],
-                        ctx,
-                    );
-                }
-            },
-            #[cfg(not(target_family = "wasm"))]
-            RightPanelEvent::OpenLspLogs { log_path } => {
-                self.open_lsp_logs(&log_path, ctx);
-            }
-        }
-        #[cfg(not(feature = "local_fs"))]
-        let _ = (event, ctx);
     }
 
     /// Show the referral reward modal page, informing the user they have earned a theme reward
@@ -8803,9 +8707,6 @@ impl Workspace {
         self.left_panel_view.update(ctx, |panel, ctx| {
             panel.set_agent_management_view_open(is_open, ctx);
         });
-        self.right_panel_view.update(ctx, |panel, ctx| {
-            panel.set_agent_management_view_open(is_open, ctx);
-        });
     }
 
     fn toggle_left_panel(&mut self, ctx: &mut ViewContext<Self>) {
@@ -8866,48 +8767,6 @@ impl Workspace {
         ctx.notify();
     }
 
-    #[cfg(feature = "local_fs")]
-    fn setup_code_review_panel(
-        &mut self,
-        context: Option<&CodeReviewPaneContext>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        // If context is provided, use it directly. Otherwise, derive from active pane group.
-        let context_data: Option<(Option<LocalOrRemotePath>, ModelHandle<DiffStateModel>)> =
-            if let Some(context) = context {
-                Some((context.repo_path.clone(), context.diff_state_model.clone()))
-            } else {
-                let active_pane_group = self.active_tab_pane_group().clone();
-                // Read repo_path and preferred session from the pane group (immutable context).
-                let read_result = active_pane_group.read(ctx, |pane_group, ctx| {
-                    pane_group.active_session_view(ctx).map(|terminal_view| {
-                        let repo_path = terminal_view.as_ref(ctx).current_repo_path().cloned();
-                        let preferred_session = terminal_view.as_ref(ctx).active_block_session_id();
-                        (repo_path, preferred_session)
-                    })
-                });
-                // Resolve DiffStateModel outside the read closure (needs mutable context).
-                read_result.and_then(|(repo_path, preferred_session)| {
-                    let diff_state_model = repo_path.as_ref().and_then(|rp| {
-                        self.working_directories_model.update(ctx, |model, ctx| {
-                            model.get_or_create_diff_state_model(rp.clone(), preferred_session, ctx)
-                        })
-                    })?;
-                    Some((repo_path, diff_state_model))
-                })
-            };
-
-        if let Some((repo, diff_state_model)) = context_data {
-            self.right_panel_view.update(ctx, |right_pane_view, ctx| {
-                right_pane_view.open_code_review(repo, diff_state_model, ctx);
-            });
-        } else {
-            self.right_panel_view.update(ctx, |right_panel_view, ctx| {
-                right_panel_view.close_code_review(ctx);
-            })
-        }
-    }
-
     fn open_code_review_panel_from_arg(
         &mut self,
         panel_context: &CodeReviewPanelArg,
@@ -8915,13 +8774,8 @@ impl Workspace {
         ctx: &mut ViewContext<Self>,
     ) {
         // Skip the full panel setup when the panel is already open for the target repo.
-        let panel_already_showing_repo = pane_group.as_ref(ctx).right_panel_open
-            && panel_context
-                .repo_path
-                .as_ref()
-                .is_some_and(|target_repo_path| {
-                    self.right_panel_view.as_ref(ctx).selected_repo_path() == Some(target_repo_path)
-                });
+        let panel_already_showing_repo =
+            pane_group.as_ref(ctx).right_panel_open && panel_context.repo_path.is_some();
         if panel_already_showing_repo {
             return;
         }
@@ -8931,17 +8785,18 @@ impl Workspace {
             .terminal_view
             .upgrade(ctx)
             .and_then(|tv| tv.as_ref(ctx).active_block_session_id());
-        let diff_state_model = repo_location.as_ref().and_then(|rp| {
-            self.working_directories_model.update(ctx, |model, ctx| {
-                model.get_or_create_diff_state_model(rp.clone(), preferred_session, ctx)
-            })
+        let has_diff_state = repo_location.as_ref().is_some_and(|rp| {
+            self.working_directories_model
+                .update(ctx, |model, ctx| {
+                    model.get_or_create_diff_state_model(rp.clone(), preferred_session, ctx)
+                })
+                .is_some()
         });
-        let Some(diff_state_model) = diff_state_model else {
+        if !has_diff_state {
             return;
-        };
+        }
         let context = CodeReviewPaneContext {
             repo_path: repo_location,
-            diff_state_model,
         };
 
         self.open_right_panel(
@@ -8971,18 +8826,9 @@ impl Workspace {
         ctx: &mut ViewContext<Self>,
     ) {
         let should_open = panel_update_params.target_open_state;
-        let should_close = !panel_update_params.target_open_state;
 
-        let new_is_maximized = panel_update_params.pane_group.update(ctx, |pane_group, _| {
+        panel_update_params.pane_group.update(ctx, |pane_group, _| {
             pane_group.right_panel_open = should_open;
-            pane_group.is_right_panel_maximized
-        });
-
-        self.right_panel_view.update(ctx, |view, ctx| {
-            view.set_maximized(new_is_maximized, ctx);
-            if should_close {
-                view.close_code_review(ctx);
-            }
         });
 
         if should_open {
@@ -9023,7 +8869,6 @@ impl Workspace {
                     },
                     ctx
                 );
-                self.setup_code_review_panel(panel_update_params.review_pane_context, ctx);
             }
         } else {
             self.focus_active_tab(ctx);
@@ -9051,15 +8896,12 @@ impl Workspace {
         // Resolve DiffStateModel outside the read closure (needs mutable context).
         let context = read_result.and_then(
             |(repo_path, preferred_session): (Option<LocalOrRemotePath>, Option<SessionId>)| {
-                let diff_state_model = repo_path.as_ref().and_then(|rp| {
+                repo_path.as_ref().and_then(|rp| {
                     self.working_directories_model.update(ctx, |model, ctx| {
                         model.get_or_create_diff_state_model(rp.clone(), preferred_session, ctx)
                     })
                 })?;
-                Some(CodeReviewPaneContext {
-                    repo_path,
-                    diff_state_model,
-                })
+                Some(CodeReviewPaneContext { repo_path })
             },
         );
 
@@ -9085,11 +8927,6 @@ impl Workspace {
         ctx: &mut ViewContext<Self>,
     ) {
         if pane_group_handle.as_ref(ctx).right_panel_open {
-            if let Some(repo_path) = &context.repo_path {
-                self.right_panel_view.update(ctx, |right_panel, ctx| {
-                    right_panel.update_selected_repo(repo_path.clone(), ctx);
-                });
-            }
             return;
         }
 
@@ -9103,11 +8940,6 @@ impl Workspace {
             },
             ctx,
         );
-        if let Some(repo_path) = &context.repo_path {
-            self.right_panel_view.update(ctx, |right_panel, ctx| {
-                right_panel.update_selected_repo(repo_path.clone(), ctx);
-            });
-        }
     }
 
     #[cfg(not(feature = "local_fs"))]
@@ -9136,26 +8968,6 @@ impl Workspace {
             },
             ctx,
         );
-    }
-
-    #[cfg_attr(not(feature = "local_fs"), allow(dead_code))]
-    fn toggle_right_panel_maximized(&mut self, ctx: &mut ViewContext<Self>) {
-        let pane_group = self.active_tab_pane_group().clone();
-        let is_maximized = pane_group.update(ctx, |pane_group, _| {
-            pane_group.is_right_panel_maximized = !pane_group.is_right_panel_maximized;
-            pane_group.is_right_panel_maximized
-        });
-
-        self.right_panel_view.update(ctx, |view, ctx| {
-            view.set_maximized(is_maximized, ctx);
-            if is_maximized {
-                view.focus_active_code_review_view(ctx);
-            }
-        });
-        if !is_maximized {
-            self.focus_active_tab(ctx);
-        }
-        ctx.notify();
     }
 
     fn user_menu_items(&self, app: &AppContext) -> Vec<MenuItem<WorkspaceAction>> {
@@ -16034,19 +15846,14 @@ impl Workspace {
 
                 self.working_directories_model
                     .update(ctx, |working_directories, ctx| {
-                        working_directories.insert_code_review_comments(
-                            pane_group.id(),
-                            repo_path,
-                            comments,
-                            diff_mode,
-                            ctx,
-                        )
+                        working_directories
+                            .insert_code_review_comments(repo_path, comments, diff_mode, ctx)
                     });
             }
             pane_group::Event::OpenCodeReviewPaneAndScrollToComment {
                 open_code_review,
                 comment,
-                diff_mode,
+                ..
             } => {
                 self.open_code_review_panel_from_arg(open_code_review, pane_group.clone(), ctx);
 
@@ -16061,22 +15868,11 @@ impl Workspace {
                             ctx,
                         );
                     });
-
-                let Some(code_review_view) = self
-                    .working_directories_model
-                    .as_ref(ctx)
-                    .get_code_review_view(pane_group.id(), repo_path)
-                else {
-                    return;
-                };
-                code_review_view.update(ctx, |code_review, ctx| {
-                    code_review.navigate_to_imported_comment(comment.id, diff_mode.clone(), ctx);
-                });
             }
             pane_group::Event::ImportAllCodeReviewComments {
                 comments,
-                diff_mode,
                 open_code_review,
+                ..
             } => {
                 self.open_code_review_panel_from_arg(open_code_review, pane_group.clone(), ctx);
 
@@ -16091,17 +15887,6 @@ impl Workspace {
                             ctx,
                         );
                     });
-
-                if let Some(code_review_view) = self
-                    .working_directories_model
-                    .as_ref(ctx)
-                    .get_code_review_view(pane_group.id(), repo_path)
-                {
-                    code_review_view.update(ctx, |code_review_view, ctx| {
-                        code_review_view.set_diff_base(diff_mode.clone(), ctx);
-                        code_review_view.expand_comment_list(ctx);
-                    });
-                }
             }
             pane_group::Event::ShowCloudAgentCapacityModal { variant } => {
                 self.open_cloud_agent_capacity_modal(*variant, ctx);
@@ -16414,10 +16199,6 @@ impl Workspace {
 
                 #[cfg(feature = "local_fs")]
                 {
-                    self.right_panel_view.update(ctx, |right_panel, ctx| {
-                        right_panel.update_session_env(is_remote, is_wsl_session, ctx);
-                    });
-
                     // Code review panel setup is handled by the RepositoriesChanged
                     // event emitted from refresh_working_directories earlier in this
                     // function. Calling setup_code_review_panel here would race
@@ -16435,13 +16216,6 @@ impl Workspace {
                 self.left_panel_view.update(ctx, |left_panel, ctx| {
                     left_panel.update_coding_panel_enablement(enablement, ctx);
                 });
-
-                #[cfg(feature = "local_fs")]
-                {
-                    self.right_panel_view.update(ctx, |right_panel, ctx| {
-                        right_panel.update_session_env(false, false, ctx);
-                    });
-                }
             }
         }
     }
@@ -20318,7 +20092,7 @@ impl Workspace {
                 Self::add_panel_with_separator(
                     &mut main_content,
                     &mut prev_panel_added,
-                    self.render_config_panel_maximized(pane_group, &config, app),
+                    self.render_config_panel_maximized(),
                     app,
                 );
             } else if !config.contains_item(&HeaderToolbarItemKind::CodeReview) {
@@ -20960,7 +20734,7 @@ impl Workspace {
                 Self::add_panel_with_separator(
                     &mut panels_view,
                     &mut prev_panel_added,
-                    self.render_config_panel_maximized(pane_group, &config, app),
+                    self.render_config_panel_maximized(),
                     app,
                 );
             } else if !config.contains_item(&HeaderToolbarItemKind::CodeReview) {
@@ -21050,34 +20824,15 @@ impl Workspace {
                 }
                 Some(ChildView::new(&self.left_panel_view).finish())
             }
-            HeaderToolbarItemKind::CodeReview => {
-                if !pane_group.right_panel_open {
-                    return None;
-                }
-                if pane_group.is_right_panel_maximized {
-                    return None;
-                }
-                Some(ChildView::new(&self.right_panel_view).finish())
-            }
+            HeaderToolbarItemKind::CodeReview => None,
             HeaderToolbarItemKind::AgentManagement
             | HeaderToolbarItemKind::NotificationsMailbox => None,
         }
     }
 
     /// Renders the maximized code review panel if it is configured and maximized.
-    fn render_config_panel_maximized(
-        &self,
-        pane_group: &PaneGroup,
-        _config: &HeaderToolbarChipSelection,
-        app: &AppContext,
-    ) -> Option<Box<dyn Element>> {
-        if !pane_group.right_panel_open || !pane_group.is_right_panel_maximized {
-            return None;
-        }
-        if !HeaderToolbarItemKind::CodeReview.is_supported(app) {
-            return None;
-        }
-        Some(Shrinkable::new(1.0, ChildView::new(&self.right_panel_view).finish()).finish())
+    fn render_config_panel_maximized(&self) -> Option<Box<dyn Element>> {
+        None
     }
 
     /// Offset positioning for agent toasts.
@@ -22597,11 +22352,7 @@ impl TypedActionView for Workspace {
             #[cfg(target_family = "wasm")]
             OpenLinkOnDesktop(url) => self.open_link_on_desktop(url, ctx),
             DumpDebugInfo => self.dump_debug_info(ctx),
-            LogReviewCommentSendStatusForActiveTab => {
-                self.right_panel_view.update(ctx, |right_panel_view, ctx| {
-                    right_panel_view.log_review_comment_send_status_for_active_tab(ctx);
-                });
-            }
+            LogReviewCommentSendStatusForActiveTab => {}
             #[cfg(target_os = "macos")]
             InstallOz => self.install_oz(ctx),
             #[cfg(target_os = "macos")]
@@ -22821,11 +22572,8 @@ impl TypedActionView for Workspace {
                                 )
                             })
                         });
-                        if let Some(diff_state_model) = diff_state_model {
-                            let context = CodeReviewPaneContext {
-                                repo_path,
-                                diff_state_model,
-                            };
+                        if diff_state_model.is_some() {
+                            let context = CodeReviewPaneContext { repo_path };
                             self.open_right_panel(
                                 &context,
                                 &pane_group_handle,

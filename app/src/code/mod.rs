@@ -8,23 +8,21 @@ use warp_util::file::FileSaveError;
 use warpui::AppContext;
 use warpui::elements::DropTargetData;
 
-#[cfg(not(target_family = "wasm"))]
-pub mod find_references_view;
-#[cfg(not(target_family = "wasm"))]
-pub mod language_server_extension;
-#[cfg_attr(not(target_family = "wasm"), path = "local_code_editor.rs")]
-#[cfg_attr(target_family = "wasm", path = "local_code_editor_wasm.rs")]
-pub mod local_code_editor;
-#[cfg(not(target_family = "wasm"))]
-pub use local_code_editor::ShowFindReferencesCard;
 pub mod buffer_location;
 pub mod diff_viewer;
 pub mod editor;
 pub mod editor_management;
+#[cfg(not(target_family = "wasm"))]
+pub mod find_references_view;
 pub mod global_buffer_model;
 pub mod inline_diff;
+#[cfg(not(target_family = "wasm"))]
+pub mod language_server_extension;
 #[cfg(feature = "local_fs")]
 pub mod language_server_shutdown_manager;
+#[cfg_attr(not(target_family = "wasm"), path = "local_code_editor.rs")]
+#[cfg_attr(target_family = "wasm", path = "local_code_editor_wasm.rs")]
+pub mod local_code_editor;
 #[cfg(not(target_family = "wasm"))]
 pub mod lsp_logs;
 pub mod lsp_telemetry;

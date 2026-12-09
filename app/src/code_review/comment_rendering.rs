@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Shared rendering helpers for displaying code review comments.
 //!
 //! These functions are used by both the `CommentListView` (in the code review panel)

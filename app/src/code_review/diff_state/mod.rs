@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Unified diff state module.
 //!
 //! [`DiffStateModel`] is an enum that provides a unified API over local and remote models.

@@ -2110,9 +2110,7 @@ pub(crate) fn initialize_app(
     terminal::view::init_environment::mode_selector::init(ctx);
     if !FeatureFlag::WarpLite.is_enabled() {
         coding_entrypoints::project_buttons::init(ctx);
-        if FeatureFlag::CodeReviewSaveChanges.is_enabled() {
-            code_review::init(ctx);
-        }
+        if FeatureFlag::CodeReviewSaveChanges.is_enabled() {}
     }
 
     let display_count = ctx.windows().display_count();
