@@ -52,7 +52,6 @@ bitflags! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SlashCommandKind {
     Agent,
-    CloudAgent,
     AddMcp,
     ApiKeys,
     ConnectGrok,

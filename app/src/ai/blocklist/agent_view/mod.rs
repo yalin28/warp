@@ -14,8 +14,6 @@ pub mod orchestration_pill_bar_model;
 pub mod shortcuts;
 mod zero_state_block;
 
-use std::sync::LazyLock;
-
 pub use agent_input_footer::*;
 pub use agent_message_bar::*;
 pub use agent_view_block::*;
@@ -29,32 +27,10 @@ use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::Fill;
 use warpui::fonts::Properties;
-use warpui::keymap::Keystroke;
 pub use zero_state_block::*;
 
 use crate::terminal::model::TerminalModel;
 use crate::view_components::action_button::ActionButtonTheme;
-
-pub static ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE: LazyLock<Keystroke> =
-    LazyLock::new(|| {
-        cfg_if::cfg_if! {
-            if #[cfg(target_os = "macos")] {
-                Keystroke {
-                    cmd: true,
-                    alt: true,
-                    key: "enter".to_owned(),
-                    ..Default::default()
-                }
-            } else {
-                Keystroke {
-                    ctrl: true,
-                    alt: true,
-                    key: "enter".to_owned(),
-                    ..Default::default()
-                }
-            }
-        }
-    });
 
 /// Returns `true` when the current pane is in a cloud or remote context.
 pub fn is_in_cloud_context(terminal_model: &TerminalModel) -> bool {
