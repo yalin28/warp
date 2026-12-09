@@ -970,14 +970,13 @@ fn open_codex_in_new_window(_: &(), ctx: &mut AppContext) {
     });
 }
 
-/// Opens a new window and enters agent view with the Linear issue work prompt.
-fn open_linear_issue_work_in_new_window(args: &LinearIssueWork, ctx: &mut AppContext) {
+/// Opens a new window on a local terminal tab from a Linear deeplink.
+fn open_linear_issue_work_in_new_window(_args: &LinearIssueWork, ctx: &mut AppContext) {
     let (_, root_handle) = open_new_window_get_handles(None, ctx);
-    let args = args.clone();
     root_handle.update(ctx, |root_view, ctx| {
         let workspace_view_handle = &root_view.workspace;
         workspace_view_handle.update(ctx, |workspace, ctx| {
-            workspace.open_linear_issue_work(&args, ctx);
+            workspace.open_linear_issue_work(ctx);
         });
     });
 }
@@ -2069,18 +2068,17 @@ impl RootView {
         true
     }
 
-    /// Opens a new tab with agent view for a Linear issue work deeplink.
+    /// Opens a local terminal tab for a Linear issue work deeplink.
     pub fn open_linear_issue_work_in_existing_window(
         &mut self,
-        args: &LinearIssueWork,
+        _args: &LinearIssueWork,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
         let window_id = ctx.window_id();
         {
             let handle = &self.workspace;
-            let args = args.clone();
             handle.update(ctx, |workspace, ctx| {
-                workspace.open_linear_issue_work(&args, ctx);
+                workspace.open_linear_issue_work(ctx);
             });
             ctx.windows().show_window_and_focus_app(window_id);
         }
