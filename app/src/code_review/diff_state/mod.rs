@@ -756,46 +756,14 @@ impl DiffStateModel {
         message: String,
         include_unstaged: bool,
         branch: String,
-        autogenerate_pr_content: bool,
         ctx: &mut ModelContext<Self>,
     ) {
         match self {
             Self::Local(local) => local.update(ctx, |local, ctx| {
-                local.git_commit_chain(
-                    mode,
-                    message,
-                    include_unstaged,
-                    branch,
-                    autogenerate_pr_content,
-                    ctx,
-                );
+                local.git_commit_chain(mode, message, include_unstaged, branch, ctx);
             }),
             Self::Remote(remote) => remote.update(ctx, |remote, ctx| {
-                remote.git_commit_chain(
-                    mode,
-                    message,
-                    include_unstaged,
-                    branch,
-                    autogenerate_pr_content,
-                    ctx,
-                );
-            }),
-        }
-    }
-
-    /// Issues an AI commit-message generation request.
-    pub(crate) fn generate_commit_message(
-        &self,
-        include_unstaged: bool,
-        branch_name: String,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        match self {
-            Self::Local(local) => local.update(ctx, |local, ctx| {
-                local.generate_commit_message(include_unstaged, branch_name, ctx);
-            }),
-            Self::Remote(remote) => remote.update(ctx, |remote, ctx| {
-                remote.generate_commit_message(include_unstaged, branch_name, ctx);
+                remote.git_commit_chain(mode, message, include_unstaged, branch, ctx);
             }),
         }
     }
@@ -812,22 +780,14 @@ impl DiffStateModel {
         }
     }
 
-    /// Creates a PR for the current branch.
-    ///
-    /// When `autogenerate_content` is set, the PR title/body are AI-generated,
-    /// otherwise fallback to `gh pr create --fill`.
-    pub(crate) fn create_pr(
-        &self,
-        branch: String,
-        autogenerate_content: bool,
-        ctx: &mut ModelContext<Self>,
-    ) {
+    /// Creates a PR for the current branch with `gh pr create --fill`.
+    pub(crate) fn create_pr(&self, branch: String, ctx: &mut ModelContext<Self>) {
         match self {
             Self::Local(local) => local.update(ctx, |local, ctx| {
-                local.create_pr(branch, autogenerate_content, ctx);
+                local.create_pr(ctx);
             }),
             Self::Remote(remote) => remote.update(ctx, |remote, ctx| {
-                remote.create_pr(branch, autogenerate_content, ctx);
+                remote.create_pr(branch, ctx);
             }),
         }
     }

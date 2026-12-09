@@ -4,6 +4,7 @@ use model::blocks::BlockList;
 pub use model::terminal_model::TerminalModel;
 use ordered_float::Float;
 mod package_installers;
+pub(crate) mod prompt_suggestion_bindings;
 pub use history::{
     History, HistoryEntry, HistoryEvent, LinkedWorkflowData, ShellHost, UpArrowHistoryConfig,
 };

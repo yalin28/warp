@@ -44,7 +44,6 @@ pub(crate) mod metadata_project_rules;
 pub mod onboarding;
 pub(crate) mod orchestration;
 pub(crate) mod persisted_workspace;
-pub(crate) mod predict;
 #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
 pub(crate) mod remote_agent_context;
 pub(crate) mod remote_context_files;
@@ -66,8 +65,6 @@ pub mod cloud_environments;
 pub mod connected_self_hosted_workers;
 pub mod execution_profiles;
 pub mod facts;
-pub(crate) mod generate_block_title;
-pub(crate) mod generate_code_review_content;
 pub(crate) mod loading;
 pub mod mcp;
 pub mod outline;
