@@ -2087,7 +2087,6 @@ pub(crate) fn initialize_app(
     root_view::init(ctx);
     if !FeatureFlag::WarpLite.is_enabled() {
         voltron::init(ctx);
-        auth::init(ctx);
         reward_view::init(ctx);
     }
     crate::view_components::find::init(ctx);

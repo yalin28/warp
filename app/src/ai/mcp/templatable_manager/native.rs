@@ -367,8 +367,7 @@ impl TemplatableMCPServerManager {
                 AuthManagerEvent::AuthFailed(_) | AuthManagerEvent::NeedsReauth => {
                     me.sync_builtin_servers(false, ctx)
                 }
-                AuthManagerEvent::LoginOverrideDetected(_)
-                | AuthManagerEvent::MintCustomTokenFailed(_) => {}
+                AuthManagerEvent::MintCustomTokenFailed => {}
             });
 
             let server_api_provider = ServerApiProvider::handle(ctx);

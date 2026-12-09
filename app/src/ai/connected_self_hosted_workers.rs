@@ -35,8 +35,7 @@ impl ConnectedSelfHostedWorkersModel {
             AuthManagerEvent::AuthFailed(_) | AuthManagerEvent::NeedsReauth => {
                 me.clear_workers(ctx);
             }
-            AuthManagerEvent::LoginOverrideDetected(_)
-            | AuthManagerEvent::MintCustomTokenFailed(_) => {}
+            AuthManagerEvent::MintCustomTokenFailed => {}
         });
 
         ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _, event, ctx| {

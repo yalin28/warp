@@ -10,24 +10,20 @@ use warp_core::features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
 use warp_server_auth::API_KEY_PREFIX;
 use warp_server_auth::user::persistence::PersistedUser;
-use warpui::clipboard::ClipboardContent;
 use warpui::{Entity, ModelContext, SingletonEntity, UpdateModel};
 
+use super::AuthStateProvider;
 use super::auth_state::{AuthState, PersistAction};
-use super::auth_view_modal::AuthRedirectPayload;
-use super::credentials::{Credentials, FirebaseToken, LoginToken};
+use super::credentials::{Credentials, LoginToken};
 use super::user::User;
 use super::user_properties::UserProperties;
-use super::{AuthStateProvider, UserUid};
 use crate::ai::AIRequestUsageModel;
 use crate::ai::llms::LLMPreferences;
 use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::autoupdate::AutoupdateState;
 use crate::persistence::ModelEvent;
 use crate::server::cloud_objects::update_manager::UpdateManager;
-use crate::server::server_api::auth::{
-    AuthClient, FetchUserResult, MintCustomTokenError, UserAuthenticationError,
-};
+use crate::server::server_api::auth::{AuthClient, FetchUserResult, UserAuthenticationError};
 use crate::server::server_api::{ServerApi, ServerApiProvider};
 use crate::server::telemetry::AnonymousUserSignupEntrypoint;
 use crate::settings::PrivacySettings;
@@ -53,11 +49,8 @@ pub enum AuthManagerEvent {
     /// event might be triggered instead, but there are some code paths where we don't
     /// refresh the entire user, only their token, which is when this event might be emitted.
     NeedsReauth,
-    // The current user is anonymous and the client has received a browser intent to sign in with a different Warp account.
-    // Holds an auth payload from the received browser intent.
-    LoginOverrideDetected(AuthRedirectPayload),
     /// Failed to mint a new custom token for an anonymous user.
-    MintCustomTokenFailed(MintCustomTokenError),
+    MintCustomTokenFailed,
 }
 
 pub type LoginGatedFeature = &'static str;
@@ -70,8 +63,6 @@ pub struct AuthManager {
     auth_state: Arc<AuthState>,
     server_api: Arc<ServerApi>,
     auth_client: Arc<dyn AuthClient>,
-    /// A generated state token that the web app must provide back to the client.
-    pending_auth_state: Option<String>,
 }
 
 impl AuthManager {
@@ -88,7 +79,6 @@ impl AuthManager {
             auth_state,
             server_api,
             auth_client,
-            pending_auth_state: None,
         }
     }
 
@@ -105,106 +95,7 @@ impl AuthManager {
             auth_state,
             server_api,
             auth_client,
-            pending_auth_state: None,
         }
-    }
-
-    /// Fetches and ultimately sets the user's auth state from an auth payload.
-    /// Typically, this function is triggered when a user clicks the intent link from their browser
-    /// back to Warp after login (or pastes the URL in the app).
-    pub fn initialize_user_from_auth_payload(
-        &mut self,
-        auth_payload: AuthRedirectPayload,
-        enforce_state_validation: bool,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let AuthRedirectPayload {
-            refresh_token,
-            user_uid,
-            deleted_anonymous_user,
-            state,
-        } = auth_payload.clone();
-
-        if let Some(received_state) = &state {
-            if !self.consume_auth_state(received_state) {
-                if self.should_silently_ignore_stale_redirect(&user_uid) {
-                    log::info!(
-                        "Dropping auth redirect with stale state for already-logged-in user"
-                    );
-                    return;
-                }
-                ctx.emit(AuthManagerEvent::AuthFailed(
-                    UserAuthenticationError::InvalidStateParameter,
-                ));
-                return;
-            }
-        } else if enforce_state_validation {
-            if self.should_silently_ignore_stale_redirect(&user_uid) {
-                log::info!("Dropping auth redirect without state for already-logged-in user");
-                return;
-            }
-            ctx.emit(AuthManagerEvent::AuthFailed(
-                UserAuthenticationError::MissingStateParameter,
-            ));
-            return;
-        }
-
-        let auth_client = self.auth_client.clone();
-
-        if self.auth_state.is_user_anonymous().unwrap_or_default() {
-            let incoming_user_matches_current_user = match user_uid {
-                None => false,
-                Some(incoming_user_uid) => self
-                    .auth_state
-                    .user_id()
-                    .map(|current_user_uid| current_user_uid == incoming_user_uid)
-                    .unwrap_or_default(),
-            };
-            if !incoming_user_matches_current_user && !deleted_anonymous_user.unwrap_or_default() {
-                ctx.emit(AuthManagerEvent::LoginOverrideDetected(auth_payload));
-                return;
-            }
-            send_telemetry_from_ctx!(TelemetryEvent::AnonymousUserLinkedFromBrowser, ctx);
-        }
-
-        let _ = ctx.spawn(
-            async move {
-                auth_client
-                    .fetch_user(
-                        LoginToken::Firebase(FirebaseToken::Refresh(refresh_token)),
-                        false, /* for_refresh */
-                    )
-                    .await
-            },
-            Self::on_user_fetched,
-        );
-    }
-
-    pub fn resume_interrupted_auth_payload(
-        &mut self,
-        auth_payload: AuthRedirectPayload,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let AuthRedirectPayload {
-            refresh_token,
-            user_uid: _,
-            deleted_anonymous_user: _,
-            state: _,
-        } = auth_payload;
-
-        let auth_client = self.auth_client.clone();
-
-        let _ = ctx.spawn(
-            async move {
-                auth_client
-                    .fetch_user(
-                        LoginToken::Firebase(FirebaseToken::Refresh(refresh_token)),
-                        false, /* for_refresh */
-                    )
-                    .await
-            },
-            Self::on_user_fetched,
-        );
     }
 
     #[cfg(target_family = "wasm")]
@@ -520,45 +411,49 @@ impl AuthManager {
         ctx: &mut ModelContext<Self>,
     ) {
         let auth_client = self.auth_client.clone();
-        let _ = ctx.spawn(
-            async move { auth_client.fetch_new_custom_token().await },
-            move |me, response, ctx| {
-                let custom_token = me.auth_client.on_custom_token_fetched(response);
+        let _ =
+            ctx.spawn(
+                async move { auth_client.fetch_new_custom_token().await },
+                move |me, response, ctx| {
+                    let custom_token = me.auth_client.on_custom_token_fetched(response);
 
-                match custom_token {
-                    Ok(custom_token) => {
-                        // Send synchronously since this is an important event in the sign up funnel and we
-                        // don't want to lose events if the user quits before the event queue is flushed.
-                        send_telemetry_sync_from_ctx!(
-                            TelemetryEvent::InitiateAnonymousUserSignup { entrypoint },
-                            ctx
-                        );
-                        let login_options_url = me.login_options_url(&custom_token);
-                        if cfg!(target_family = "wasm") {
-                            #[cfg(target_family = "wasm")]
-                            if let Some(current_url) = parse_current_url() {
-                                update_browser_url(
-                                    Url::parse(&format!(
-                                        "{}?redirect_to={}",
-                                        login_options_url,
-                                        current_url.path()
-                                    ))
-                                    .ok(),
-                                    true,
-                                );
+                    match custom_token {
+                        Ok(custom_token) => {
+                            // Send synchronously since this is an important event in the sign up funnel and we
+                            // don't want to lose events if the user quits before the event queue is flushed.
+                            send_telemetry_sync_from_ctx!(
+                                TelemetryEvent::InitiateAnonymousUserSignup { entrypoint },
+                                ctx
+                            );
+                            let login_options_url = me.login_options_url(&custom_token);
+                            if cfg!(target_family = "wasm") {
+                                #[cfg(target_family = "wasm")]
+                                if let Some(current_url) = parse_current_url() {
+                                    update_browser_url(
+                                        Url::parse(&format!(
+                                            "{}?redirect_to={}",
+                                            login_options_url,
+                                            current_url.path()
+                                        ))
+                                        .ok(),
+                                        true,
+                                    );
+                                } else {
+                                    update_browser_url(Url::parse(&login_options_url).ok(), true);
+                                }
                             } else {
-                                update_browser_url(Url::parse(&login_options_url).ok(), true);
+                                ctx.open_url(&login_options_url);
                             }
-                        } else {
-                            ctx.open_url(&login_options_url);
+                        }
+                        Err(e) => {
+                            report_error!(anyhow::Error::new(e).context(
+                                "Failed to mint a custom token for anonymous user linking"
+                            ));
+                            ctx.emit(AuthManagerEvent::MintCustomTokenFailed);
                         }
                     }
-                    Err(e) => {
-                        ctx.emit(AuthManagerEvent::MintCustomTokenFailed(e));
-                    }
-                }
-            },
-        );
+                },
+            );
     }
 
     // Opens a page in the web app and logs the user in using a customToken if they are an anonymous user.
@@ -597,38 +492,9 @@ impl AuthManager {
         );
     }
 
-    pub fn copy_anonymous_user_linking_url_to_clipboard(&self, ctx: &mut ModelContext<Self>) {
-        if !self.auth_state.is_user_anonymous().unwrap_or_default() {
-            return;
-        }
-        let auth_client = self.auth_client.clone();
-        let _ = ctx.spawn(
-            async move { auth_client.fetch_new_custom_token().await },
-            move |me, response, ctx| {
-                let custom_token = me.auth_client.on_custom_token_fetched(response);
-
-                match custom_token {
-                    Ok(custom_token) => {
-                        let login_options_url = me.login_options_url(&custom_token);
-                        ctx.clipboard().write(ClipboardContent {
-                            plain_text: login_options_url,
-                            paths: None,
-                            ..Default::default()
-                        });
-                    }
-                    Err(e) => {
-                        ctx.emit(AuthManagerEvent::MintCustomTokenFailed(e));
-                    }
-                };
-            },
-        );
-    }
-
     /// Generates a unique state parameter for the authentication flow.
-    fn generate_auth_state(&mut self) -> String {
-        let state = Uuid::new_v4().to_string();
-        self.pending_auth_state = Some(state.clone());
-        state
+    fn generate_auth_state(&self) -> String {
+        Uuid::new_v4().to_string()
     }
 
     pub fn sign_up_url(&mut self) -> String {
@@ -660,33 +526,6 @@ impl AuthManager {
             custom_token,
             state,
         )
-    }
-
-    /// Validates and consumes the pending auth state token. Returns `true` if the
-    /// provided state matches; in that case the pending state is cleared so the
-    /// CSRF token is single-use. A subsequent call with the same value will fail.
-    fn consume_auth_state(&mut self, received_state: &str) -> bool {
-        if self.pending_auth_state.as_deref() == Some(received_state) {
-            self.pending_auth_state = None;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Returns whether an auth redirect that failed state validation should be
-    /// silently dropped rather than surfaced as an error. This covers the
-    /// "user clicks the browser's 'Take me to Warp' button twice" case: once
-    /// they're fully logged in, a second redirect targeting the same user is
-    /// redundant and should not produce a user-visible error.
-    fn should_silently_ignore_stale_redirect(&self, incoming_user_uid: &Option<UserUid>) -> bool {
-        if self.auth_state.is_anonymous_or_logged_out() {
-            return false;
-        }
-        match (self.auth_state.user_id(), incoming_user_uid) {
-            (Some(current_uid), Some(incoming_uid)) => current_uid == *incoming_uid,
-            _ => false,
-        }
     }
 
     /// Sets the user as onboarded both on the server and locally.
