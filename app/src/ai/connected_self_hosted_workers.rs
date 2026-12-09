@@ -32,13 +32,10 @@ impl ConnectedSelfHostedWorkersModel {
             AuthManagerEvent::AuthComplete => {
                 me.refresh(ctx);
             }
-            AuthManagerEvent::AuthFailed(_)
-            | AuthManagerEvent::SkippedLogin
-            | AuthManagerEvent::NeedsReauth => {
+            AuthManagerEvent::AuthFailed(_) | AuthManagerEvent::NeedsReauth => {
                 me.clear_workers(ctx);
             }
-            AuthManagerEvent::CreateAnonymousUserFailed
-            | AuthManagerEvent::LoginOverrideDetected(_)
+            AuthManagerEvent::LoginOverrideDetected(_)
             | AuthManagerEvent::MintCustomTokenFailed(_) => {}
         });
 

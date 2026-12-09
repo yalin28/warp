@@ -16,15 +16,6 @@ pub enum OnboardingTutorial {
     NoProject { intention: OnboardingIntention },
 }
 
-impl OnboardingTutorial {
-    /// Extracts the onboarding intention from any tutorial variant.
-    pub(crate) fn intention(&self) -> OnboardingIntention {
-        match self {
-            OnboardingTutorial::NoProject { intention } => *intention,
-        }
-    }
-}
-
 impl From<SelectedSettings> for OnboardingTutorial {
     fn from(settings: SelectedSettings) -> Self {
         let intention = match settings {
