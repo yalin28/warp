@@ -340,13 +340,6 @@ impl TerminalView {
         let agent_view_block =
             ctx.add_typed_action_view(|ctx| AgentViewEntryBlock::new(params, ctx));
         ctx.subscribe_to_view(&agent_view_block, |me, _, event, ctx| match event {
-            AgentViewEntryBlockEvent::EnterAgentView { conversation_id } => me
-                .enter_agent_view_for_conversation(
-                    None,
-                    AgentViewEntryOrigin::AgentViewBlock,
-                    *conversation_id,
-                    ctx,
-                ),
             AgentViewEntryBlockEvent::OpenConversationContextMenu {
                 conversation_id,
                 agent_view_entry_block_id,

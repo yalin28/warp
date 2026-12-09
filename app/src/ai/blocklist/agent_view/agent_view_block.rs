@@ -431,9 +431,6 @@ impl View for AgentViewEntryBlock {
 
 #[derive(Debug, Clone)]
 pub enum AgentViewEntryBlockEvent {
-    EnterAgentView {
-        conversation_id: AIConversationId,
-    },
     OpenConversationContextMenu {
         conversation_id: AIConversationId,
         agent_view_entry_block_id: EntityId,
@@ -500,10 +497,6 @@ impl TypedActionView for AgentViewEntryBlock {
                             terminal_view_id: target_terminal_view_id,
                         },
                     );
-                } else {
-                    ctx.emit(AgentViewEntryBlockEvent::EnterAgentView {
-                        conversation_id: *conversation_id,
-                    });
                 }
             }
             EnterAgentBlockAction::OpenConversationContextMenu {
