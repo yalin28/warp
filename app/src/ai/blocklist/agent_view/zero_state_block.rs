@@ -493,7 +493,6 @@ impl View for AgentViewZeroStateBlock {
 #[derive(Debug, Clone)]
 pub enum AgentViewZeroStateEvent {
     ClickedInitCallout,
-    OpenConversation { conversation_id: AIConversationId },
 }
 
 impl Entity for AgentViewZeroStateBlock {
@@ -504,7 +503,6 @@ impl Entity for AgentViewZeroStateBlock {
 pub enum AgentViewZeroStateAction {
     ClickedInitCallout,
     ToggleOzUpdates,
-    OpenConversation { conversation_id: AIConversationId },
 }
 
 impl TypedActionView for AgentViewZeroStateBlock {
@@ -525,11 +523,6 @@ impl TypedActionView for AgentViewZeroStateBlock {
                             .should_expand_oz_updates
                             .set_value(!is_expanded, ctx)
                     );
-                });
-            }
-            AgentViewZeroStateAction::OpenConversation { conversation_id } => {
-                ctx.emit(AgentViewZeroStateEvent::OpenConversation {
-                    conversation_id: *conversation_id,
                 });
             }
         }
@@ -884,7 +877,6 @@ fn render_recent_conversations_section(
         .with_spacing(8.);
 
     for (i, recent_conversation) in recent_conversations.iter().enumerate() {
-        let conversation_id = recent_conversation.id;
         let title = recent_conversation.title.clone();
         let last_updated = recent_conversation.last_updated;
 
@@ -930,12 +922,6 @@ fn render_recent_conversations_section(
                     .finish()
             },
         )
-        .on_click(move |ctx, _, _| {
-            ctx.dispatch_typed_action(AgentViewZeroStateAction::OpenConversation {
-                conversation_id,
-            });
-        })
-        .with_cursor(Cursor::PointingHand)
         .finish();
 
         conversations = conversations.with_child(row);

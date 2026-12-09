@@ -3208,16 +3208,6 @@ impl TerminalView {
                                                 );
                                             });
                                         }
-                                        AgentViewZeroStateEvent::OpenConversation {
-                                            conversation_id,
-                                        } => {
-                                            me.enter_agent_view_for_conversation(
-                                                None,
-                                                AgentViewEntryOrigin::ConversationListView,
-                                                *conversation_id,
-                                                ctx,
-                                            );
-                                        }
                                     },
                                 );
                                 me.insert_rich_content(

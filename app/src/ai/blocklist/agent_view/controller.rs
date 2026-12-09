@@ -138,7 +138,6 @@ pub enum AgentViewEntryOrigin {
     CodexModal,
     InlineConversationMenu,
     OnboardingCallout,
-    ConversationListView,
 
     /// Entered agent view by long-running command.
     LongRunningCommand,
