@@ -21,7 +21,6 @@ use warpui::SingletonEntity;
 use warpui::{AppContext, ModelContext, TypedActionView};
 
 #[cfg(feature = "local_fs")]
-use crate::code::editor_management::CodeSource;
 use crate::local_control::LocalControlBridge;
 use crate::local_control::handlers::ack;
 use crate::local_control::handlers::layout::create_tab;
@@ -757,17 +756,7 @@ fn file_open(
         let file_target =
             resolve_file_target_to_open_in_warp(&path, EditorSettings::as_ref(ctx), layout);
         workspace.update(ctx, |workspace, ctx| {
-            workspace.open_file_with_target(
-                path.clone(),
-                file_target,
-                line_and_column,
-                CodeSource::Link {
-                    path,
-                    range_start: None,
-                    range_end: None,
-                },
-                ctx,
-            );
+            workspace.open_file_with_target(path, file_target, line_and_column, ctx);
         });
         Ok(ack(instance_id, ActionKind::FileOpen))
     }

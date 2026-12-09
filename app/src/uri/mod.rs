@@ -1279,149 +1279,80 @@ fn open_file(window_id: Option<WindowId>, path: PathBuf, ctx: &mut AppContext) {
 
     let action = classify_open_file_action(&path, prefer_markdown_viewer);
 
-    if action == OpenFileAction::Notebook {
-        if let Some((primary_window_id, root_view_id)) = primary_window_and_view {
-            ctx.dispatch_action(
-                primary_window_id,
-                &[root_view_id],
-                "root_view:add_file_pane",
-                &path,
-                log::Level::Info,
-            );
-        } else {
-            ctx.dispatch_global_action("root_view:open_new_with_file_notebook", &path);
-        }
-    } else if action == OpenFileAction::Editor {
-        #[cfg(feature = "local_fs")]
-        {
-            use crate::code::editor_management::CodeSource;
-            use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
-            use crate::util::file::external_editor::EditorSettings;
-            use crate::util::openable_file_type::resolve_file_target_to_open_in_warp;
-
-            // Open text/code files in Warp's code editor, respecting the user's layout preference.
-            let editor_settings = EditorSettings::as_ref(ctx);
-            let target = resolve_file_target_to_open_in_warp(&path, editor_settings, None);
-
-            let window_id = if let Some((wid, _)) = primary_window_and_view {
-                wid
-            } else {
-                open_new_with_workspace_source(
-                    NewWorkspaceSource::Session {
-                        options: Box::default(),
-                    },
-                    ctx,
-                )
-                .0
-            };
-
-            ctx.windows().show_window_and_focus_app(window_id);
-
-            if let Some(workspaces) = ctx.views_of_type::<Workspace>(window_id)
-                && let Some(workspace) = workspaces.into_iter().next()
-            {
-                workspace.update(ctx, |workspace, ctx| {
-                    let source = CodeSource::Finder { path: path.clone() };
-                    workspace.open_file_with_target(path, target, None, source, ctx);
-                });
-            }
+    let directory_path = if path.is_file() {
+        match path.parent() {
+            Some(parent) => parent.to_path_buf(),
+            None => PathBuf::new(),
         }
     } else {
-        let directory_path = if path.is_file() {
-            match path.parent() {
-                Some(parent) => parent.to_path_buf(),
-                None => PathBuf::new(),
-            }
-        } else {
-            path.clone()
+        path.clone()
+    };
+    let should_execute = action == OpenFileAction::ExecuteInSession && path.is_file();
+
+    if let Some((primary_window_id, root_view_id)) = primary_window_and_view {
+        ctx.dispatch_action(
+            primary_window_id,
+            &[root_view_id],
+            "root_view:add_session_at_path",
+            &directory_path,
+            log::Level::Info,
+        );
+
+        if should_execute && let Some(path_str) = path.to_str() {
+            execute_file(primary_window_id, path_str, ctx);
+        }
+    } else {
+        let open_path = OpenPath {
+            path: directory_path,
         };
+        ctx.dispatch_global_action("root_view:open_new_from_path", &open_path);
 
-        if let Some((primary_window_id, root_view_id)) = primary_window_and_view {
-            ctx.dispatch_action(
-                primary_window_id,
-                &[root_view_id],
-                "root_view:add_session_at_path",
-                &directory_path,
-                log::Level::Info,
-            );
-
-            // Run command after session has been added
-            if path.is_file()
+        if should_execute {
+            let active_window_id = ctx.windows().active_window();
+            if let Some(primary_window_id) = get_primary_window(active_window_id, ctx)
                 && let Some(path_str) = path.to_str()
             {
                 execute_file(primary_window_id, path_str, ctx);
             }
-        } else {
-            let open_path = OpenPath {
-                path: directory_path,
-            };
-            ctx.dispatch_global_action("root_view:open_new_from_path", &open_path);
-
-            // Run command after window has been added
-            if path.is_file() {
-                let active_window_id = ctx.windows().active_window();
-                if let Some(primary_window_id) = get_primary_window(active_window_id, ctx)
-                    && let Some(path_str) = path.to_str()
-                {
-                    execute_file(primary_window_id, path_str, ctx);
-                }
-            }
         }
-
-        send_telemetry_from_app_ctx!(TelemetryEvent::OpenNewSessionFromFilePath, ctx);
     }
+
+    send_telemetry_from_app_ctx!(TelemetryEvent::OpenNewSessionFromFilePath, ctx);
 }
 
 #[cfg(feature = "local_fs")]
 fn open_file_editor(
     primary_window_id: Option<WindowId>,
     path: PathBuf,
-    line_col: Option<LineAndColumnArg>,
+    _line_col: Option<LineAndColumnArg>,
     ctx: &mut AppContext,
 ) {
     #[cfg(feature = "local_fs")]
     {
-        use crate::code::editor_management::CodeSource;
-        use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
-        use crate::util::file::external_editor::EditorSettings;
-        use crate::util::openable_file_type::resolve_file_target_to_open_in_warp;
-
         if !can_open_file_editor_path(&path) {
             log::warn!("open_file_editor action rejected non-openable path: {path:?}");
             return;
         }
 
-        let editor_settings = EditorSettings::as_ref(ctx);
-        let target = resolve_file_target_to_open_in_warp(&path, editor_settings, None);
-
-        let window_id = if let Some((wid, _)) = primary_window_id.and_then(|window_id| {
-            ctx.root_view_id(window_id)
-                .map(|view_id| (window_id, view_id))
-        }) {
-            wid
-        } else {
-            open_new_with_workspace_source(
-                NewWorkspaceSource::Session {
-                    options: Box::default(),
-                },
-                ctx,
-            )
-            .0
-        };
-
-        ctx.windows().show_window_and_focus_app(window_id);
-
-        if let Some(workspaces) = ctx.views_of_type::<Workspace>(window_id)
-            && let Some(workspace) = workspaces.into_iter().next()
+        let directory_path = path
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        if let Some(window_id) = primary_window_id
+            && let Some(root_view_id) = ctx.root_view_id(window_id)
         {
-            workspace.update(ctx, |workspace, ctx| {
-                let source = CodeSource::Link {
-                    path: path.clone(),
-                    range_start: line_col,
-                    range_end: None,
-                };
-                workspace.open_file_with_target(path, target, line_col, source, ctx);
-            });
+            ctx.dispatch_action(
+                window_id,
+                &[root_view_id],
+                "root_view:add_session_at_path",
+                &directory_path,
+                log::Level::Info,
+            );
+        } else {
+            let open_path = OpenPath {
+                path: directory_path,
+            };
+            ctx.dispatch_global_action("root_view:open_new_from_path", &open_path);
         }
     }
 }

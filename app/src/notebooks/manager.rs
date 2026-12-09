@@ -8,7 +8,6 @@ use warpui::r#async::SpawnedFutureHandle;
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
 use super::CloudNotebook;
-use crate::cloud_object::Owner;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
@@ -55,11 +54,6 @@ pub enum NotebookRawTextStatus {
 #[derive(Debug, Clone)]
 pub enum NotebookSource {
     Existing(SyncId),
-    New {
-        title: Option<String>,
-        owner: Owner,
-        initial_folder_id: Option<SyncId>,
-    },
 }
 
 impl NotebookManager {
@@ -122,13 +116,9 @@ impl NotebookManager {
 
     /// If the notebook is already open in a pane, finds the location of that pane.
     pub fn find_pane(&self, source: &NotebookSource) -> Option<(WindowId, PaneViewLocator)> {
-        match source {
-            NotebookSource::Existing(notebook_id) => {
-                let pane_data = self.panes_by_hashed_id.get(&notebook_id.uid())?;
-                Some((pane_data.window_id, pane_data.locator))
-            }
-            NotebookSource::New { .. } => None,
-        }
+        let NotebookSource::Existing(notebook_id) = source;
+        let pane_data = self.panes_by_hashed_id.get(&notebook_id.uid())?;
+        Some((pane_data.window_id, pane_data.locator))
     }
 
     fn handle_cloud_model_event(

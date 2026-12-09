@@ -39,7 +39,6 @@ use crate::features::FeatureFlag;
 use crate::interval_timer::IntervalTimer;
 use crate::launch_configs::launch_config;
 use crate::linear::LinearIssueWork;
-use crate::notebooks::manager::NotebookSource;
 use crate::pane_group::{NewTerminalOptions, PanesLayout};
 use crate::persistence::ModelEvent;
 use crate::server::cloud_objects::update_manager::UpdateManager;
@@ -364,12 +363,6 @@ pub fn init(app: &mut AppContext) {
     app.add_action(
         "root_view:open_linear_issue_work_in_existing_window",
         RootView::open_linear_issue_work_in_existing_window,
-    );
-
-    app.add_action("root_view:add_file_pane", RootView::add_file_pane);
-    app.add_global_action(
-        "root_view:open_new_with_file_notebook",
-        open_new_with_file_notebook,
     );
 
     app.register_fixed_bindings([
@@ -1029,16 +1022,6 @@ fn open_new_workspace_with_workflow_open(
         NewWorkspaceSource::WorkflowById {
             id: workflow_id,
             settings,
-        },
-        ctx,
-    );
-}
-
-/// Opens a new window with a file-based notebook open.
-fn open_new_with_file_notebook(arg: &PathBuf, ctx: &mut AppContext) {
-    open_new_with_workspace_source(
-        NewWorkspaceSource::NotebookFromFilePath {
-            file_path: Some(arg.to_owned()),
         },
         ctx,
     );
@@ -1712,16 +1695,7 @@ impl RootView {
             let cloud_model = CloudModel::as_ref(ctx);
 
             match arg.object_type {
-                ObjectType::Notebook => {
-                    handle.update(ctx, |workspace, ctx| {
-                        workspace.open_notebook(
-                            &NotebookSource::Existing(SyncId::ServerId(arg.server_id)),
-                            &arg.settings,
-                            ctx,
-                            false,
-                        );
-                    });
-                }
+                ObjectType::Notebook => return false,
                 ObjectType::Workflow => {
                     handle.update(ctx, |workspace, ctx| {
                         workspace.open_workflow_from_intent(
@@ -1883,19 +1857,6 @@ impl RootView {
         let window_id = ctx.window_id();
         ctx.windows().show_window_and_focus_app(window_id);
         ctx.notify();
-        true
-    }
-
-    pub fn add_file_pane(&mut self, path: &PathBuf, ctx: &mut ViewContext<Self>) -> bool {
-        {
-            let handle = &self.workspace;
-            handle.update(ctx, |workspace, ctx| {
-                workspace.add_tab_for_file_notebook(Some(path.to_owned()), ctx);
-            });
-            let window_id = ctx.window_id();
-            ctx.windows().show_window_and_focus_app(window_id);
-            ctx.notify();
-        }
         true
     }
 
