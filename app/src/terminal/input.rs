@@ -5545,7 +5545,7 @@ impl Input {
         ctx: &mut ViewContext<Self>,
     ) {
         match event {
-            inline_history::InlineHistoryMenuEvent::NavigateToConversation { conversation_id } => {
+            inline_history::InlineHistoryMenuEvent::NavigateToConversation { .. } => {
                 if self
                     .suggestions_mode_model
                     .as_ref(ctx)
@@ -5556,14 +5556,6 @@ impl Input {
                     });
                     ctx.notify();
                 }
-                self.clear_buffer_and_reset_undo_stack(ctx);
-                self.agent_view_controller.update(ctx, |controller, ctx| {
-                    let _ = controller.try_enter_agent_view(
-                        Some(*conversation_id),
-                        AgentViewEntryOrigin::InlineHistoryMenu,
-                        ctx,
-                    );
-                });
             }
             inline_history::InlineHistoryMenuEvent::AcceptCommand { command, .. } => {
                 if self
