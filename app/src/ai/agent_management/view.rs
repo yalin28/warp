@@ -70,6 +70,7 @@ use crate::editor::{
 };
 use crate::menu::{MenuItem, MenuItemFields};
 use crate::notebooks::NotebookId;
+use crate::send_telemetry_from_ctx;
 use crate::settings::ai::AISettings;
 use crate::ui_components::agent_icon::agent_conversation_entry_icon_variant;
 use crate::ui_components::avatar::{Avatar, AvatarContent};
@@ -90,7 +91,6 @@ use crate::workspace::{
     ForkedConversationDestination, RestoreConversationLayout, ToastStack, WorkspaceAction,
 };
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{AgentModeEntrypoint, send_telemetry_from_ctx};
 
 lazy_static! {
     static ref HASHER: SipHasher = SipHasher::new_with_keys(0, 0);
@@ -1412,27 +1412,10 @@ impl AgentManagementView {
         ctx: &mut ViewContext<Self>,
     ) {
         match event {
-            AgentTypeSelectorEvent::Selected(agent_type) => {
+            AgentTypeSelectorEvent::Selected(AgentType::Cloud) => {
                 self.is_agent_type_selector_open = false;
-                match agent_type {
-                    AgentType::Cloud => {
-                        send_telemetry_from_ctx!(
-                            AgentManagementTelemetryEvent::SpawnNewCloudAgent,
-                            ctx
-                        );
-                        ctx.dispatch_typed_action(&WorkspaceAction::AddAmbientAgentTab);
-                    }
-                    AgentType::Local => {
-                        send_telemetry_from_ctx!(
-                            AgentManagementTelemetryEvent::SpawnNewLocalAgent,
-                            ctx
-                        );
-                        ctx.dispatch_typed_action(&WorkspaceAction::NewTabInAgentMode {
-                            entrypoint: AgentModeEntrypoint::AgentManagementView,
-                            zero_state_prompt_suggestion_type: None,
-                        });
-                    }
-                }
+                send_telemetry_from_ctx!(AgentManagementTelemetryEvent::SpawnNewCloudAgent, ctx);
+                ctx.dispatch_typed_action(&WorkspaceAction::AddAmbientAgentTab);
                 ctx.notify();
             }
             AgentTypeSelectorEvent::Dismissed => {

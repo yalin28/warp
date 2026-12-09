@@ -62,8 +62,6 @@ pub enum AgentManagementTelemetryEvent {
     OpenSetupGuide,
     /// User dismissed the setup guide
     DismissSetupGuide,
-    /// User spawned a new local agent
-    SpawnNewLocalAgent,
     /// User spawned a new cloud agent
     SpawnNewCloudAgent,
     /// User opened the agent type selector modal
@@ -137,7 +135,6 @@ impl TelemetryEvent for AgentManagementTelemetryEvent {
             }
             AgentManagementTelemetryEvent::OpenSetupGuide => None,
             AgentManagementTelemetryEvent::DismissSetupGuide => None,
-            AgentManagementTelemetryEvent::SpawnNewLocalAgent => None,
             AgentManagementTelemetryEvent::SpawnNewCloudAgent => None,
             AgentManagementTelemetryEvent::AgentTypeSelectorOpened => None,
             AgentManagementTelemetryEvent::SetupGuideStepRun { step } => {
@@ -236,7 +233,6 @@ impl TelemetryEventDesc for AgentManagementTelemetryEventDiscriminants {
             Self::ViewToggled => "AgentManagement.ViewToggled",
             Self::OpenSetupGuide => "AgentManagement.OpenSetupGuide",
             Self::DismissSetupGuide => "AgentManagement.DismissSetupGuide",
-            Self::SpawnNewLocalAgent => "AgentManagement.SpawnNewLocalAgent",
             Self::SpawnNewCloudAgent => "AgentManagement.SpawnNewCloudAgent",
             Self::AgentTypeSelectorOpened => "AgentManagement.AgentTypeSelectorOpened",
             Self::SetupGuideStepRun => "AgentManagement.SetupGuideStepRun",
@@ -269,7 +265,6 @@ impl TelemetryEventDesc for AgentManagementTelemetryEventDiscriminants {
             Self::ViewToggled => "User toggled the agent management view open or closed",
             Self::OpenSetupGuide => "User opened the ambient agent setup guide",
             Self::DismissSetupGuide => "User dismissed the ambient agent setup guide",
-            Self::SpawnNewLocalAgent => "User spawned a new local agent from agent management",
             Self::SpawnNewCloudAgent => "User spawned a new cloud agent from agent management",
             Self::AgentTypeSelectorOpened => {
                 "User opened the agent type selector from agent management"
