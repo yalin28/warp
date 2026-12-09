@@ -2195,7 +2195,6 @@ impl Workspace {
                             PendingSessionConfigTabConfigChipTutorial::AfterSetupCommands {
                                 intention,
                             },
-                            ctx,
                         );
                     } else {
                         // No worktree: tab is ready. Start the tutorial after
@@ -2210,7 +2209,6 @@ impl Workspace {
                                 has_project: false,
                                 intention,
                             },
-                            ctx,
                         );
                     }
                 }
@@ -2407,17 +2405,7 @@ impl Workspace {
     fn queue_onboarding_tutorial_after_session_config_tab_config_chip(
         &mut self,
         pending_tutorial: PendingSessionConfigTabConfigChipTutorial,
-        ctx: &mut ViewContext<Self>,
     ) {
-        if matches!(
-            pending_tutorial,
-            PendingSessionConfigTabConfigChipTutorial::AfterSetupCommands { .. }
-        ) && let Some(terminal_view) = self.active_session_view(ctx)
-        {
-            terminal_view.update(ctx, |view, _| {
-                view.clear_enter_agent_view_after_pending_commands();
-            });
-        }
         self.pending_session_config_tab_config_chip_tutorial = Some(pending_tutorial);
     }
 
@@ -3901,20 +3889,13 @@ impl Workspace {
             NewWorkspaceSource::FromCloudConversationId { conversation_id } => {
                 self.open_cloud_conversation_from_server_token(conversation_id, ctx);
             }
-            NewWorkspaceSource::AgentSession {
-                options,
-                initial_query,
-            } => {
+            NewWorkspaceSource::AgentSession { options, .. } => {
                 self.add_tab_with_pane_layout(
                     PanesLayout::SingleTerminal(options),
                     Arc::new(HashMap::new()),
                     None,
                     ctx,
                 );
-                // Enter agent mode with the environment creation query.
-                self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
-                    pane_group.start_agent_mode_in_new_pane(initial_query.as_deref(), None, ctx);
-                });
                 self.check_and_trigger_onboarding(ctx);
             }
             NewWorkspaceSource::AmbientAgent => {
@@ -10487,7 +10468,6 @@ impl Workspace {
                 if let Some(intention) = pending_intention {
                     self.queue_onboarding_tutorial_after_session_config_tab_config_chip(
                         PendingSessionConfigTabConfigChipTutorial::AfterSetupCommands { intention },
-                        ctx,
                     );
                 }
 
@@ -23379,7 +23359,7 @@ impl TypedActionView for Workspace {
                     "My settings.toml file has an error: {error_description}. Please fix it."
                 );
                 self.active_tab_pane_group().update(ctx, |pane_group, ctx| {
-                    pane_group.add_terminal_pane_in_agent_mode(None, None, ctx);
+                    pane_group.add_terminal_pane(pane_group::Direction::Right, None, ctx);
                     if let Some(terminal_view) = pane_group.focused_session_view(ctx) {
                         terminal_view.update(ctx, |terminal_view, terminal_view_ctx| {
                             // The modify-settings skill should always be available for
