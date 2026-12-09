@@ -172,58 +172,7 @@ impl TerminalView {
         CLIAgent::WarpTui.matches_command(&command, escape_char)
     }
 
-    /// Updates the UI during a long running command to agent "tagged-in state".
-    ///
-    /// An agent may be "tagged in" during a _user-executed_ long running command, where being
-    /// 'tagged in' means the input is visible and locked in agent mode, presumably awaiting user
-    /// submission of a prompt for the agent to interact with the command.
-    pub(super) fn tag_in_agent_for_user_long_running_command(
-        &mut self,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if self
-            .model
-            .lock()
-            .block_list()
-            .active_block()
-            .is_agent_tagged_in()
-            || !self
-                .model
-                .lock()
-                .block_list()
-                .active_block()
-                .is_eligible_to_tag_in_agent()
-        {
-            return;
-        }
-
-        self.model
-            .lock()
-            .block_list_mut()
-            .active_block_mut()
-            .set_is_agent_tagged_in(true);
-
-        self.input.update(ctx, |input, ctx| {
-            input.clear_buffer_and_reset_undo_stack(ctx);
-        });
-        ctx.notify();
-
-        let model = self.model.lock();
-        let active_block = model.block_list().active_block();
-        let conversation_id = active_block.ai_conversation_id();
-        let block_id = active_block.id().clone();
-        send_telemetry_from_ctx!(
-            TelemetryEvent::CLISubagentControlStateChanged {
-                conversation_id,
-                block_id,
-                control_state: CLISubagentControlState::AgentTaggedIn,
-            },
-            ctx
-        );
-    }
-
-    /// Tags the agent "out". See docs on `tag_in_agent_for_user_long_running_command` for
-    /// 'tagged-in' semantics.
+    /// Tags the agent "out" of a user-executed long-running command.
     ///
     /// Hides the agent input and returns the terminal to shell input.
     pub(super) fn tag_out_agent_for_user_long_running_command(
