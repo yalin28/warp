@@ -157,7 +157,6 @@ use ai::metadata_project_rules::read_project_rule_contents;
 use ai::persisted_workspace::PersistedWorkspace;
 use auth::auth_manager::AuthManager;
 use auth::auth_state::{AuthState, AuthStateProvider};
-use code::editor_management::CodeManager;
 use code::opened_files::OpenedFilesModel;
 use code_review::GlobalCodeReviewModel;
 use code_review::git_repo_model::GitRepoModels;
@@ -2353,7 +2352,6 @@ pub(crate) fn initialize_app(
 
     if !FeatureFlag::WarpLite.is_enabled() {
         ctx.add_singleton_model(ExportManager::new);
-        ctx.add_singleton_model(|_| CodeManager::default());
         ctx.add_singleton_model(|_| OpenedFilesModel::new());
     }
     // Quit flushes open notebooks through this model. Construction only parses

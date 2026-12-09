@@ -1701,9 +1701,6 @@ pub enum Event {
     PreviewCodeInWarp {
         source: CodeSource,
     },
-    OpenCodeDiff {
-        view: ViewHandle<CodeDiffView>,
-    },
     OpenCodeReviewPane(CodeReviewPanelArg),
     ToggleCodeReviewPane(CodeReviewPanelArg),
     InsertCodeReviewComments {
@@ -14705,10 +14702,7 @@ impl TerminalView {
                         });
                     }
                 }
-                CodeDiffViewEvent::EditModeChanged { enabled } => {
-                    if *enabled {
-                        me.open_code_diff(view.clone(), ctx);
-                    }
+                CodeDiffViewEvent::EditModeChanged { .. } => {
                     ctx.notify();
                 }
                 CodeDiffViewEvent::ToggleCodeReviewPane { entrypoint } => {
@@ -17645,10 +17639,6 @@ impl TerminalView {
         }
     }
 
-    fn open_code_diff(&self, view: ViewHandle<CodeDiffView>, ctx: &mut ViewContext<Self>) {
-        ctx.emit(Event::OpenCodeDiff { view });
-    }
-
     fn toggle_grid_secret(
         &mut self,
         secret_handle: &WithinModel<SecretHandle>,
@@ -19291,13 +19281,6 @@ impl TerminalView {
                     }
                 }
                 self.redetermine_terminal_focus(ctx);
-                ctx.notify();
-            }
-            AIBlockEvent::OpenCodeWithDiff { view } => {
-                if is_restored {
-                    return;
-                }
-                self.open_code_diff(view.clone(), ctx);
                 ctx.notify();
             }
             AIBlockEvent::DismissedPassiveBlock => {

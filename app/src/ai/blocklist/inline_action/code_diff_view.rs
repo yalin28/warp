@@ -83,7 +83,7 @@ use crate::code::inline_diff::{InlineDiffView, InlineDiffViewEvent};
 use crate::code_review::telemetry_event::CodeReviewPaneEntrypoint;
 use crate::menu::{Event as MenuEvent, Menu, MenuItemFields, MenuVariant};
 use crate::pane_group::focus_state::PaneFocusHandle;
-use crate::pane_group::pane::{PaneId, view};
+use crate::pane_group::pane::view;
 use crate::pane_group::{BackingView, PaneEvent};
 use crate::server::telemetry::{
     AgentModeCodeFileNavigationSource, ToggleCodeSuggestionsSettingSource,
@@ -400,9 +400,6 @@ pub struct CodeDiffView {
     /// `False` until a user makes the first edit to one of the diffs in the view.
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     user_edited_file_contents: bool,
-    /// The ID of the pane that opened this code diff view.
-    /// Used to return to the original pane after editing.
-    original_pane_id: Option<PaneId>,
     /// A randomly-generated string prefix to ensure the [`SavePosition`]s in this view are unique.
     position_id_prefix: String,
     /// Whether this code diff is a passive code suggestion.
@@ -838,7 +835,6 @@ impl CodeDiffView {
             identifiers,
             edit_format_kind,
             user_edited_file_contents: false,
-            original_pane_id: None,
             scrollable_state: Default::default(),
             position_id_prefix,
             is_passive,
@@ -1091,11 +1087,7 @@ impl CodeDiffView {
     fn minimize(&mut self, ctx: &mut ViewContext<Self>) {
         if self.display_mode().is_full_pane() {
             self.set_embedded_display_mode(true, ctx);
-            if let Some(original_pane_id) = self.original_pane_id {
-                self.close_and_focus(original_pane_id, ctx);
-            } else {
-                self.close(ctx);
-            }
+            self.close(ctx);
         } else if self.display_mode().is_inline_banner() {
             self.set_embedded_display_mode(true, ctx);
         }
@@ -2256,16 +2248,6 @@ impl CodeDiffView {
         }
     }
 
-    pub fn set_original_pane_id(&mut self, original_pane_id: Option<PaneId>) {
-        self.original_pane_id = original_pane_id;
-    }
-
-    fn close_and_focus(&self, pane_to_focus: PaneId, ctx: &mut ViewContext<Self>) {
-        ctx.emit(CodeDiffViewEvent::Pane(PaneEvent::CloseAndFocus {
-            pane_to_focus,
-        }));
-    }
-
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
     }
@@ -2391,26 +2373,6 @@ impl CodeDiffView {
         }
 
         SavePosition::new(container.finish(), &self.position_id_for_inline_speedbump()).finish()
-    }
-
-    pub fn primary_file_path(&self, app: &AppContext) -> Option<String> {
-        let first = self.pending_diffs.first()?;
-        first
-            .diff_view
-            .as_ref(app)
-            .file_path()
-            .map(|p| p.to_string())
-    }
-
-    /// Returns the primary file location as a `LocalOrRemotePath`,
-    /// using `diff_session_type` to correctly identify remote files.
-    pub fn primary_file_location(&self, app: &AppContext) -> Option<LocalOrRemotePath> {
-        self.pending_diffs
-            .first()?
-            .diff_view
-            .as_ref(app)
-            .file_path()
-            .and_then(|path| self.location_for_standardized_path(path))
     }
 
     fn location_for_standardized_path(&self, path: &StandardizedPath) -> Option<LocalOrRemotePath> {

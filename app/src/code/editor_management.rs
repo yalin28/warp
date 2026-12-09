@@ -1,17 +1,12 @@
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 
 use ai::skills::SkillReference;
 use serde::{Deserialize, Serialize};
 use warp_util::path::LineAndColumnArg;
-use warpui::{Entity, EntityId, ModelContext, SingletonEntity, WindowId};
 
 use super::buffer_location::LocalOrRemotePath;
 use crate::ai::agent::AIAgentActionId;
 use crate::ai::skills::SkillOpenOrigin;
-use crate::pane_group::PaneId;
-use crate::workspace::PaneViewLocator;
 
 pub struct CodeEditorSummary<'a> {
     pub unsaved_changes: Vec<&'a CodeEditorStatus>,
@@ -136,18 +131,6 @@ impl CodeSource {
         )
     }
 
-    pub fn omit_line_col(&self) -> CodeSource {
-        if let CodeSource::Link { path, .. } = self {
-            CodeSource::Link {
-                path: path.clone(),
-                range_start: None,
-                range_end: None,
-            }
-        } else {
-            self.clone()
-        }
-    }
-
     /// Returns the variant name as a string for telemetry purposes.
     pub fn telemetry_source_name(&self) -> &'static str {
         match self {
@@ -192,73 +175,3 @@ impl CodeSource {
         )
     }
 }
-
-struct CodePaneData {
-    #[allow(unused)]
-    window_id: WindowId,
-    #[allow(unused)]
-    locator: PaneViewLocator,
-}
-
-// Allow dead_code here for wasm compilation
-#[allow(dead_code)]
-pub enum CodeManagerEvent {
-    EditCompleted { action_id: AIAgentActionId },
-}
-
-/// Singleton model for managing the state of open code panes. It is responsible for
-/// 1) Allow caller to find an open code pane if exists.
-/// 2) Allow other sources to listen for events emitted when code pane is closed.
-#[derive(Default)]
-pub struct CodeManager {
-    source_to_pane_data: HashMap<CodeSource, CodePaneData>,
-}
-
-impl CodeManager {
-    /// Register a new pane in the code manager.
-    pub fn register_pane(
-        &mut self,
-        pane_group_id: EntityId,
-        window_id: WindowId,
-        pane_id: PaneId,
-        source: CodeSource,
-    ) {
-        let entry = self.source_to_pane_data.entry(source.omit_line_col());
-        if let Entry::Vacant(entry) = entry {
-            entry.insert(CodePaneData {
-                window_id,
-                locator: PaneViewLocator {
-                    pane_group_id,
-                    pane_id,
-                },
-            });
-        } else {
-            log::warn!("Ignoring duplicate code pane registration");
-        }
-    }
-
-    /// De-register an open code pane when it's removed from a pane group.
-    pub fn deregister_pane(&mut self, source: &CodeSource) {
-        self.source_to_pane_data.remove(&source.omit_line_col());
-    }
-
-    // Allow dead_code here for wasm compilation
-    #[allow(dead_code)]
-    pub fn complete_pending_diffs(&mut self, source: CodeSource, ctx: &mut ModelContext<Self>) {
-        if !self.source_to_pane_data.contains_key(&source) {
-            log::warn!("Trying to complete an edit on a source that doesn't exist");
-        }
-
-        let CodeSource::AIAction { id } = source else {
-            return;
-        };
-
-        ctx.emit(CodeManagerEvent::EditCompleted { action_id: id })
-    }
-}
-
-impl Entity for CodeManager {
-    type Event = CodeManagerEvent;
-}
-
-impl SingletonEntity for CodeManager {}
