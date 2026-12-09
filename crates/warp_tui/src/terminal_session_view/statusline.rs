@@ -596,7 +596,6 @@ impl TuiTerminalSessionView {
                             .finish(),
                         )
                     }),
-                TuiStatuslineItem::VoiceInput => None,
             };
             if let Some(segment) = segment {
                 ordered.push(segment);

@@ -328,11 +328,10 @@ pub enum TuiStatuslineItem {
     #[schemars(rename = "time_24_hour")]
     Time24Hour,
     AgentTodoList,
-    VoiceInput,
 }
 
 impl TuiStatuslineItem {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 15] = [
         Self::AutoApprove,
         Self::VimModeIndicator,
         Self::Model,
@@ -348,7 +347,6 @@ impl TuiStatuslineItem {
         Self::Time12Hour,
         Self::Time24Hour,
         Self::AgentTodoList,
-        Self::VoiceInput,
     ];
 
     pub fn label(self) -> &'static str {
@@ -368,7 +366,6 @@ impl TuiStatuslineItem {
             Self::Time12Hour => "Time (12 hour format)",
             Self::Time24Hour => "Time (24 hour format)",
             Self::AgentTodoList => "Agent to-do list",
-            Self::VoiceInput => "Voice input",
         }
     }
 }
