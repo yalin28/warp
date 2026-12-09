@@ -846,8 +846,6 @@ pub enum WorkspaceAction {
     OpenNewWindowForTeam {
         team_uid: ServerId,
     },
-    /// Shows (toggles) the team-switcher dropdown menu in the title bar.
-    ShowTeamSwitcherMenu,
 }
 
 impl WorkspaceAction {
@@ -1137,8 +1135,7 @@ impl WorkspaceAction {
             | ShowCloudModeV2EnvironmentCreationModal
             | OpenCreateAuthSecretModal { .. }
             | OpenNetworkLogPane
-            | OpenNewWindowForTeam { .. }
-            | ShowTeamSwitcherMenu => false,
+            | OpenNewWindowForTeam { .. } => false,
             #[cfg(target_family = "wasm")]
             ToggleConversationTranscriptDetailsPanel => false,
             #[cfg(debug_assertions)]

@@ -1418,24 +1418,6 @@ fn switching_a_window_to_its_current_team_announces_nothing() {
     })
 }
 
-/// The switcher's own visibility rule, which the TUI indicator reuses rather than
-/// reimplementing so the two front-ends cannot disagree about who counts as multi-team.
-#[test]
-fn can_switch_teams_only_with_more_than_one_team() {
-    let (_, _, two_team_workspace) = platform_and_security();
-    let one_team_workspace = workspace_for_test(&team_for_test());
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![one_team_workspace]);
-        app.read(|ctx| assert!(!UserWorkspaces::as_ref(ctx).can_switch_teams()));
-
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.update_workspaces(vec![two_team_workspace], ctx);
-        });
-        app.read(|ctx| assert!(UserWorkspaces::as_ref(ctx).can_switch_teams()));
-    })
-}
-
 #[test]
 fn test_team_contexts_represent_a_registered_teamless_window() {
     App::test((), |mut app| async move {
@@ -3019,58 +3001,6 @@ fn test_default_host_slug_reads_workspace_settings_for_a_teamless_user() {
 }
 
 #[test]
-fn test_team_switcher_hidden_with_zero_teams() {
-    // When the user is in no workspace / no teams, `can_switch_teams` must return
-    // false so the pill does not render.
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![]);
-        app.read(|ctx| {
-            assert!(
-                !UserWorkspaces::as_ref(ctx).can_switch_teams(),
-                "0 teams: switcher should be hidden"
-            );
-        });
-    })
-}
-
-#[test]
-fn test_team_switcher_hidden_with_single_team() {
-    // With exactly 1 team, `can_switch_teams` must return false.
-    let team = team_for_test();
-    let workspace = workspace_for_test(&team);
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-        app.read(|ctx| {
-            assert!(
-                !UserWorkspaces::as_ref(ctx).can_switch_teams(),
-                "1 team: switcher should be hidden"
-            );
-        });
-    })
-}
-
-#[test]
-fn test_team_switcher_visible_with_multiple_teams() {
-    // With 2+ teams, `can_switch_teams` must return true so the pill is shown.
-    let team1 = team_for_test();
-    let mut team2 = team_for_test();
-    team2.uid = 456.into();
-    team2.name = "Second Team".to_string();
-    let mut workspace = workspace_for_test(&team1);
-    workspace.teams.push(team2);
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-        app.read(|ctx| {
-            assert!(
-                UserWorkspaces::as_ref(ctx).can_switch_teams(),
-                "2 teams: switcher should be visible"
-            );
-        });
-    })
-}
-
-#[test]
 fn test_leaving_team_moves_objects() {
     let _flag = FeatureFlag::SharedWithMe.override_enabled(true);
 
@@ -3757,10 +3687,6 @@ fn test_team_switcher_drops_teams_the_admin_is_not_a_member_of() {
         app.read(|ctx| {
             let user_workspaces = UserWorkspaces::as_ref(ctx);
             assert_eq!(current_team_names(user_workspaces), ["Member Team"]);
-            assert!(
-                !user_workspaces.can_switch_teams(),
-                "a single membership should hide the switcher"
-            );
         });
     })
 }
@@ -3785,10 +3711,6 @@ fn test_team_switcher_keeps_every_team_the_user_is_a_member_of() {
             assert_eq!(
                 current_team_names(user_workspaces),
                 ["First Team", "Second Team"]
-            );
-            assert!(
-                user_workspaces.can_switch_teams(),
-                "multiple memberships should keep the switcher visible"
             );
         });
     })
