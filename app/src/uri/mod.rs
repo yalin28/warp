@@ -364,8 +364,7 @@ impl UriHost {
 
                 match settings_sub_page.as_deref() {
                     Some("teams") => {
-                        let invite_email = query_string.get("invite").map(|s| s.to_string());
-                        let args = OpenTeamsSettingsModalArgs { invite_email };
+                        let args = OpenTeamsSettingsModalArgs;
                         dispatch_action_in_new_or_existing_window(
                             primary_window_id,
                             "root_view:open_team_settings_with_email_invite_in_existing_window",
