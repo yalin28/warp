@@ -90,10 +90,9 @@ use crate::settings::{
     GeminiEnterpriseCredentialsEnabled, GitOperationsAutogenEnabled, IncludeAgentCommandsInHistory,
     InputSettings, IntelligentAutosuggestionsEnabled, LongRunningCommandSubmissionMode,
     NLDInTerminalEnabled, NaturalLanguageAutosuggestionsEnabled, OrchestrationMessageDisplayMode,
-    PromptSubmissionMode, SharedBlockTitleGenerationEnabled,
-    ShouldRenderUseAgentToolbarForUserCommands, ShouldShowOzUpdatesInZeroState, ShowAgentTips,
-    ShowConversationHistory, ShowHintText, ThinkingDisplayMode, VOICE_INPUT_LANGUAGES,
-    VoiceInputEnabled, VoiceInputLanguage, VoiceInputToggleKey,
+    PromptSubmissionMode, SharedBlockTitleGenerationEnabled, ShouldShowOzUpdatesInZeroState,
+    ShowAgentTips, ShowConversationHistory, ShowHintText, ThinkingDisplayMode,
+    VOICE_INPUT_LANGUAGES, VoiceInputEnabled, VoiceInputLanguage, VoiceInputToggleKey,
 };
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
@@ -464,30 +463,6 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
             )
             .with_group(bindings::BindingGroup::WarpAi)
             .with_enabled(|| cfg!(feature = "voice_input")),
-        ],
-        app,
-    );
-    ToggleSettingActionPair::add_toggle_setting_action_pairs_as_bindings(
-        vec![
-            ToggleSettingActionPair::custom(
-                SettingActionPairDescriptions::new(
-                    "Show \"Use Agent\" footer",
-                    "Hide \"Use Agent\" footer",
-                ),
-                builder(SettingsAction::WarpAgent(
-                    WarpAgentPageAction::ToggleUseAgentToolbar,
-                )),
-                SettingActionPairContexts::new(
-                    context.clone()
-                        & id!(flags::IS_ANY_AI_ENABLED)
-                        & !id!(flags::USE_AGENT_FOOTER_FLAG),
-                    context.clone()
-                        & id!(flags::IS_ANY_AI_ENABLED)
-                        & id!(flags::USE_AGENT_FOOTER_FLAG),
-                ),
-                None,
-            )
-            .with_group(bindings::BindingGroup::WarpAi),
         ],
         app,
     );
@@ -2040,7 +2015,6 @@ impl WarpAgentPageView {
         #[cfg_attr(not(feature = "local_fs"), allow(unused_mut))]
         let mut other_widgets: Vec<Box<dyn SettingsWidget<View = Self>>> = vec![
             Box::new(ShowOzUpdatesInZeroStateWidget::default()),
-            Box::new(UseAgentFooterWidget::default()),
             Box::new(AgentToolbarLayoutEditorWidget),
             Box::new(ShowConversationHistoryWidget::default()),
             Box::new(ThinkingDisplayModeWidget),
@@ -2178,7 +2152,6 @@ pub enum WarpAgentPageAction {
     ToggleGitOperationsAutogen,
     ToggleAIInputAutoDetection,
     ToggleNLDInTerminal,
-    ToggleUseAgentToolbar,
     ToggleVoiceInput,
     ToggleCanUseWarpCreditsForFallback,
     HyperlinkClick(HyperlinkUrl),
@@ -2444,26 +2417,6 @@ impl TypedActionView for WarpAgentPageView {
                     Ok(_new_value) => {}
                     Err(e) => {
                         log::warn!("Failed to set value for NLD in Terminal: {e:?}");
-                    }
-                }
-                ctx.notify();
-            }
-            WarpAgentPageAction::ToggleUseAgentToolbar => {
-                match AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                    settings
-                        .should_render_use_agent_footer_for_user_commands
-                        .toggle_and_save_value(ctx)
-                }) {
-                    Ok(new_value) => {
-                        send_telemetry_from_ctx!(
-                            TelemetryEvent::ToggleUseAgentToolbarSetting {
-                                is_enabled: new_value,
-                            },
-                            ctx
-                        );
-                    }
-                    Err(e) => {
-                        log::warn!("Failed to set value for Use Agent Footer setting: {e:?}");
                     }
                 }
                 ctx.notify();
@@ -3914,52 +3867,6 @@ impl SettingsWidget for ShowOzUpdatesInZeroStateWidget {
             &view.local_only_icon_tooltip_states,
             app,
         )
-    }
-}
-
-#[derive(Default)]
-struct UseAgentFooterWidget {
-    toggle: SwitchStateHandle,
-}
-
-impl SettingsWidget for UseAgentFooterWidget {
-    type View = WarpAgentPageView;
-
-    fn search_terms(&self) -> &str {
-        "other use agent footer full terminal use long running commands"
-    }
-
-    fn should_render(&self, _app: &AppContext) -> bool {
-        FeatureFlag::AgentView.is_enabled()
-    }
-
-    fn render(
-        &self,
-        view: &Self::View,
-        _appearance: &Appearance,
-        app: &AppContext,
-    ) -> Box<dyn Element> {
-        let ai_settings = AISettings::as_ref(app);
-        let is_toggleable = ai_settings.is_any_ai_enabled(app);
-
-        Flex::column()
-            .with_child(render_ai_setting_toggle::<
-                ShouldRenderUseAgentToolbarForUserCommands,
-            >(
-                "Show \"Use Agent\" footer",
-                WarpAgentPageAction::ToggleUseAgentToolbar,
-                *ai_settings.should_render_use_agent_footer_for_user_commands,
-                is_toggleable,
-                self.toggle.clone(),
-                &view.local_only_icon_tooltip_states,
-                app,
-            ))
-            .with_child(render_ai_setting_description(
-                "Shows hint to use the \"Full Terminal Use\"-enabled agent in long running commands.",
-                is_toggleable,
-                app,
-            ))
-            .finish()
     }
 }
 

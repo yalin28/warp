@@ -22512,13 +22512,6 @@ impl Workspace {
             context.set.insert(flags::AGENT_IN_APP_NOTIFICATIONS_FLAG);
         }
 
-        if *ai_settings
-            .should_render_use_agent_footer_for_user_commands
-            .value()
-        {
-            context.set.insert(flags::USE_AGENT_FOOTER_FLAG);
-        }
-
         match ai_settings.thinking_display_mode {
             crate::settings::ThinkingDisplayMode::ShowAndCollapse => {
                 context
