@@ -1569,10 +1569,6 @@ pub enum TelemetryEvent {
     TogglePreserveActiveTabColor {
         enabled: bool,
     },
-    ShowSubshellBanner,
-    DeclineSubshellBootstrap {
-        remember: bool,
-    },
     TriggerSubshellBootstrap {
         triggered_by_rc_file_snippet: bool,
     },
@@ -3207,9 +3203,6 @@ impl TelemetryEvent {
             TelemetryEvent::TogglePreserveActiveTabColor { enabled } => {
                 Some(json!({ "enabled": enabled }))
             }
-            TelemetryEvent::DeclineSubshellBootstrap { remember } => {
-                Some(json!({ "remember": remember }))
-            }
             TelemetryEvent::AgentToolbarDismissed => None,
             TelemetryEvent::WarpifyFooterShown { is_ssh }
             | TelemetryEvent::WarpifyFooterAcceptedWarpify { is_ssh } => {
@@ -3925,7 +3918,6 @@ impl TelemetryEvent {
             | TelemetryEvent::InputAICommandSearch
             | TelemetryEvent::SetNewWindowsAtCustomSize
             | TelemetryEvent::DisableInputSync
-            | TelemetryEvent::ShowSubshellBanner
             | TelemetryEvent::AddDenylistedSubshellCommand
             | TelemetryEvent::RemoveDenylistedSubshellCommand
             | TelemetryEvent::AddAddedSubshellCommand
@@ -4721,8 +4713,6 @@ impl TelemetryEvent {
             | TelemetryEvent::DisableInputSync
             | TelemetryEvent::ToggleTabIndicators { .. }
             | TelemetryEvent::TogglePreserveActiveTabColor { .. }
-            | TelemetryEvent::ShowSubshellBanner
-            | TelemetryEvent::DeclineSubshellBootstrap { .. }
             | TelemetryEvent::TriggerSubshellBootstrap { .. }
             | TelemetryEvent::AddDenylistedSubshellCommand
             | TelemetryEvent::RemoveDenylistedSubshellCommand
@@ -5243,8 +5233,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::DisableInputSync => EnablementState::Always,
             Self::ToggleTabIndicators => EnablementState::Always,
             Self::TogglePreserveActiveTabColor => EnablementState::Always,
-            Self::ShowSubshellBanner => EnablementState::Always,
-            Self::DeclineSubshellBootstrap => EnablementState::Always,
             Self::TriggerSubshellBootstrap => EnablementState::Always,
             Self::AddDenylistedSubshellCommand => EnablementState::Always,
             Self::RemoveDenylistedSubshellCommand => EnablementState::Always,
@@ -5713,8 +5701,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::DisableInputSync => "Disable Input Sync Inputs",
             Self::ToggleTabIndicators => "Toggle Tab Indicators",
             Self::TogglePreserveActiveTabColor => "Toggle Preserve Active Tab Color",
-            Self::ShowSubshellBanner => "Show Subshell Banner",
-            Self::DeclineSubshellBootstrap => "Decline Subshell Bootstrap",
             Self::TriggerSubshellBootstrap => "Trigger Subshell Bootstrap",
             Self::AddDenylistedSubshellCommand => "Add Denylisted Subshell Command",
             Self::RemoveDenylistedSubshellCommand => "Remove Denylisted Subshell Command",
@@ -6348,12 +6334,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             }
             Self::TogglePreserveActiveTabColor => {
                 "Enabled or disabled preserving the active tab color"
-            }
-            Self::ShowSubshellBanner => {
-                "Displayed the banner asking whether Warp should Warpify the current session via Warp's subshell wrapper"
-            }
-            Self::DeclineSubshellBootstrap => {
-                "Developer declined the Warp banner to Warpify the current session"
             }
             Self::TriggerSubshellBootstrap => {
                 "Attempted to Warpify the current session via Warp's subshell wrapper"

@@ -1,7 +1,6 @@
 mod action;
 mod agent_view;
 pub mod ambient_agent;
-mod block_banner;
 pub mod block_onboarding;
 pub(crate) mod blocklist_filter;
 mod bookmarks;
@@ -67,14 +66,11 @@ use std::sync::mpsc::SyncSender;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use action::RememberForWarpification;
 pub use action::{AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction};
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use ai::index::full_source_code_embedding::manager::{BuildSource, CodebaseIndexManager};
 use async_channel::{Receiver, Sender};
 use base64::Engine as _;
-pub use block_banner::{BLOCK_BANNER_HEIGHT, WithinBlockBanner};
-use block_banner::{WarpifyBannerState, render_warpification_banner};
 use block_onboarding::onboarding_drive_sharing_block::OnboardingDriveSharingBlock;
 use bookmarks::render_floating_block_snapshot;
 use chrono::{DateTime, Local, NaiveDateTime};
@@ -565,13 +561,6 @@ lazy_static! {
     static ref JUMP_TO_BOTTOM_OF_BLOCK_BUTTON_PADDING_PX: Pixels = (4.).into_pixels();
     static ref JUMP_TO_BOTTOM_OF_BLOCK_CORNER_RADIUS_PX: Pixels = (4.).into_pixels();
     static ref JUMP_TO_BOTTOM_OF_BLOCK_TOOLTIP_OFFSET_Y_PX: Pixels = (-5.).into_pixels();
-
-
-    static ref SUBSHELL_BANNER_DELAY_DURATION: Duration = if cfg!(feature = "integration_tests") {
-        Duration::from_secs(0)
-    } else {
-        Duration::from_secs(1)
-    };
 
     /// The delay between receiving the RC file snippet for subshell bootstrap and writing the
     /// subshell InitShell command to the PTY.
@@ -9610,8 +9599,6 @@ impl TerminalView {
         triggered_by_rc_file_snippet: bool,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.dismiss_warpify_banner(&RememberForWarpification::DoNotRememberSubshellCommand, ctx);
-
         // Record the active long-running block so we can hide it later once the remote
         // actually confirms subshell bootstrap is in progress.
         // If the remote never emits InitShell, the block stays visible.
@@ -9667,7 +9654,6 @@ impl TerminalView {
     }
 
     fn clear_ssh_blocks(&mut self, ctx: &mut ViewContext<Self>) {
-        self.dismiss_warpify_banner(&RememberForWarpification::DoNotRememberSSHHost, ctx);
         if let Some(ssh_block) = self.warpify_state.ssh_block_state() {
             let view_id = ssh_block.get_block_view_id();
 
@@ -9747,78 +9733,6 @@ impl TerminalView {
                 ctx.emit(Event::OpenSettings(SettingsSection::Warpify));
             }
         }
-    }
-
-    fn dismiss_warpify_banner(
-        &mut self,
-        remember_command: &RememberForWarpification,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        {
-            let mut model = self.model.lock();
-            model.block_list_mut().set_active_block_banner(None);
-        }
-
-        match remember_command {
-            RememberForWarpification::RememberSubshellCommand(command) => {
-                WarpifySettings::handle(ctx).update(ctx, |warpify, ctx| {
-                    warpify.denylist_subshell_command(command, ctx);
-                });
-            }
-            RememberForWarpification::RememberSSHHost(host) => {
-                WarpifySettings::handle(ctx).update(ctx, |warpify, ctx| {
-                    warpify.denylist_ssh_host(host, ctx);
-                });
-            }
-            RememberForWarpification::DoNotRememberSubshellCommand
-            | RememberForWarpification::DoNotRememberSSHHost => {}
-        }
-    }
-
-    fn show_warpify_banner(
-        &mut self,
-        command: String,
-        title: &str,
-        lowercase_title: &str,
-        warpify_keybinding: Option<Keystroke>,
-        telemetry_event: TelemetryEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let mut model = self.model.lock();
-
-        // Shared session viewers can't initiate warpification currently.
-        // Don't show the warpify banner when an agent is monitoring the command either.
-        if model.shared_session_status().is_viewer()
-            || model.block_list().active_block().is_agent_monitoring()
-        {
-            return;
-        }
-
-        let a11y_message = match &warpify_keybinding {
-            Some(keystroke) => format!(
-                "You can press {} to Warpify this {} for more Warp features.",
-                keystroke.displayed(),
-                lowercase_title
-            ),
-            None => format!("You can Warpify this {lowercase_title} for more Warp features."),
-        };
-
-        model
-            .block_list_mut()
-            .set_active_block_banner(Some(WithinBlockBanner::WarpifyBanner(
-                WarpifyBannerState::new(command, warpify_keybinding),
-            )));
-
-        let a11y_content = AccessibilityContent::new(
-            format!("{title} recognized."),
-            a11y_message,
-            WarpA11yRole::TextRole,
-        );
-        ctx.emit_a11y_content(a11y_content);
-
-        send_telemetry_from_ctx!(telemetry_event, ctx);
-
-        ctx.notify();
     }
 
     fn insert_most_recent_command_correction(&mut self, ctx: &mut ViewContext<Self>) {
@@ -11670,12 +11584,6 @@ impl TerminalView {
                     });
                 }
 
-                // If this block ran a possible subshell command, and it exited before the 1s timer
-                // completed, abort showing the banner.
-                if let Some(abort_handle) = self.warpify_state.take_subshell_banner_abort_handle() {
-                    abort_handle.abort();
-                }
-
                 // In-band commands finishing should never trigger a focus change as it could steal
                 // focus from the TerminalView.
                 //
@@ -11822,22 +11730,6 @@ impl TerminalView {
                         );
                         self.warpify_state
                             .add_auto_warpify_abort_handle(auto_warpify_abort_handle);
-                    } else {
-                        // Wait 1 second before showing the banner, just to make sure the
-                        // command stays running for a bit. If the command fails instantly,
-                        // we don't want to flicker the banner away so quickly.
-                        let command = command.clone();
-                        self.warpify_state
-                            .add_subshell_banner_abort_handle(ctx.spawn_abortable(
-                                Timer::after(*SUBSHELL_BANNER_DELAY_DURATION),
-                                |view, _, ctx| {
-                                    view.handle_action(
-                                        &TerminalAction::ShowSubshellBanner(command),
-                                        ctx,
-                                    );
-                                },
-                                |_, _| {},
-                            ));
                     }
                 } else {
                     if !has_ai_metadata {
@@ -12046,11 +11938,6 @@ impl TerminalView {
                 {
                     self.remove_ssh_block_by_id(block_id);
                 }
-
-                self.dismiss_warpify_banner(
-                    &RememberForWarpification::DoNotRememberSubshellCommand,
-                    ctx,
-                );
 
                 let pending_command_succeeded = match &block_type {
                     BlockType::User(user_block_completed) => Some(
@@ -23631,19 +23518,6 @@ impl TerminalView {
             subshell_separators.insert(*id, render_subshell_separator(command.clone(), appearance));
         }
 
-        // Currently, it is assumed that only the active block can have a block banner, which
-        // implies that there can only be one at a time. This assumption can be relaxed once we
-        // have an actual use case for that.
-        let block_banner = model
-            .block_list()
-            .active_block()
-            .block_banner()
-            .map(|banner| match banner {
-                WithinBlockBanner::WarpifyBanner(state) => {
-                    render_warpification_banner(state, appearance)
-                }
-            });
-
         let bookmarked_blocks: HashSet<_> = self.bookmarked_blocks.keys().copied().collect();
         let filtered_blocks: HashSet<_> = model.block_list().filtered_blocks();
 
@@ -23762,7 +23636,6 @@ impl TerminalView {
                     .map(|(id, view)| (id.clone(), ChildView::new(view).finish())),
             ),
             selection_range,
-            block_banner,
             self.inline_banners_state.shared_session_banner_state,
             self.input_size_at_last_frame(app).unwrap_or_default(),
             self.inline_menu_positioner.clone(),
@@ -25791,8 +25664,6 @@ impl TypedActionView for TerminalView {
             | UserInputSequence(_)
             | ControlSequence(_)
             | TriggerSubshellBootstrap
-            | ShowSubshellBanner(_)
-            | DismissWarpifyBanner(_)
             | OpenBlockListContextMenu
             | AliasExpansionBanner(_)
             | VimModeBanner(_)
@@ -26259,32 +26130,6 @@ impl TypedActionView for TerminalView {
             }
             OpenBlockListContextMenu => self.open_block_list_context_menu_via_keybinding(ctx),
             TriggerSubshellBootstrap => self.trigger_subshell_bootstrap(None, false, ctx),
-            ShowSubshellBanner(command) => {
-                // Abort handle is no longer needed since we've waited the 1s already.
-                self.warpify_state.take_subshell_banner_abort_handle();
-
-                let warpify_keybinding =
-                    keybinding_name_to_keystroke("terminal:warpify_subshell", ctx);
-                self.show_warpify_banner(
-                    command.to_owned(),
-                    "Subshell",
-                    "subshell",
-                    warpify_keybinding,
-                    TelemetryEvent::ShowSubshellBanner,
-                    ctx,
-                );
-            }
-            DismissWarpifyBanner(remember) => {
-                self.dismiss_warpify_banner(remember, ctx);
-                if !remember.is_ssh() {
-                    send_telemetry_from_ctx!(
-                        TelemetryEvent::DeclineSubshellBootstrap {
-                            remember: remember.as_bool()
-                        },
-                        ctx
-                    );
-                }
-            }
             InsertMostRecentCommandCorrection => self.insert_most_recent_command_correction(ctx),
             AliasExpansionBanner(action) => self.alias_expansion_banner_action(*action, ctx),
             OpenInWarpBanner(action) => self.handle_open_in_warp_banner_action(*action, ctx),
@@ -27636,12 +27481,6 @@ impl View for TerminalView {
 
         if self.is_ambient_agent_session(app) && !self.is_nested_cloud_mode(app) {
             context.set.insert(init::ROOT_CLOUD_MODE_PANE_KEY);
-        }
-
-        if let Some(WithinBlockBanner::WarpifyBanner(_)) =
-            model_lock.block_list().active_block().block_banner()
-        {
-            context.set.insert("SubshellBanner");
         }
 
         if self

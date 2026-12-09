@@ -56,8 +56,8 @@ use super::shared_session::presence_manager::{
 };
 use super::shared_session::render_util::SHARED_SESSION_AVATAR_DIAMETER;
 use super::view::{
-    BLOCK_BANNER_HEIGHT, BlocklistAIRenderContext, InlineBannerId, RichContentMetadata,
-    SeparatorId, SharedSessionBanners, TerminalEditor, TerminalViewRenderContext,
+    BlocklistAIRenderContext, InlineBannerId, RichContentMetadata, SeparatorId,
+    SharedSessionBanners, TerminalEditor, TerminalViewRenderContext,
 };
 use super::warpify::render::{draw_flag_pole, render_subshell_flag};
 use super::{HEIGHT_FUDGE_FACTOR_LINES, TerminalModel, heights_approx_eq};
@@ -700,10 +700,6 @@ pub struct BlockListElement {
     child_max_z_index: Option<ZIndex>,
     selection_ranges: Option<Vec1<SelectionRange>>,
 
-    /// This banner is nested inside one of the blocks. Currently we only support 1 block banner in
-    /// the BlockList, and it has to be in the active Block.
-    block_banner: Option<Box<dyn Element>>,
-
     use_ligature_rendering: bool,
 
     /// When true, suppresses cursor rendering for CLI agents when rich input is open. For agents that draw their own cursor (SHOW_CURSOR off),
@@ -879,7 +875,6 @@ impl BlockListElement {
         subshell_separators: HashMap<SeparatorId, Box<dyn Element>>,
         cli_subagent_views: HashMap<BlockId, Box<dyn Element>>,
         selection_ranges: Option<Vec1<SelectionRange>>,
-        block_banner: Option<Box<dyn Element>>,
         shared_session_banners: SharedSessionBanners,
         input_size_at_last_frame: Vector2F,
         inline_menu_positioner: ModelHandle<InlineMenuPositioner>,
@@ -947,7 +942,6 @@ impl BlockListElement {
             enforce_minimum_contrast,
             child_max_z_index: None,
             selection_ranges,
-            block_banner,
             hovered_secret: terminal_view_render_context.hovered_secret,
             use_ligature_rendering: false,
             hide_cursor_cell: false,
@@ -3182,10 +3176,6 @@ impl Element for BlockListElement {
         // subshell flag on it.
         let mut prev_block_subshell_session_id: Option<SessionId> = None;
 
-        if let Some(banner) = &mut self.block_banner {
-            banner.layout(constraint, ctx, app);
-        }
-
         // Do a first pass to calculate the updated heights of all RichContent blocks by laying
         // them out and then measuring their size.
         //
@@ -3776,16 +3766,7 @@ impl Element for BlockListElement {
                         .and_then(|header| header.header_rect())
                         .map_or(grid_origin, |r| r.origin());
 
-                    let mut header_grid_origin = header_origin;
-
-                    if let (Some(_), Some(banner)) = (block.block_banner(), &mut self.block_banner)
-                    {
-                        banner.paint(header_origin, ctx, app);
-                        header_grid_origin += vec2f(
-                            0.,
-                            banner.size().map_or(BLOCK_BANNER_HEIGHT, |size| size.y()),
-                        );
-                    }
+                    let header_grid_origin = header_origin;
 
                     // TODO(vorporeal): should probably use `Pixels` here
                     let block_pixel_height =
@@ -3978,10 +3959,6 @@ impl Element for BlockListElement {
                         }
 
                         flag_element.paint(flag_origin, ctx, app)
-                    }
-
-                    if let Some(banner) = block.block_banner() {
-                        grid_origin += vec2f(0., banner.banner_height());
                     }
 
                     Self::draw_block(
@@ -4480,10 +4457,6 @@ impl Element for BlockListElement {
             // event to all of them.
             for label_element in self.label_elements.values_mut() {
                 handled |= label_element.dispatch_event(event, ctx, app);
-            }
-
-            if let Some(banner) = &mut self.block_banner {
-                handled |= banner.dispatch_event(event, ctx, app);
             }
 
             for banner in self.inline_banners.values_mut() {

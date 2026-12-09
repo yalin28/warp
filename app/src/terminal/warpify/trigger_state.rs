@@ -80,11 +80,6 @@ struct WarpifyTriggerState {
     /// hasn't completed.
     auto_warpify_abort_handle: Option<SpawnedFutureHandle>,
 
-    /// The subshell banner waits 1s before showing. This is to see that the command stays running
-    /// for a while without exiting. We store the abort handle here so that the
-    /// TerminalEvent::BlockCompleted event can abort the banner.
-    subshell_banner_abort_handle: Option<SpawnedFutureHandle>,
-
     /// The command which may trigger ssh Warpification
     pending_command: Option<String>,
     /// The Host which may trigger ssh Warpification
@@ -167,17 +162,6 @@ impl WarpifyState {
 
     pub fn get_subshell_separators(&self) -> &HashMap<SeparatorId, String> {
         &self.subshell_separator_state.separators
-    }
-
-    pub fn add_subshell_banner_abort_handle(&mut self, spawned_future_handle: SpawnedFutureHandle) {
-        let pending_state = self.pending_state.get_or_insert_with(Default::default);
-        pending_state.subshell_banner_abort_handle = Some(spawned_future_handle);
-    }
-
-    pub fn take_subshell_banner_abort_handle(&mut self) -> Option<SpawnedFutureHandle> {
-        self.pending_state
-            .as_mut()
-            .and_then(|state| state.subshell_banner_abort_handle.take())
     }
 
     pub fn add_auto_warpify_abort_handle(&mut self, spawned_future_handle: SpawnedFutureHandle) {
