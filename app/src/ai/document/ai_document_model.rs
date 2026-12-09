@@ -34,8 +34,7 @@ use crate::global_resource_handles::GlobalResourceHandlesProvider;
 use crate::notebooks::editor::model::{
     FileLinkResolutionContext, NotebooksEditorModel, RichTextEditorModelEvent,
 };
-use crate::notebooks::editor::rich_text_styles;
-use crate::notebooks::file::MarkdownDisplayMode;
+use crate::notebooks::editor::{MarkdownDisplayMode, rich_text_styles};
 use crate::notebooks::{CloudNotebookModel, NotebookId};
 use crate::persistence::ModelEvent;
 use crate::server::cloud_objects::update_manager::{

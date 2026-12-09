@@ -66,11 +66,9 @@ use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::LLMId;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 #[cfg(feature = "local_fs")]
-use crate::app_state::CodePaneSnapShot;
 use crate::app_state::{
     self, BranchSnapshot, EnvVarCollectionPaneSnapshot, LeafContents, LeafSnapshot,
-    NotebookPaneSnapshot, PaneNodeSnapshot, PaneUuid, SettingsPaneSnapshot, TerminalPaneSnapshot,
-    WorkflowPaneSnapshot,
+    PaneNodeSnapshot, PaneUuid, SettingsPaneSnapshot, TerminalPaneSnapshot, WorkflowPaneSnapshot,
 };
 use crate::appearance::Appearance;
 use crate::auth::AuthStateProvider;
@@ -81,7 +79,6 @@ use crate::code::active_file::ActiveFileModel;
 use crate::code::buffer_location::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use crate::code::editor_management::CodeSource;
-use crate::code::view::{CodeView, CodeViewAction};
 use crate::code_review::comments::{AttachedReviewComment, PendingImportedReviewComment};
 use crate::code_review::diff_state::DiffMode;
 use crate::drive::items::WarpDriveItemId;
@@ -89,7 +86,6 @@ use crate::drive::{CloudObjectTypeAndId, OpenWarpDriveObjectArgs};
 use crate::env_vars::EnvVarCollectionType;
 use crate::features::FeatureFlag;
 use crate::launch_configs::launch_config::{self, PaneMode, PaneTemplateType};
-use crate::notebooks::file::FileNotebookView;
 use crate::palette::PaletteMode;
 use crate::pane_group::focus_state::PaneGroupFocusEvent;
 use crate::pane_group::pane::ActionOrigin;
@@ -178,14 +174,11 @@ mod tests;
 
 pub use pane::ai_document_pane::AIDocumentPane;
 pub use pane::code_diff_pane::CodeDiffPane;
-pub use pane::code_pane::CodePane;
 pub use pane::custom_router_editor_pane::CustomRouterEditorPane;
 pub use pane::env_var_collection_pane::EnvVarCollectionPane;
 pub use pane::environment_management_pane::EnvironmentManagementPane;
 pub use pane::execution_profile_editor_pane::ExecutionProfileEditorPane;
-pub use pane::file_pane::FilePane;
 pub use pane::network_log_pane::NetworkLogPane;
-pub use pane::notebook_pane::NotebookPane;
 pub use pane::settings_pane::SettingsPane;
 pub use pane::terminal_pane::TerminalPane;
 pub use pane::workflow_pane::WorkflowPane;
@@ -1130,20 +1123,6 @@ impl PaneGroup {
         }
     }
 
-    /// Executes the provided callback for each CodeView contained within
-    /// this pane group.
-    pub fn for_all_code_panes(
-        &mut self,
-        mut callback: impl FnMut(&mut CodeView, &mut ViewContext<CodeView>),
-        ctx: &mut ViewContext<Self>,
-    ) {
-        for pane_id in self.pane_contents.keys() {
-            if let Some(code_view) = self.code_view_from_pane_id(*pane_id, ctx) {
-                code_view.update(ctx, &mut callback);
-            }
-        }
-    }
-
     pub fn terminal_pane_ids(&self) -> impl Iterator<Item = PaneId> + '_ {
         self.pane_contents.keys().filter_map(|pane_id| {
             if pane_id.is_terminal_pane() {
@@ -1733,60 +1712,10 @@ impl PaneGroup {
 
                 Ok((PaneData::new(pane_id), focus))
             }
-            LeafContents::Notebook(snapshot) => {
-                let pane: Box<dyn AnyPaneContent + 'static> = match snapshot {
-                    NotebookPaneSnapshot::CloudNotebook {
-                        notebook_id,
-                        settings,
-                    } => Box::new(NotebookPane::restore(notebook_id, &settings, ctx)?),
-                    NotebookPaneSnapshot::LocalFileNotebook { path } => Box::new(FilePane::new(
-                        path.map(LocalOrRemotePath::Local),
-                        None,
-                        #[cfg(feature = "local_fs")]
-                        None,
-                        ctx,
-                    )),
-                };
-
-                let pane_id = pane.as_pane().id();
-                pane_contents.insert(pane_id, pane);
-                let focus = InitialFocus {
-                    focused_pane: leaf.is_focused.then_some(pane_id),
-                    active_session: None,
-                };
-
-                Ok((PaneData::new(pane_id), focus))
+            LeafContents::Notebook(_) => {
+                Err(anyhow::anyhow!("Notebook panes are no longer supported"))
             }
-            #[cfg(feature = "local_fs")]
-            LeafContents::Code(snapshot) => {
-                let CodePaneSnapShot::Local {
-                    tabs,
-                    active_tab_index,
-                    source,
-                } = snapshot;
-
-                let Some(source) = source.filter(|s: &CodeSource| s.is_restorable()) else {
-                    return Err(anyhow::anyhow!(
-                        "Skipping code pane with non-restorable source"
-                    ));
-                };
-
-                let code_view = ctx.add_typed_action_view(move |ctx| {
-                    CodeView::restore(&tabs, active_tab_index, source, ctx)
-                });
-                let pane = CodePane::from_view(code_view, ctx);
-                let pane_id = pane.id();
-                pane_contents.insert(pane_id, Box::new(pane));
-                let focus = InitialFocus {
-                    focused_pane: leaf.is_focused.then_some(pane_id),
-                    active_session: None,
-                };
-                Ok((PaneData::new(pane_id), focus))
-            }
-            #[cfg(not(feature = "local_fs"))]
-            LeafContents::Code(_) => Err(anyhow::anyhow!(
-                "Code pane restoration not supported on this platform"
-            )),
+            LeafContents::Code(_) => Err(anyhow::anyhow!("Code panes are no longer supported")),
             LeafContents::EnvVarCollection(snapshot) => {
                 let pane: Box<dyn AnyPaneContent + 'static> = match snapshot {
                     EnvVarCollectionPaneSnapshot::CloudEnvVarCollection {
@@ -2206,23 +2135,6 @@ impl PaneGroup {
             .map(|pane| pane.id())
     }
 
-    /// Iterate over the code editors in this pane group.
-    pub fn code_panes<'a>(
-        &'a self,
-        app: &'a AppContext,
-    ) -> impl Iterator<Item = (PaneId, ViewHandle<CodeView>)> + 'a {
-        self.panes_of::<CodePane>()
-            .map(move |pane| (pane.id(), pane.file_view(app)))
-    }
-    /// Iterate over the file notebook panes in this pane group.
-    pub fn file_notebook_panes<'a>(
-        &'a self,
-        app: &'a AppContext,
-    ) -> impl Iterator<Item = (PaneId, ViewHandle<FileNotebookView>)> + 'a {
-        self.panes_of::<FilePane>()
-            .map(move |pane| (pane.id(), pane.file_view(app)))
-    }
-
     pub fn ai_document_panes(&self) -> impl Iterator<Item = PaneId> + '_ {
         self.panes_of::<AIDocumentPane>().map(|pane| pane.id())
     }
@@ -2385,43 +2297,15 @@ impl PaneGroup {
     /// the unsaved-changes indicator. Auto-save-aware: changes auto-save can
     /// persist are excluded, but unsaveable changes (untitled buffers,
     /// disconnected remotes) still count.
-    pub fn has_active_code_pane_with_unsaved_indicator(&self, ctx: &AppContext) -> bool {
-        self.focused_pane_id(ctx).is_code_pane()
-            && self
-                .pane_contents
-                .get(&self.focused_pane_id(ctx))
-                .and_then(|content| content.as_any().downcast_ref::<CodePane>())
-                .map(|pane| {
-                    pane.file_view(ctx)
-                        .as_ref(ctx)
-                        .active_tab_shows_unsaved_indicator(ctx)
-                })
-                .unwrap_or(false)
+    pub fn has_active_code_pane_with_unsaved_indicator(&self, _ctx: &AppContext) -> bool {
+        false
     }
 
     /// Returns the selected text from the focused pane, or `None` if there is no selection or the selection is empty.
     pub fn selected_text_from_focused_pane(&self, ctx: &AppContext) -> Option<String> {
         let focused_pane_id = self.focused_pane_id(ctx);
 
-        #[cfg(feature = "local_fs")]
-        {
-            // If the focused pane is a code pane, return the selected text from the code view.
-            if focused_pane_id.is_code_pane() {
-                let text = self
-                    .downcast_pane_by_id::<CodePane>(focused_pane_id)
-                    .and_then(|pane| pane.file_view(ctx).as_ref(ctx).selected_text(ctx));
-                // If the text is not empty and does not contain a newline, return early.
-                if text.as_ref().is_some_and(|t| !t.is_empty()) {
-                    return text;
-                }
-            }
-        }
-
-        // Finds the active pane type outof (NotebookPane, AIDocumentPane, TerminalPane)
-        // and extracts selected text from it.
-        let text = if let Some(pane) = self.downcast_pane_by_id::<NotebookPane>(focused_pane_id) {
-            pane.notebook_view(ctx).as_ref(ctx).selected_text(ctx)
-        } else if let Some(pane) = self.downcast_pane_by_id::<AIDocumentPane>(focused_pane_id) {
+        let text = if let Some(pane) = self.downcast_pane_by_id::<AIDocumentPane>(focused_pane_id) {
             pane.document_view(ctx).as_ref(ctx).selected_text(ctx)
         } else {
             match self.terminal_view_from_pane_id(focused_pane_id, ctx) {
@@ -2447,25 +2331,6 @@ impl PaneGroup {
     /// falling back to the user-friendly display form). `None` if the focused pane is none of
     /// those, or yields no path.
     pub fn path_from_focused_pane(&self, ctx: &AppContext) -> Option<String> {
-        let focused_pane_id = self.focused_pane_id(ctx);
-
-        if let Some(file_pane) = self.downcast_pane_by_id::<FilePane>(focused_pane_id) {
-            return file_pane
-                .file_view(ctx)
-                .as_ref(ctx)
-                .path()
-                .map(|path| path.display_path());
-        }
-
-        if let Some(code_pane) = self.downcast_pane_by_id::<CodePane>(focused_pane_id) {
-            let code_view = code_pane.file_view(ctx);
-            let code_view = code_view.as_ref(ctx);
-            return code_view
-                .tab_at(code_view.active_tab_index())
-                .and_then(|tab| tab.location())
-                .map(|path| path.display_path());
-        }
-
         let terminal_view = self.focused_session_view(ctx)?;
         let terminal_view = terminal_view.as_ref(ctx);
         terminal_view
@@ -4121,18 +3986,6 @@ impl PaneGroup {
 
     /// Get the notebook view within the pane at `pane_index`.
     #[cfg(any(test, feature = "integration_tests"))]
-    pub fn notebook_view_at_pane_index(
-        &self,
-        pane_index: usize,
-        ctx: &AppContext,
-    ) -> Option<ViewHandle<crate::notebooks::notebook::NotebookView>> {
-        self.content_by_pane_index(pane_index)
-            .and_then(|pane| pane.as_any().downcast_ref::<NotebookPane>())
-            .map(|pane| pane.notebook_view(ctx))
-    }
-
-    /// Get the notebook view within the pane at `pane_index`.
-    #[cfg(any(test, feature = "integration_tests"))]
     pub fn workflow_view_at_pane_index(
         &self,
         pane_index: usize,
@@ -4265,10 +4118,6 @@ impl PaneGroup {
         pane_content
     }
 
-    pub fn notebook_pane_by_pane_id(&self, pane_id: Option<PaneId>) -> Option<&NotebookPane> {
-        self.downcast_pane_by_id(pane_id?)
-    }
-
     pub fn env_var_collection_pane_by_pane_id(
         &self,
         pane_id: Option<PaneId>,
@@ -4278,27 +4127,6 @@ impl PaneGroup {
 
     pub fn workflow_pane_by_pane_id(&self, pane_id: Option<PaneId>) -> Option<&WorkflowPane> {
         self.downcast_pane_by_id(pane_id?)
-    }
-
-    pub fn code_pane_by_id(&self, pane_id: PaneId) -> Option<&CodePane> {
-        self.downcast_pane_by_id(pane_id)
-    }
-
-    /// Removes an editor tab from a code pane for moving to another location.
-    /// Returns the removed tab as a CodePane if the operation succeeds.
-    pub fn remove_editor_tab_for_move(
-        &mut self,
-        pane_id: PaneId,
-        editor_tab_index: usize,
-        ctx: &mut ViewContext<Self>,
-    ) -> Option<Box<dyn AnyPaneContent>> {
-        self.code_pane_by_id(pane_id)
-            .and_then(|pane| {
-                pane.file_view(ctx).update(ctx, |file_view, ctx| {
-                    file_view.remove_tab_for_move(editor_tab_index, ctx)
-                })
-            })
-            .map(|p| Box::new(p) as Box<dyn AnyPaneContent>)
     }
 
     /// The generic pane at `index`, if it exists.
@@ -4916,80 +4744,6 @@ impl PaneGroup {
         original_pane_id
     }
 
-    #[cfg(feature = "local_fs")]
-    fn replace_file_pane_with_code_pane(
-        &mut self,
-        file_pane_id: PaneId,
-        path: LocalOrRemotePath,
-        source: Option<crate::code::editor_management::CodeSource>,
-        scroll_fraction: Option<f32>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        use crate::code::editor_management::CodeSource;
-        use crate::pane_group::CodePane;
-
-        // Use the provided source if available, or construct from the path.
-        let source = source.unwrap_or(CodeSource::FileTree { location: path });
-
-        let code_pane = CodePane::new(source, None, ctx);
-        // Seed the restored scroll before the pane attaches and lays out. The fraction is consumed
-        // on a later async `ViewportUpdated` (never within this synchronous pass), so setting it
-        // here is strictly before any possible apply.
-        if let Some(fraction) = scroll_fraction {
-            code_pane.file_view(ctx).update(ctx, |code_view, ctx| {
-                code_view.set_pending_scroll_fraction(fraction, ctx);
-            });
-        }
-        let success = self.replace_pane(file_pane_id, code_pane, false, ctx);
-
-        if !success {
-            report_error!(
-                "Failed to replace file pane with code pane",
-                extra: { "file_pane_id" => ?file_pane_id }
-            );
-        }
-    }
-
-    #[cfg(feature = "local_fs")]
-    fn replace_code_pane_with_file_pane(
-        &mut self,
-        code_pane_id: PaneId,
-        path: LocalOrRemotePath,
-        source: Option<crate::code::editor_management::CodeSource>,
-        scroll_fraction: Option<f32>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        // Get the active session to pass to the FilePane, if any
-        let session = self.active_session_view(ctx).and_then(|view| {
-            // Use the active session if it's local
-            let view_ref = view.as_ref(ctx);
-            if view_ref.active_session_is_local(ctx) == Some(true) {
-                view_ref
-                    .active_block_session_id()
-                    .and_then(|session_id| view_ref.sessions_model().as_ref(ctx).get(session_id))
-            } else {
-                None
-            }
-        });
-
-        // Construct the pane empty, seed the restored scroll, THEN open the path — so the content
-        // load that triggers `set_content` -> scroll apply can never run before the pending
-        // fraction is set, even if a load were to deliver synchronously.
-        let file_pane = FilePane::new(None, None, source, ctx);
-        file_pane.file_view(ctx).update(ctx, |view, ctx| {
-            view.set_pending_scroll_fraction(scroll_fraction);
-            view.open(path, session, ctx);
-        });
-        let success = self.replace_pane(code_pane_id, file_pane, false, ctx);
-
-        if !success {
-            report_error!(
-                "Failed to replace code pane with file pane",
-                extra: { "code_pane_id" => ?code_pane_id }
-            );
-        }
-    }
-
     /// Handle a common pane event, such as splitting off another pane.
     fn handle_pane_event(
         &mut self,
@@ -5031,33 +4785,7 @@ impl PaneGroup {
             }
             PaneEvent::ClearHoveredTabIndex => ctx.emit(Event::ClearHoveredTabIndex),
             #[cfg(feature = "local_fs")]
-            PaneEvent::ReplaceWithCodePane {
-                path,
-                source,
-                scroll_fraction,
-            } => {
-                self.replace_file_pane_with_code_pane(
-                    pane_id,
-                    path.clone(),
-                    source.clone(),
-                    (*scroll_fraction).map(|f| f.into_inner()),
-                    ctx,
-                );
-            }
-            #[cfg(feature = "local_fs")]
-            PaneEvent::ReplaceWithFilePane {
-                path,
-                source,
-                scroll_fraction,
-            } => {
-                self.replace_code_pane_with_file_pane(
-                    pane_id,
-                    path.clone(),
-                    source.clone(),
-                    (*scroll_fraction).map(|f| f.into_inner()),
-                    ctx,
-                );
-            }
+            PaneEvent::ReplaceWithCodePane { .. } | PaneEvent::ReplaceWithFilePane { .. } => {}
             PaneEvent::RepoChanged => {
                 ctx.emit(Event::RepoChanged);
             }
@@ -5119,22 +4847,7 @@ impl PaneGroup {
     }
 
     fn close_active_pane_with_confirmation(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.focused_pane_id(ctx).is_code_pane() {
-            // If focused on a CodePane, close its active editor tab (optionally, the entire pane if it only has 1 tab).
-            match self.code_view_from_pane_id(self.focused_pane_id(ctx), ctx) {
-                Some(code_view) => {
-                    code_view.update(ctx, |view, ctx| {
-                        let index = view.active_tab_index();
-                        view.handle_action(&CodeViewAction::RemoveTabAtIndex { index }, ctx);
-                    });
-                }
-                _ => {
-                    self.close_pane_with_confirmation(self.focused_pane_id(ctx), ctx);
-                }
-            }
-        } else {
-            self.close_pane_with_confirmation(self.focused_pane_id(ctx), ctx);
-        }
+        self.close_pane_with_confirmation(self.focused_pane_id(ctx), ctx);
     }
 
     pub fn add_pane_as_hidden(
@@ -7454,18 +7167,6 @@ impl PaneGroup {
         None
     }
 
-    /// Given a pane ID, retrieve its backing code view, if the pane is a code pane.
-    pub fn code_view_from_pane_id(
-        &self,
-        pane_id: impl Into<PaneId>,
-        ctx: &AppContext,
-    ) -> Option<ViewHandle<CodeView>> {
-        self.pane_contents
-            .get(&pane_id.into())
-            .and_then(|contents| contents.as_any().downcast_ref::<CodePane>())
-            .map(|pane| pane.file_view(ctx))
-    }
-
     fn update_pane_history(&mut self, new_pane: PaneId) {
         self.pane_history.retain(|&x| x != new_pane);
         self.pane_history.push(new_pane);
@@ -7714,21 +7415,9 @@ impl PaneGroup {
             .collect()
     }
 
-    pub fn code_views(&self, ctx: &AppContext) -> Vec<ViewHandle<CodeView>> {
-        self.panes_of::<CodePane>()
-            .map(|p| p.file_view(ctx))
-            .collect()
-    }
-
     pub fn code_diff_views(&self, ctx: &AppContext) -> Vec<ViewHandle<CodeDiffView>> {
         self.panes_of::<CodeDiffPane>()
             .map(|p| p.diff_view(ctx))
-            .collect()
-    }
-
-    pub fn file_notebook_views(&self, ctx: &AppContext) -> Vec<ViewHandle<FileNotebookView>> {
-        self.panes_of::<FilePane>()
-            .map(|p| p.file_view(ctx))
             .collect()
     }
 
@@ -7749,16 +7438,9 @@ impl PaneGroup {
     /// This is used by the Workspace to refresh the active directories model.
     pub fn code_view_paths<'a>(
         &'a self,
-        ctx: &'a AppContext,
+        _ctx: &'a AppContext,
     ) -> impl Iterator<Item = (EntityId, Option<LocalOrRemotePath>)> + 'a {
-        self.code_views(ctx).into_iter().map(move |code_view| {
-            let id = code_view.id();
-            let location = code_view
-                .as_ref(ctx)
-                .tab_at(code_view.as_ref(ctx).active_tab_index())
-                .and_then(|tab| tab.location().cloned());
-            (id, location)
-        })
+        std::iter::empty()
     }
 
     pub fn code_diff_view_paths<'a>(
@@ -7774,15 +7456,9 @@ impl PaneGroup {
 
     pub fn file_notebook_paths<'a>(
         &'a self,
-        ctx: &'a AppContext,
+        _ctx: &'a AppContext,
     ) -> impl Iterator<Item = (EntityId, Option<LocalOrRemotePath>)> + 'a {
-        self.file_notebook_views(ctx)
-            .into_iter()
-            .map(move |file_view| {
-                let id = file_view.id();
-                let path = file_view.as_ref(ctx).path().cloned();
-                (id, path)
-            })
+        std::iter::empty()
     }
 
     #[cfg(test)]
@@ -7836,13 +7512,6 @@ impl PaneGroup {
         self.for_all_terminal_panes(
             |terminal_view, ctx| {
                 terminal_view.close_overlays(ctx);
-            },
-            ctx,
-        );
-
-        self.for_all_code_panes(
-            |code_view, ctx| {
-                code_view.close_overlays(ctx);
             },
             ctx,
         );

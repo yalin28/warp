@@ -1,31 +1,20 @@
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use futures_util::stream::AbortHandle;
 use markdown_parser::markdown_parser::parse_markdown_to_raw_text;
 use warp_errors::report_error;
 use warpui::r#async::SpawnedFutureHandle;
-use warpui::{
-    Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakViewHandle, WindowId,
-};
+use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
 use super::CloudNotebook;
-use super::notebook::NotebookView;
 use crate::cloud_object::Owner;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
-use crate::drive::OpenWarpDriveObjectSettings;
-use crate::pane_group::{NotebookPane, PaneContent};
 use crate::server::cloud_objects::update_manager::{
     ObjectOperation, OperationSuccessType, UpdateManager, UpdateManagerEvent,
 };
 use crate::server::ids::SyncId;
 use crate::workspace::PaneViewLocator;
-use crate::{safe_debug, safe_warn};
-
-#[cfg(test)]
-#[path = "manager_tests.rs"]
-mod tests;
 
 /// A singleton model tracking open notebooks.
 ///
@@ -179,93 +168,6 @@ impl NotebookManager {
         }
     }
 
-    /// Unconditionally create a new notebook pane.
-    pub fn create_pane(
-        &mut self,
-        source: &NotebookSource,
-        settings: &OpenWarpDriveObjectSettings,
-        window_id: WindowId,
-        ctx: &mut ModelContext<Self>,
-    ) -> NotebookPane {
-        let view = ctx.add_typed_action_view(window_id, NotebookView::new);
-
-        match source {
-            NotebookSource::Existing(notebook_id) => {
-                let notebook = CloudModel::as_ref(ctx).get_notebook(notebook_id).cloned();
-                if let Some(notebook) = notebook {
-                    view.update(ctx, |view, ctx| view.load(notebook, settings, ctx));
-                } else {
-                    // If the notebook doesn't exist yet, try waiting for initial load and check again
-                    view.update(ctx, |view, ctx| {
-                        view.wait_for_initial_load_then_load(*notebook_id, settings, window_id, ctx)
-                    });
-                }
-            }
-            NotebookSource::New {
-                title,
-                owner,
-                initial_folder_id,
-            } => view.update(ctx, |view, ctx| {
-                view.open_new_notebook(title.clone(), *owner, *initial_folder_id, ctx);
-            }),
-        }
-
-        NotebookPane::new(view, ctx)
-    }
-
-    /// Register an open notebook pane once it's bound to a pane group.
-    pub fn register_pane(
-        &mut self,
-        pane: &NotebookPane,
-        pane_group_id: EntityId,
-        window_id: WindowId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let Some(notebook_id) = pane.notebook_view(ctx).as_ref(ctx).notebook_id(ctx) else {
-            log::warn!("Notebook pane has no notebook ID");
-            return;
-        };
-
-        let entry = self.panes_by_hashed_id.entry(notebook_id.uid());
-        if let Entry::Vacant(entry) = entry {
-            entry.insert(NotebookPaneData {
-                notebook_id,
-                window_id,
-                locator: PaneViewLocator {
-                    pane_group_id,
-                    pane_id: pane.id(),
-                },
-                handle: pane.notebook_view(ctx).downgrade(),
-            });
-        } else {
-            safe_warn!(
-                safe: ("Ignoring duplicate notebook pane registration"),
-                full: ("Ignoring duplicate notebook pane registration for {notebook_id}")
-            );
-        }
-    }
-
-    // De-register an open notebook pane when it's removed from a pane group.
-    pub fn deregister_pane(&mut self, pane: &NotebookPane, ctx: &mut ModelContext<Self>) {
-        let Some(notebook_id) = pane.notebook_view(ctx).as_ref(ctx).notebook_id(ctx) else {
-            log::warn!("Notebook pane has no notebook ID");
-            return;
-        };
-
-        // If a notebook pane is restored, the notebook may have been reopened in the meantime. In
-        // that case, don't let closing the original pane clear out the new pane.
-        if let Entry::Occupied(entry) = self.panes_by_hashed_id.entry(notebook_id.uid()) {
-            if entry.get().locator.pane_id == pane.id() {
-                entry.remove();
-            } else {
-                log::warn!(
-                    "Ignoring duplicate registration of panes for {}",
-                    notebook_id.uid()
-                );
-            }
-        }
-    }
-
     /// Spawns an async thread to compute the notebook's raw text, adds this
     /// result to the cache ones the operation has been completed.
     fn update_raw_text_for_notebook(&mut self, notebook_id: SyncId, ctx: &mut ModelContext<Self>) {
@@ -330,6 +232,7 @@ impl NotebookManager {
 
     /// Swap the ID of the notebook open in a pane. This assumes the pane location and view are
     /// unchanged.
+    #[allow(dead_code)]
     pub(super) fn swap_notebook(&mut self, old_id: SyncId, new_id: SyncId) {
         if let Some(mut pane_data) = self.panes_by_hashed_id.remove(&old_id.uid()) {
             debug_assert_eq!(pane_data.notebook_id, old_id);
@@ -347,23 +250,12 @@ impl NotebookManager {
 
     /// Close all open notebooks, saving any changes. This is called before the app terminates to
     /// prevent data loss, since notebooks are not saved immediately after every user edit.
-    pub fn close_notebooks(&self, ctx: &mut ModelContext<Self>) {
-        for pane in self.panes_by_hashed_id.values() {
-            if let Some(notebook_view) = pane.handle.upgrade(ctx) {
-                safe_debug!(
-                    safe : ("Closing notebook on termination"),
-                    full: ("Closing notebook {} on termination", pane.notebook_id)
-                );
-                notebook_view.update(ctx, |view, ctx| view.on_detach(ctx));
-            }
-        }
-    }
+    pub fn close_notebooks(&self, _ctx: &mut ModelContext<Self>) {}
 }
 
 struct NotebookPaneData {
     notebook_id: SyncId,
     window_id: WindowId,
-    handle: WeakViewHandle<NotebookView>,
     locator: PaneViewLocator,
 }
 

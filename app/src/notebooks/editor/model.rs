@@ -48,8 +48,8 @@ use super::interaction_state_model::InteractionStateModel;
 use super::notebook_command::NotebookCommand;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::editor::InteractionState;
+use crate::notebooks::editor::MarkdownDisplayMode;
 use crate::notebooks::editor::interaction_state_model::InteractionStateModelEvent;
-use crate::notebooks::file::MarkdownDisplayMode;
 use crate::notebooks::telemetry::BlockInfo;
 use crate::terminal::ShellLaunchData;
 
@@ -149,6 +149,7 @@ fn render_mermaid_clipboard_html(source: &str) -> Option<String> {
     Some(mermaid_image_html(&svg))
 }
 
+#[allow(dead_code)]
 impl NotebooksEditorModel {
     fn editable_markdown_mermaid_enabled() -> bool {
         FeatureFlag::MarkdownMermaid.is_enabled()
@@ -2105,6 +2106,7 @@ pub trait ChildModelHandle {
     fn clone_boxed(&self) -> Box<dyn ChildModelHandle>;
 }
 
+#[allow(dead_code)]
 impl ChildModels {
     pub fn new() -> Self {
         Self {

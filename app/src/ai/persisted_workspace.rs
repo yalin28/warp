@@ -74,6 +74,7 @@ pub enum EnablementState {
 #[cfg(feature = "local_fs")]
 pub enum LspTask {
     /// Install and enable an LSP server for a file path.
+    #[allow(dead_code)]
     Install {
         file_path: PathBuf,
         repo_root: PathBuf,

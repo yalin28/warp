@@ -11,13 +11,12 @@ use warp_util::path::LineAndColumnArg;
 use warpui::{App, ModelHandle, SingletonEntity, WindowId};
 
 use super::{LinkTarget, NotebookLinks, ResolveError, SessionSource};
-use crate::notebooks::file::is_markdown_file;
 use crate::notebooks::link::LinkEvent;
 use crate::terminal::model::session::Session;
 use crate::terminal::shell::ShellType;
 use crate::test_util::settings::initialize_settings_for_tests;
 use crate::util::file::external_editor::EditorSettings;
-use crate::util::openable_file_type::FileTarget;
+use crate::util::openable_file_type::{FileTarget, is_markdown_file};
 use crate::workspace::ActiveSession;
 
 fn url(s: &str) -> LinkTarget {

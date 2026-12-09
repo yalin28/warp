@@ -111,14 +111,19 @@ pub enum OperationSuccessType {
 
 #[derive(Debug, PartialEq)]
 pub enum ObjectOperation {
-    Create { initiated_by: InitiatedBy },
+    Create {
+        initiated_by: InitiatedBy,
+    },
     Update,
     MoveToFolder,
     MoveToDrive,
     Trash,
+    #[allow(dead_code)]
     TakeEditAccess,
     Untrash,
-    Delete { initiated_by: InitiatedBy },
+    Delete {
+        initiated_by: InitiatedBy,
+    },
     UpdatePermissions,
 }
 
@@ -1842,6 +1847,7 @@ impl UpdateManager {
 
     /// Replace an object's data with the conflicting version from the server. If the object does
     /// not have a conflict, this has no effect.
+    #[allow(dead_code)]
     pub fn replace_object_with_conflict(&mut self, uid: &ObjectUid, ctx: &mut ModelContext<Self>) {
         let cloud_model_handle = CloudModel::handle(ctx);
 
@@ -1963,6 +1969,7 @@ impl UpdateManager {
         }
     }
 
+    #[allow(dead_code)]
     pub fn update_notebook_title(
         &mut self,
         title: Arc<String>,
@@ -3919,6 +3926,7 @@ impl UpdateManager {
 
     /// Sets the notebooks current editor in memory. SQLite is not updated until we receive
     /// server confirmation.
+    #[allow(dead_code)]
     fn set_notebook_current_editor(
         &self,
         notebook_id: &SyncId,
@@ -3933,6 +3941,7 @@ impl UpdateManager {
         });
     }
 
+    #[allow(dead_code)]
     pub fn grab_notebook_edit_access(
         &mut self,
         notebook_id: SyncId,
@@ -4012,6 +4021,7 @@ impl UpdateManager {
     /// to update the notebooks current editor. We current do not have a retry protocol
     /// for this request and intentionall do nothing on error. For more info see:
     /// https://docs.google.com/document/d/1KgDFLApPg1uDVP-vOwhZzL1kRIviS8mMECIZg2VCKLY/edit
+    #[allow(dead_code)]
     pub fn give_up_notebook_edit_access(
         &mut self,
         notebook_id: SyncId,

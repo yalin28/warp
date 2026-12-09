@@ -51,9 +51,7 @@ use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::editor::EditorView;
 use crate::pane_group::pane::IPaneType;
-use crate::pane_group::{
-    CodePane, NotebookPane, PaneGroup, PaneId, TabBarHoverIndex, TerminalPane, WorkflowPane,
-};
+use crate::pane_group::{PaneGroup, PaneId, TabBarHoverIndex, TerminalPane, WorkflowPane};
 use crate::safe_triangle::SafeTriangle;
 use crate::tab::{
     SelectedTabColor, TAB_INDICATOR_SYNCED_COLOR, TabData, reveals_tab_shortcut_hints,
@@ -1483,7 +1481,7 @@ fn render_detail_kind_badge_icon(
             };
             icon.to_warpui_icon(color).finish()
         }
-        TypedPane::Code(_) => icon_from_file_path(&props.title, appearance)
+        TypedPane::Code => icon_from_file_path(&props.title, appearance)
             .unwrap_or_else(|| WarpIcon::Code2.to_warpui_icon(sub_text).finish()),
         typed => {
             let fill = typed
@@ -3327,7 +3325,7 @@ fn resolve_icon_with_status_variant(
                 }
             }
         }
-        TypedPane::Code(_) => match icon_from_file_path(title, appearance) {
+        TypedPane::Code => match icon_from_file_path(title, appearance) {
             Some(icon_element) => IconWithStatusVariant::NeutralElement { icon_element },
             _ => IconWithStatusVariant::Neutral {
                 icon: WarpIcon::Code2,
@@ -3520,8 +3518,7 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
             app,
         )
     } else {
-        let has_indicator =
-            props.typed.badge(app).is_some() || has_unread_activity(&props.typed, app);
+        let has_indicator = props.typed.badge().is_some() || has_unread_activity(&props.typed, app);
         let mut title_row = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
@@ -3568,7 +3565,7 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
             .with_child(title_row.finish());
 
         if !effective_subtitle.is_empty() {
-            let subtitle_clip = if matches!(props.typed, TypedPane::Code(_)) {
+            let subtitle_clip = if matches!(props.typed, TypedPane::Code) {
                 ClipConfig::start()
             } else {
                 ClipConfig::ellipsis()
@@ -3597,7 +3594,7 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
 
 enum TypedPane<'a> {
     Terminal(&'a TerminalPane),
-    Code(&'a CodePane),
+    Code,
     CodeDiff,
     File,
     Notebook { is_plan: bool },
@@ -3629,7 +3626,7 @@ impl TypedPane<'_> {
                     Some(_) | None => SummaryPaneKind::Terminal,
                 }
             }
-            TypedPane::Code(_) => SummaryPaneKind::Code {
+            TypedPane::Code => SummaryPaneKind::Code {
                 title: title.to_string(),
             },
             TypedPane::CodeDiff => SummaryPaneKind::CodeDiff,
@@ -3653,13 +3650,13 @@ impl TypedPane<'_> {
     }
 
     fn supports_vertical_tabs_detail_sidecar(&self) -> bool {
-        matches!(self, TypedPane::Terminal(_) | TypedPane::Code(_))
+        matches!(self, TypedPane::Terminal(_) | TypedPane::Code)
             || self.warp_drive_object_type().is_some()
     }
     fn kind_label(&self) -> &'static str {
         match self {
             TypedPane::Terminal(_) => "Terminal",
-            TypedPane::Code(_) => "Code",
+            TypedPane::Code => "Code",
             TypedPane::CodeDiff => "Code Diff",
             TypedPane::File => "File",
             TypedPane::Notebook { .. } => "Notebook",
@@ -3674,13 +3671,9 @@ impl TypedPane<'_> {
         }
     }
 
-    fn badge(&self, app: &AppContext) -> Option<String> {
+    fn badge(&self) -> Option<String> {
         match self {
-            TypedPane::Code(code_pane) => code_pane
-                .file_view(app)
-                .as_ref(app)
-                .contains_unsaved_changes(app)
-                .then(|| "Unsaved".to_string()),
+            TypedPane::Code => None,
             TypedPane::Terminal(_)
             | TypedPane::CodeDiff
             | TypedPane::File
@@ -3699,7 +3692,7 @@ impl TypedPane<'_> {
     fn icon(&self) -> WarpIcon {
         match self {
             TypedPane::Terminal(_) => WarpIcon::Terminal,
-            TypedPane::Code(_) => WarpIcon::Code2,
+            TypedPane::Code => WarpIcon::Code2,
             TypedPane::CodeDiff => WarpIcon::Diff,
             TypedPane::File => WarpIcon::File,
             TypedPane::Notebook { is_plan: true } => WarpIcon::Compass,
@@ -3723,7 +3716,7 @@ fn pane_display_title_and_subtitle(
     title: &str,
     secondary_title: &str,
 ) -> (String, String) {
-    if matches!(typed, TypedPane::Code(_)) && !title.is_empty() {
+    if matches!(typed, TypedPane::Code) && !title.is_empty() {
         let path = Path::new(title);
         let filename = path
             .file_name()
@@ -3836,7 +3829,7 @@ fn build_vertical_tabs_summary_data(
                     });
                 }
             }
-            TypedPane::Code(_) => {
+            TypedPane::Code => {
                 push_normalized_unique_summary_label(
                     &mut primary_labels,
                     &mut primary_seen,
@@ -3992,7 +3985,7 @@ impl<'a> PaneProps<'a> {
                 self.display_title_override.as_deref(),
                 app,
             ),
-            TypedPane::Code(_)
+            TypedPane::Code
             | TypedPane::CodeDiff
             | TypedPane::File
             | TypedPane::Notebook { .. }
@@ -4309,19 +4302,10 @@ impl PaneGroup {
                 self.downcast_pane_by_id::<TerminalPane>(pane_id)
                     .expect("IPaneType::Terminal must correspond to a TerminalPane"),
             ),
-            IPaneType::Code => TypedPane::Code(
-                self.downcast_pane_by_id::<CodePane>(pane_id)
-                    .expect("IPaneType::Code must correspond to a CodePane"),
-            ),
+            IPaneType::Code => TypedPane::Code,
             IPaneType::CodeDiff => TypedPane::CodeDiff,
             IPaneType::File => TypedPane::File,
-            IPaneType::Notebook => {
-                let is_plan = self
-                    .downcast_pane_by_id::<NotebookPane>(pane_id)
-                    .map(|np| np.notebook_view(app).as_ref(app).is_plan(app))
-                    .unwrap_or(false);
-                TypedPane::Notebook { is_plan }
-            }
+            IPaneType::Notebook => TypedPane::Notebook { is_plan: false },
             IPaneType::Workflow => {
                 let is_ai_prompt = self
                     .downcast_pane_by_id::<WorkflowPane>(pane_id)
@@ -5536,7 +5520,7 @@ fn render_compact_non_terminal_title(
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
-    let clip_config = if matches!(typed, TypedPane::Code(_)) {
+    let clip_config = if matches!(typed, TypedPane::Code) {
         ClipConfig::start()
     } else {
         ClipConfig::ellipsis()
@@ -5648,31 +5632,7 @@ fn compute_tab_group_color_mode(
                                 .and_then(|c| c.ansi_color())
                         })
                 }
-                _ => {
-                    match pane_group.code_view_from_pane_id(pane_id, app) {
-                        Some(code_view) => {
-                            // Code pane: determine color from the open file path using longest-prefix
-                            // matching against configured directories, so e.g. warp-internal/code.rs
-                            // inherits the color assigned to warp-internal.
-                            code_view
-                                .as_ref(app)
-                                .local_path(app)
-                                .as_deref()
-                                // TODO(andy): avoid canonicalizing on a render code path
-                                .and_then(|file_path| dunce::canonicalize(file_path).ok())
-                                .and_then(|file_path| {
-                                    dir_colors
-                                        .color_for_directory(&file_path)
-                                        .and_then(|c| c.ansi_color())
-                                })
-                        }
-                        _ => {
-                            // Other non-terminal panes (notebook, workflow, etc.): fall back to the
-                            // cached directory color from the tab's last active terminal.
-                            tab.default_directory_color
-                        }
-                    }
-                }
+                _ => tab.default_directory_color,
             };
             (pane_id, color)
         })
@@ -6919,12 +6879,10 @@ fn render_code_detail_section(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let text_colors = detail_sidecar_text_colors(theme);
-    let TypedPane::Code(code_pane) = &props.typed else {
+    if !matches!(props.typed, TypedPane::Code) {
         return Empty::new().finish();
-    };
-    let code_view = code_pane.file_view(app);
-    let code_view = code_view.as_ref(app);
-    let extra_open_tabs = code_view.tab_count().saturating_sub(1);
+    }
+    let extra_open_tabs = 0;
 
     let mut section = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
@@ -6969,7 +6927,7 @@ fn render_code_detail_section(
             text_colors.disabled,
             appearance,
         ));
-        if let Some(badge) = props.typed.badge(app) {
+        if let Some(badge) = props.typed.badge() {
             metadata_row.add_child(render_detail_badge(
                 badge,
                 None,
@@ -7037,7 +6995,7 @@ fn typed_pane_warp_drive_object_type(typed: &TypedPane<'_>) -> Option<DriveObjec
             is_ai_document: true,
         }),
         TypedPane::Terminal(_)
-        | TypedPane::Code(_)
+        | TypedPane::Code
         | TypedPane::CodeDiff
         | TypedPane::File
         | TypedPane::Settings
@@ -7059,7 +7017,7 @@ fn render_detail_section(
             appearance,
             app,
         ),
-        TypedPane::Code(_) => render_code_detail_section(props, appearance, app),
+        TypedPane::Code => render_code_detail_section(props, appearance, app),
         TypedPane::Notebook { .. }
         | TypedPane::Workflow { .. }
         | TypedPane::EnvVarCollection
@@ -7250,7 +7208,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
     let main_text_color = theme.main_text_color(theme.background());
     let sub_text_color = theme.sub_text_color(theme.background());
     let font_family = appearance.ui_font_family();
-    let has_indicator = props.typed.badge(app).is_some() || has_unread_activity(&props.typed, app);
+    let has_indicator = props.typed.badge().is_some() || has_unread_activity(&props.typed, app);
 
     let icon = render_pane_icon_with_status(
         resolve_icon_with_status_variant(&props.typed, &props.title, appearance, app),
@@ -7369,7 +7327,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
                 },
                 12.,
                 main_text_color,
-                if matches!(props.typed, TypedPane::Code(_)) {
+                if matches!(props.typed, TypedPane::Code) {
                     ClipConfig::start()
                 } else {
                     ClipConfig::ellipsis()
@@ -7380,7 +7338,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
             let subtitle = if effective_subtitle.is_empty() {
                 None
             } else {
-                let subtitle_clip = if matches!(props.typed, TypedPane::Code(_)) {
+                let subtitle_clip = if matches!(props.typed, TypedPane::Code) {
                     ClipConfig::start()
                 } else {
                     ClipConfig::ellipsis()

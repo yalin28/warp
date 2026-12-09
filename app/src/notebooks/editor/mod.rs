@@ -38,6 +38,13 @@ pub mod notebook_command;
 mod omnibar;
 pub mod view;
 
+/// Display mode for markdown rendered by the rich-text editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkdownDisplayMode {
+    Rendered,
+    Raw,
+}
+
 pub use block_insertion_menu::BlockInsertionSource;
 const NOTEBOOK_LINE_HEIGHT_RATIO: f32 = 1.5;
 const NOTEBOOK_BASELINE_RATIO: f32 = 0.7;
@@ -342,6 +349,7 @@ pub struct NotebookWorkflow {
     pub source: Option<WorkflowSource>,
 }
 
+#[allow(dead_code)]
 impl NotebookWorkflow {
     pub fn from_cloud_workflow(cloud_workflow: Box<CloudWorkflow>) -> Self {
         Self {
