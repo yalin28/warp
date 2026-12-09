@@ -161,7 +161,6 @@ fn dispatch_command(
         }
         CliCommand::Memory(memory_cmd) => memory_store::run_memory(ctx, global_options, memory_cmd),
         CliCommand::Login => admin::login(ctx),
-        CliCommand::Logout => admin::logout(ctx),
         CliCommand::Whoami => admin::whoami(ctx, global_options.output_format),
         CliCommand::Provider(provider_cmd) => {
             if !FeatureFlag::ProviderCommand.is_enabled() {
@@ -1601,7 +1600,6 @@ fn command_requires_auth(command: &CliCommand) -> bool {
         CliCommand::MemoryStore(_) => true,
         CliCommand::Memory(_) => true,
         CliCommand::Login => false,
-        CliCommand::Logout => false,
         CliCommand::Whoami => true,
         CliCommand::Provider(_) => true,
         CliCommand::Integration(_) => true,
@@ -1863,7 +1861,6 @@ fn command_to_telemetry_event(command: &CliCommand) -> CliTelemetryEvent {
             MemoryCommand::Versions(_) => CliTelemetryEvent::MemoryStoreListVersions,
         },
         CliCommand::Login => CliTelemetryEvent::Login,
-        CliCommand::Logout => CliTelemetryEvent::Logout,
         CliCommand::Whoami => CliTelemetryEvent::Whoami,
         CliCommand::Provider(ProviderCommand::Setup(_)) => CliTelemetryEvent::ProviderSetup,
         CliCommand::Provider(ProviderCommand::List) => CliTelemetryEvent::ProviderList,

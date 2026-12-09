@@ -213,15 +213,6 @@ pub fn whoami(ctx: &mut AppContext, output_format: OutputFormat) -> Result<()> {
     Ok(())
 }
 
-/// Logout is not available.
-pub fn logout(ctx: &mut AppContext) -> Result<()> {
-    ctx.terminate_app(
-        TerminationMode::ForceTerminate,
-        Some(Err(anyhow::anyhow!("logout is not available"))),
-    );
-    Ok(())
-}
-
 #[cfg(test)]
 #[path = "admin_tests.rs"]
 mod tests;
