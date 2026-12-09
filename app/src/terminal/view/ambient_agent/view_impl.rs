@@ -10,9 +10,7 @@ use warp_core::ui::appearance::Appearance;
 use warp_terminal::model::BlockId;
 use warpui::elements::Align;
 use warpui::prelude::{Empty, Vector2F};
-use warpui::{
-    AppContext, Element, ModelHandle, SingletonEntity, ViewContext, ViewHandle,
-};
+use warpui::{AppContext, Element, ModelHandle, SingletonEntity, ViewContext, ViewHandle};
 
 use super::loading_screen::{
     render_cloud_mode_cancelled_screen, render_cloud_mode_error_screen,

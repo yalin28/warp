@@ -10,18 +10,6 @@ use crate::search::slash_command_menu::StaticCommand;
 use crate::search::slash_command_menu::static_commands::Argument;
 use crate::ui_components::color_dot;
 
-pub static AGENT: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
-    name: "/agent",
-    description: "Start a new conversation",
-    kind: SlashCommandKind::Agent,
-    supported_surfaces: SlashCommandSurfaces::GuiAndTui {
-        icon_path: "bundled/svg/warp-3.svg",
-    },
-    availability: Availability::AI_ENABLED.union(Availability::NOT_CLOUD_AGENT),
-    auto_enter_ai_mode: false,
-    argument: Some(Argument::optional().with_execute_on_selection()),
-});
-
 pub const ADD_MCP: StaticCommand = StaticCommand {
     name: "/add-mcp",
     description: "Add a new MCP server via the MCP settings page",
@@ -477,23 +465,9 @@ pub const OPEN_RULES: StaticCommand = StaticCommand {
     argument: None,
 };
 
-pub static NEW: LazyLock<StaticCommand> = LazyLock::new(|| StaticCommand {
-    name: "/new",
-    description: "Start a new conversation (alias for /agent)",
-    kind: SlashCommandKind::New,
-    supported_surfaces: SlashCommandSurfaces::GuiAndTui {
-        icon_path: "bundled/svg/new-conversation.svg",
-    },
-    availability: Availability::NO_LRC_CONTROL
-        | Availability::AI_ENABLED
-        | Availability::NOT_CLOUD_AGENT,
-    auto_enter_ai_mode: false,
-    argument: Some(Argument::optional().with_execute_on_selection()),
-});
-
 pub const CLEAR: StaticCommand = StaticCommand {
     name: "/clear",
-    description: "Clear the transcript and start a new conversation (alias for /agent)",
+    description: "Clear the transcript and start a new conversation",
     kind: SlashCommandKind::Clear,
     supported_surfaces: SlashCommandSurfaces::TuiOnly,
     availability: Availability::NO_LRC_CONTROL
@@ -948,9 +922,7 @@ fn all_commands_for_all_surfaces() -> Vec<StaticCommand> {
         OPEN_PROJECT_RULES,
         OPEN_MCP_SERVERS,
         OPEN_RULES,
-        AGENT.clone(),
         CLEAR,
-        NEW.clone(),
         PLAN.clone(),
         RENAME_TAB.clone(),
         SET_TAB_COLOR.clone(),

@@ -118,10 +118,8 @@ impl View for TerminalInputMessageBar {
 
         let mut message = ErroredBlockMessageProducer
             .produce_message(args)
-            .or_else(|| AgentMessageProducer.produce_message(args))
             .or_else(|| PlanMessageProducer.produce_message(args))
             .or_else(|| ContinueConversationMessageProducer.produce_message(args))
-            .or_else(|| DefaultMessageProducer.produce_message(args))
             .unwrap_or_default();
 
         let transformers: [Box<dyn MessageTransformer<TerminalMessageArgs<'_>>>; 3] = [
@@ -177,34 +175,6 @@ impl MessageProvider<TerminalMessageArgs<'_>> for ErroredBlockMessageProducer {
                 truncated_command_for_block(&block.command_to_string())
             )),
         ]))
-    }
-}
-
-struct AgentMessageProducer;
-impl MessageProvider<TerminalMessageArgs<'_>> for AgentMessageProducer {
-    fn produce_message(&self, args: TerminalMessageArgs<'_>) -> Option<Message> {
-        let TerminalMessageArgs {
-            current_input, app, ..
-        } = args;
-
-        if !current_input.starts_with(commands::AGENT.name)
-            && !current_input.starts_with(commands::NEW.name)
-        {
-            return None;
-        }
-        let appearance = Appearance::as_ref(app);
-        let theme = appearance.theme();
-
-        Some(
-            Message::new(vec![
-                MessageItem::keystroke(Keystroke {
-                    key: "enter".to_owned(),
-                    ..Default::default()
-                }),
-                MessageItem::text(" new conversation"),
-            ])
-            .with_color(message_magenta(theme)),
-        )
     }
 }
 
@@ -321,36 +291,6 @@ mod internal {
     }
 }
 
-struct DefaultMessageProducer;
-impl MessageProvider<TerminalMessageArgs<'_>> for DefaultMessageProducer {
-    fn produce_message(&self, args: TerminalMessageArgs<'_>) -> Option<Message> {
-        let is_input_ai_detected = args.is_input_ai_detected();
-
-        let keystroke = if is_input_ai_detected {
-            Some(Keystroke {
-                key: "enter".to_owned(),
-                ..Default::default()
-            })
-        } else if let Some(keystroke) = keybinding_name_to_keystroke(commands::AGENT.name, args.app)
-        {
-            Some(keystroke)
-        } else {
-            keybinding_name_to_keystroke(commands::NEW.name, args.app)
-        };
-
-        if let Some(keystroke) = keystroke {
-            Some(Message::new(vec![
-                MessageItem::keystroke(keystroke),
-                MessageItem::text(" new /agent conversation"),
-            ]))
-        } else {
-            Some(Message::new(vec![MessageItem::text(
-                "/agent for new conversation",
-            )]))
-        }
-    }
-}
-
 struct InlineHistoryMessageProducer;
 impl MessageProvider<Option<&AcceptHistoryItem>> for InlineHistoryMessageProducer {
     fn produce_message(&self, selected: Option<&AcceptHistoryItem>) -> Option<Message> {
@@ -379,10 +319,7 @@ impl MessageProvider<Option<&AcceptHistoryItem>> for InlineHistoryMessageProduce
 struct AutodetectedPromptMessageTransformer;
 impl MessageTransformer<TerminalMessageArgs<'_>> for AutodetectedPromptMessageTransformer {
     fn transform_message(&self, message: &mut Message, args: TerminalMessageArgs<'_>) -> bool {
-        if !args.is_input_ai_detected()
-            || args.current_input.starts_with(commands::AGENT.name)
-            || args.current_input.starts_with(commands::NEW.name)
-        {
+        if !args.is_input_ai_detected() {
             return false;
         }
 

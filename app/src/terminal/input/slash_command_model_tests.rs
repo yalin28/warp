@@ -176,10 +176,6 @@ fn test_non_ai_commands_remain_active_when_ai_is_disabled() {
 
             // Commands that require AI should be filtered out.
             assert!(
-                !active_command_names.contains(&commands::AGENT.name),
-                "/agent should NOT be active when AI is off, got: {active_command_names:?}"
-            );
-            assert!(
                 !active_command_names.contains(&commands::PLAN.name),
                 "/plan should NOT be active when AI is off, got: {active_command_names:?}"
             );

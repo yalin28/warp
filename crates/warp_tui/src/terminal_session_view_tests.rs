@@ -2896,7 +2896,7 @@ fn input_adjacent_surfaces_follow_figma_outer_edge_alignment() {
         let (slash_command_row, slash_command_column) = lines
             .iter()
             .enumerate()
-            .find(|(_, line)| line.contains("/agent"))
+            .find(|(_, line)| line.contains("/clear"))
             .map(|(row, line)| (row, first_visible_column(line)))
             .unwrap_or_else(|| panic!("slash-command menu must render:\n{}", lines.join("\n")));
         assert_eq!(
@@ -4749,7 +4749,7 @@ fn new_slash_command_clears_shell_commands_from_transcript() {
         });
 
         view.update(&mut app, |view, ctx| {
-            view.execute_tui_slash_command(&slash_commands::NEW, None, ctx);
+            view.execute_tui_slash_command(&slash_commands::CLEAR, None, ctx);
         });
 
         view.read(&app, |view, ctx| {
@@ -6178,7 +6178,7 @@ fn new_slash_command_kills_descendant_agents() {
                     ctx,
                 );
             });
-            view.execute_tui_slash_command(&slash_commands::NEW, None, ctx);
+            view.execute_tui_slash_command(&slash_commands::CLEAR, None, ctx);
         });
 
         app.read(|ctx| {

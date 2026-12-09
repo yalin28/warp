@@ -51,7 +51,6 @@ bitflags! {
 /// Front-ends dispatch on this value instead of matching command-name strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SlashCommandKind {
-    Agent,
     AddMcp,
     ApiKeys,
     ConnectGrok,
@@ -88,7 +87,6 @@ pub enum SlashCommandKind {
     Changelog,
     OpenRepo,
     OpenRules,
-    New,
     Clear,
     Model,
     Team,

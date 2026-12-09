@@ -584,7 +584,6 @@ pub trait SlashCommandDataSource {
             &commands::CONVERSATIONS,
             &commands::PROMPTS,
             &*commands::PLAN,
-            &commands::AGENT,
         ];
 
         let mut active_prioritized_commands = vec![];

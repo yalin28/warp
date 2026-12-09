@@ -4609,7 +4609,7 @@ impl TuiTerminalSessionView {
         }
 
         match command.kind {
-            SlashCommandKind::Agent | SlashCommandKind::New | SlashCommandKind::Clear => {
+            SlashCommandKind::Clear => {
                 if self.start_new_conversation(argument, ctx) {
                     record_static_slash_command_accepted(command.name, true, ctx);
                 }
