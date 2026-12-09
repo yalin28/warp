@@ -76,9 +76,7 @@ use crate::ui_components::agent_icon::agent_conversation_entry_icon_variant;
 use crate::ui_components::avatar::{Avatar, AvatarContent};
 use crate::ui_components::icon_with_status::render_icon_with_status;
 use crate::util::time_format::format_approx_duration_from_now_utc;
-use crate::view_components::action_button::{
-    ActionButton, ButtonSize, NakedTheme, PrimaryTheme, SecondaryTheme,
-};
+use crate::view_components::action_button::{ActionButton, ButtonSize, NakedTheme, SecondaryTheme};
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, MEDIUM_SIZE_SWITCH_THRESHOLD,
 };
@@ -164,7 +162,6 @@ pub struct AgentManagementView {
     /// Whether the user is viewing the setup guide (toggled via button)
     is_viewing_setup_guide: bool,
     setup_guide_button: CompactibleActionButton,
-    new_agent_button: CompactibleActionButton,
     view_agents_button: ViewHandle<ActionButton>,
 
     /// Agent type selector modal
@@ -320,16 +317,6 @@ impl AgentManagementView {
             me.handle_search_editor_event(event, ctx);
         });
 
-        let new_agent_button = CompactibleActionButton::new(
-            "New agent".to_string(),
-            None,
-            ButtonSize::Small,
-            AgentManagementViewAction::ShowAgentTypeSelector,
-            Icon::Plus,
-            Arc::new(PrimaryTheme),
-            ctx,
-        );
-
         let agent_type_selector = ctx.add_typed_action_view(AgentTypeSelector::new);
         ctx.subscribe_to_view(&agent_type_selector, Self::handle_agent_type_selector_event);
 
@@ -369,7 +356,6 @@ impl AgentManagementView {
             creator_dropdown,
             clear_all_filters_button,
             no_filter_results_button,
-            new_agent_button,
             agent_type_selector,
             is_agent_type_selector_open: false,
             details_panel,
@@ -1414,8 +1400,6 @@ impl AgentManagementView {
         match event {
             AgentTypeSelectorEvent::Selected(AgentType::Cloud) => {
                 self.is_agent_type_selector_open = false;
-                send_telemetry_from_ctx!(AgentManagementTelemetryEvent::SpawnNewCloudAgent, ctx);
-                ctx.dispatch_typed_action(&WorkspaceAction::AddAmbientAgentTab);
                 ctx.notify();
             }
             AgentTypeSelectorEvent::Dismissed => {
@@ -1843,7 +1827,7 @@ impl AgentManagementView {
         let appearance = Appearance::as_ref(app);
         let size_switch_threshold = MEDIUM_SIZE_SWITCH_THRESHOLD * appearance.monospace_ui_scalar();
 
-        let build_header = |use_expanded: bool| {
+        let build_header = |_| {
             let mut header_row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_main_axis_size(MainAxisSize::Max);
@@ -1853,15 +1837,6 @@ impl AgentManagementView {
             }
 
             header_row.add_child(Expanded::new(1., Empty::new().finish()).finish());
-
-            if !has_tasks && !cfg!(target_family = "wasm") {
-                let button = if use_expanded {
-                    self.new_agent_button.expanded_button()
-                } else {
-                    self.new_agent_button.compact_button()
-                };
-                header_row.add_child(ChildView::new(button).finish());
-            }
 
             header_row.finish()
         };
@@ -1906,12 +1881,6 @@ impl AgentManagementView {
                 self.setup_guide_button.compact_button()
             };
 
-            let new_agent_button = if use_expanded {
-                self.new_agent_button.expanded_button()
-            } else {
-                self.new_agent_button.compact_button()
-            };
-
             let mut header_top = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_main_axis_size(MainAxisSize::Max)
@@ -1929,10 +1898,6 @@ impl AgentManagementView {
 
             header_top.add_child(Expanded::new(1., Empty::new().finish()).finish());
             header_top.add_child(ChildView::new(setup_guide_button).finish());
-
-            if !cfg!(target_family = "wasm") {
-                header_top.add_child(ChildView::new(new_agent_button).finish());
-            }
 
             let mut filters_wrap = Wrap::row()
                 .with_spacing(4.)
@@ -2217,7 +2182,6 @@ pub enum AgentManagementViewAction {
     SetHarnessFilter(HarnessFilter),
     ClearFilters,
     ToggleSetupGuide,
-    ShowAgentTypeSelector,
     OpenSession { item_id: ManagementCardItemId },
     FocusSearch,
 }
@@ -2339,15 +2303,6 @@ impl TypedActionView for AgentManagementView {
                 } else {
                     self.show_setup_guide_from_link(ctx);
                 }
-                ctx.notify();
-            }
-            AgentManagementViewAction::ShowAgentTypeSelector => {
-                send_telemetry_from_ctx!(
-                    AgentManagementTelemetryEvent::AgentTypeSelectorOpened,
-                    ctx
-                );
-                self.is_agent_type_selector_open = true;
-                ctx.focus(&self.agent_type_selector);
                 ctx.notify();
             }
             AgentManagementViewAction::OpenSession { item_id } => {

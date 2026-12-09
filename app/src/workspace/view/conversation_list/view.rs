@@ -47,8 +47,7 @@ use crate::workspace::global_actions::ForkedConversationDestination;
 use crate::workspace::header_toolbar_item::HeaderToolbarItemKind;
 use crate::workspace::tab_settings::TabSettings;
 use crate::workspace::view::conversation_list::item::{
-    ItemProps, ItemState, OverflowMenuDisplay, STATIC_ITEM_MIN_HEIGHT, StaticItemProps,
-    render_item, render_static_item,
+    ItemProps, ItemState, OverflowMenuDisplay, STATIC_ITEM_MIN_HEIGHT, render_item,
 };
 use crate::workspace::{ToastStack, WorkspaceAction};
 
@@ -61,9 +60,7 @@ struct StateHandles {
     list_state: UniformListState,
     scroll_state: ScrollStateHandle,
     item_states: HashMap<AgentConversationEntryId, ItemState>,
-    start_new_conversation_item: ItemState,
     list_hover: MouseStateHandle,
-    zero_state_button: MouseStateHandle,
     active_header: MouseStateHandle,
     past_header: MouseStateHandle,
 }
@@ -74,9 +71,7 @@ impl Default for StateHandles {
             list_state: UniformListState::new(),
             scroll_state: Arc::new(Mutex::new(Default::default())),
             item_states: HashMap::new(),
-            start_new_conversation_item: ItemState::default(),
             list_hover: MouseStateHandle::default(),
-            zero_state_button: MouseStateHandle::default(),
             active_header: MouseStateHandle::default(),
             past_header: MouseStateHandle::default(),
         }
@@ -93,11 +88,7 @@ pub enum ConversationSection {
 #[derive(Clone, Debug)]
 enum ListItem {
     SectionHeader(ConversationSection),
-    Conversation {
-        entry: ConversationEntry,
-    },
-    /// The "+ New conversation" item at the end of the active section.
-    StartNewConversation,
+    Conversation { entry: ConversationEntry },
     ToggleViewAllButton,
 }
 
@@ -135,7 +126,6 @@ pub enum ConversationListViewAction {
     Enter,
     SetSelectedIndex(usize),
     ClearSelectedIndex,
-    NewConversationInNewTab,
     ToggleSection(ConversationSection),
     ToggleViewAll,
     ForkConversation {
@@ -145,7 +135,6 @@ pub enum ConversationListViewAction {
 }
 
 pub enum Event {
-    NewConversationInNewTab,
     ShowDeleteConfirmationDialog {
         conversation_id: AIConversationId,
         conversation_title: String,
@@ -366,7 +355,6 @@ impl ConversationListView {
         });
 
         let mut items = Vec::new();
-        let has_content = !active_items.is_empty() || !past_items.is_empty();
 
         // If the section is not empty, add the section header + items.
         if !active_items.is_empty() {
@@ -377,12 +365,6 @@ impl ConversationListView {
             {
                 items.extend(active_items);
             }
-        }
-
-        // Insert new conversation button between active and past sections if there are items
-        // (otherwise we show the "no matching conversations" state).
-        if has_content {
-            items.push(ListItem::StartNewConversation);
         }
 
         // We truncate the past section to INITIAL_MAX_PAST_ITEMS if the user has not selected "view all".
@@ -423,9 +405,7 @@ impl ConversationListView {
     ) -> Option<usize> {
         self.list_items.iter().position(|item| match item {
             ListItem::Conversation { entry, .. } => entry.id == conversation_id,
-            ListItem::SectionHeader(_)
-            | ListItem::StartNewConversation
-            | ListItem::ToggleViewAllButton => false,
+            ListItem::SectionHeader(_) | ListItem::ToggleViewAllButton => false,
         })
     }
 
@@ -475,7 +455,7 @@ impl ConversationListView {
 
     fn is_selectable(&self, index: usize) -> bool {
         self.get_list_item(index).is_some_and(|item| match item {
-            ListItem::Conversation { .. } | ListItem::StartNewConversation => true,
+            ListItem::Conversation { .. } => true,
             ListItem::SectionHeader(_) | ListItem::ToggleViewAllButton => false,
         })
     }
@@ -596,9 +576,6 @@ impl ConversationListView {
         };
 
         match list_item {
-            ListItem::StartNewConversation => {
-                ctx.emit(Event::NewConversationInNewTab);
-            }
             ListItem::Conversation { entry, .. } => {
                 if let Some(action) = AgentConversationsModel::resolve_open_action(
                     AgentConversationNavigationSubject::Entry(entry.id),
@@ -664,10 +641,7 @@ impl ConversationListView {
 
 /// Renders the zero state for the conversation list view
 /// (i.e. when there are no local or ambient conversations).
-fn render_zero_state(
-    zero_state_button_mouse_state: MouseStateHandle,
-    app: &AppContext,
-) -> Box<dyn Element> {
+fn render_zero_state(app: &AppContext) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
 
@@ -708,46 +682,6 @@ fn render_zero_state(
             .finish(),
         );
     container.add_child(title_and_subtitle.finish());
-
-    let new_conversation_button =
-        Hoverable::new(zero_state_button_mouse_state, move |mouse_state| {
-            let label = Text::new_inline("New conversation", appearance.ui_font_family(), 12.)
-                .with_color(theme.main_text_color(theme.background()).into_solid())
-                .finish();
-
-            let button_content = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(4.)
-                .with_child(
-                    ConstrainedBox::new(
-                        Icon::Plus
-                            .to_warpui_icon(theme.main_text_color(theme.background()))
-                            .finish(),
-                    )
-                    .with_width(14.)
-                    .with_height(14.)
-                    .finish(),
-                )
-                .with_child(label)
-                .finish();
-
-            let mut container = Container::new(button_content)
-                .with_padding(Padding::uniform(0.).with_left(8.).with_right(8.))
-                .with_border(Border::all(1.).with_border_fill(theme.surface_3()))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
-            if mouse_state.is_hovered() {
-                container = container.with_background(theme.surface_3());
-            }
-
-            ConstrainedBox::new(container.finish())
-                .with_height(24.)
-                .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(ConversationListViewAction::NewConversationInNewTab);
-        });
-    container.add_child(new_conversation_button.finish());
 
     Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
@@ -1108,9 +1042,6 @@ impl TypedActionView for ConversationListView {
                 self.selected_index = None;
                 ctx.notify();
             }
-            ConversationListViewAction::NewConversationInNewTab => {
-                ctx.emit(Event::NewConversationInNewTab);
-            }
             ConversationListViewAction::ToggleSection(section) => {
                 self.toggle_section_collapse(*section, ctx);
             }
@@ -1184,7 +1115,7 @@ impl View for ConversationListView {
 
         let has_conversations = view_model.unfiltered_item_count() > 0;
         let content: Box<dyn Element> = if !has_conversations {
-            render_zero_state(self.state_handles.zero_state_button.clone(), app)
+            render_zero_state(app)
         } else if self.item_count() == 0 {
             Container::new(
                 Text::new_inline(
@@ -1201,8 +1132,6 @@ impl View for ConversationListView {
         } else {
             let model_handle = self.view_model.downgrade();
             let item_states = self.state_handles.item_states.clone();
-            let start_new_conversation_state =
-                self.state_handles.start_new_conversation_item.clone();
             let selected_index = self.selected_index;
             let collapsed_sections = self.collapsed_sections.clone();
             let active_header_mouse_state = self.state_handles.active_header.clone();
@@ -1302,14 +1231,6 @@ impl View for ConversationListView {
                                         app,
                                     ))
                                 }
-                                ListItem::StartNewConversation => Some(render_static_item(
-                                    StaticItemProps {
-                                        is_selected,
-                                        index,
-                                        state: &start_new_conversation_state,
-                                    },
-                                    app,
-                                )),
                                 ListItem::ToggleViewAllButton => {
                                     Some(render_list_action_button(&toggle_view_all_button))
                                 }

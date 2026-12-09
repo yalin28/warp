@@ -132,7 +132,6 @@ pub enum LeftPanelEvent {
         target: FileTarget,
         line_col: Option<LineAndColumnArg>,
     },
-    NewConversationInNewTab,
     ShowDeleteConfirmationDialog {
         conversation_id: AIConversationId,
         conversation_title: String,
@@ -339,9 +338,6 @@ impl LeftPanelView {
         });
 
         ctx.subscribe_to_view(&conversation_list_view, |_me, _, event, ctx| match event {
-            ConversationListViewEvent::NewConversationInNewTab => {
-                ctx.emit(LeftPanelEvent::NewConversationInNewTab);
-            }
             ConversationListViewEvent::ShowDeleteConfirmationDialog {
                 conversation_id,
                 conversation_title,

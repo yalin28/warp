@@ -1,13 +1,12 @@
 use pathfinder_geometry::vector::vec2f;
-use warp_core::ui::color::coloru_with_opacity;
 use warp_core::ui::theme::color::internal_colors;
 use warp_util::path::user_friendly_path;
 use warpui::elements::{
-    AnchorPair, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
-    CrossAxisAlignment, DispatchEventResult, Element, EventHandler, Flex, Highlight, Hoverable,
-    MainAxisAlignment, MainAxisSize, MouseInBehavior, MouseStateHandle, OffsetPositioning,
-    OffsetType, ParentAnchor, ParentElement, ParentOffsetBounds, PositionedElementOffsetBounds,
-    PositioningAxis, Radius, SavePosition, Shrinkable, Stack, Text, XAxisAnchor, YAxisAnchor,
+    AnchorPair, ChildAnchor, ChildView, Container, CrossAxisAlignment, DispatchEventResult,
+    Element, EventHandler, Flex, Highlight, Hoverable, MainAxisAlignment, MainAxisSize,
+    MouseInBehavior, MouseStateHandle, OffsetPositioning, OffsetType, ParentAnchor, ParentElement,
+    ParentOffsetBounds, PositionedElementOffsetBounds, PositioningAxis, SavePosition, Shrinkable,
+    Stack, Text, XAxisAnchor, YAxisAnchor,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::platform::Cursor;
@@ -61,7 +60,7 @@ fn conversation_item_position_id(id: &AgentConversationEntryId) -> String {
     }
 }
 
-/// Minimum height for static list items (section headers, StartNewConversation).
+/// Minimum height for static list items (section headers).
 /// Ensures UniformList uses consistent item heights (and doesn't clip any items).
 pub const STATIC_ITEM_MIN_HEIGHT: f32 = 42.;
 
@@ -94,81 +93,6 @@ pub struct ItemProps<'a> {
     pub is_share_dialog_open: bool,
     pub list_position_id: &'a str,
     pub tooltip_opens_right: bool,
-}
-
-pub struct StaticItemProps<'a> {
-    pub is_selected: bool,
-    pub index: usize,
-    pub state: &'a ItemState,
-}
-
-pub fn render_static_item(props: StaticItemProps<'_>, app: &AppContext) -> Box<dyn Element> {
-    let StaticItemProps {
-        is_selected,
-        index,
-        state,
-    } = props;
-    let appearance = Appearance::as_ref(app);
-    let theme = appearance.theme();
-
-    let icon_color = theme.main_text_color(theme.background());
-    let icon = Container::new(
-        ConstrainedBox::new(Icon::Plus.to_warpui_icon(icon_color).finish())
-            .with_width(appearance.ui_font_size())
-            .with_height(appearance.ui_font_size())
-            .finish(),
-    )
-    .with_uniform_padding(STATUS_ELEMENT_PADDING)
-    .with_background(coloru_with_opacity(icon_color.into(), 10))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
-    .finish();
-
-    let title_text = Text::new_inline(
-        "New conversation",
-        appearance.ui_font_family(),
-        appearance.ui_font_size() + 2.,
-    )
-    .with_color(theme.main_text_color(theme.background()).into())
-    .finish();
-
-    let row = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(ICON_SPACING)
-        .with_child(icon)
-        .with_child(title_text)
-        .finish();
-
-    let hoverable = Hoverable::new(state.mouse_state.clone(), move |_| {
-        let mut container = Container::new(row).with_horizontal_padding(12.);
-        if is_selected {
-            container = container.with_background(theme.surface_overlay_1());
-        }
-        container.finish()
-    })
-    .with_cursor(Cursor::PointingHand)
-    .on_click(|ctx, _, _| {
-        ctx.dispatch_typed_action(ConversationListViewAction::NewConversationInNewTab);
-    });
-
-    EventHandler::new(
-        ConstrainedBox::new(hoverable.finish())
-            .with_min_height(STATIC_ITEM_MIN_HEIGHT)
-            .finish(),
-    )
-    .on_mouse_in(
-        move |ctx, _, _| {
-            ctx.dispatch_typed_action(ConversationListViewAction::SetSelectedIndex(index));
-            DispatchEventResult::PropagateToParent
-        },
-        Some(MouseInBehavior {
-            fire_on_synthetic_events: false,
-            // `fire_when_covered: false` makes hover ignore the row when it's
-            // covered by an overlay (e.g. a modal), so the selection/tooltip
-            // don't leak through — matching how clicks are already blocked.
-            fire_when_covered: false,
-        }),
-    )
-    .finish()
 }
 
 pub fn render_item(props: ItemProps<'_>, app: &AppContext) -> Box<dyn Element> {
