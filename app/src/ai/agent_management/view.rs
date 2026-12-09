@@ -1291,7 +1291,6 @@ impl AgentManagementView {
     /// * `Restored`: the underlying status didn't change, so the visible cards don't change
     ///   either. Just refresh the details panel.
     /// * `MetadataChanged`: rebuild the cards so metadata-derived actions update.
-    /// * `TitleChanged`: rebuild the cards so filtering and titles update.
     /// * `StatusSet` that crosses the active status filter: rebuild the
     ///   card list via `get_tasks_from_model`.
     /// * `StatusSet` that doesn't cross the active filter (or `All` is active):
@@ -1304,7 +1303,6 @@ impl AgentManagementView {
         match kind {
             ConversationUpdateKind::Restored => {}
             ConversationUpdateKind::MetadataChanged => self.get_tasks_from_model(ctx),
-            ConversationUpdateKind::TitleChanged => self.get_tasks_from_model(ctx),
             ConversationUpdateKind::StatusSet {
                 prev_filter,
                 new_filter,

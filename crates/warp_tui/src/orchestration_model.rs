@@ -197,7 +197,6 @@ impl TuiOrchestrationModel {
                 | BlocklistAIHistoryEvent::ClearedActiveConversation { .. }
                 | BlocklistAIHistoryEvent::UpdatedTodoList { .. }
                 | BlocklistAIHistoryEvent::UpdatedAutoexecuteOverride { .. }
-                | BlocklistAIHistoryEvent::UpdatedConversationTitle { .. }
                 | BlocklistAIHistoryEvent::UpdatedConversationArtifacts { .. }
                 | BlocklistAIHistoryEvent::ConversationServerTokenAssigned { .. }
                 | BlocklistAIHistoryEvent::NewConversationRequestComplete { .. }

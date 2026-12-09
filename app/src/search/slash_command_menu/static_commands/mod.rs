@@ -77,7 +77,6 @@ pub enum SlashCommandKind {
     AddRule,
     Edit,
     RenameTab,
-    RenameConversation,
     SetTabColor,
     Fork,
     MoveToCloud,

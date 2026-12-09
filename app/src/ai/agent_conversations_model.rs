@@ -670,8 +670,6 @@ pub enum ConversationUpdateKind {
     },
     /// Conversation metadata or capabilities changed.
     MetadataChanged,
-    /// Conversation title changed.
-    TitleChanged,
 }
 
 impl Entity for AgentConversationsModel {
@@ -1658,25 +1656,6 @@ impl AgentConversationsModel {
                     conversation_id: *conversation_id,
                 });
             }
-            BlocklistAIHistoryEvent::UpdatedConversationTitle {
-                conversation_id,
-                title,
-                ..
-            } => {
-                let history_model = BlocklistAIHistoryModel::as_ref(ctx);
-                for task in self.tasks.values_mut() {
-                    if entry::conversation_id_shadowed_by_task(task, history_model)
-                        == Some(*conversation_id)
-                    {
-                        task.title = title.clone();
-                    }
-                }
-
-                ctx.emit(AgentConversationsModelEvent::ConversationUpdated {
-                    kind: ConversationUpdateKind::TitleChanged,
-                });
-            }
-
             // Task/exchange-level changes that don't affect conversation navigation.
             BlocklistAIHistoryEvent::CreatedSubtask { .. }
             | BlocklistAIHistoryEvent::UpgradedTask { .. }

@@ -4903,7 +4903,6 @@ impl TuiTerminalSessionView {
             | SlashCommandKind::AddRule
             | SlashCommandKind::Edit
             | SlashCommandKind::RenameTab
-            | SlashCommandKind::RenameConversation
             | SlashCommandKind::SetTabColor
             | SlashCommandKind::OpenCodeReview
             | SlashCommandKind::Index
