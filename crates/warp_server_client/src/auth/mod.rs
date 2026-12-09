@@ -24,9 +24,6 @@ use warp_graphql::mutations::generate_api_key::{
     GenerateApiKey, GenerateApiKeyInput, GenerateApiKeyResult, GenerateApiKeyVariables,
 };
 use warp_graphql::mutations::mint_custom_token::{MintCustomTokenResult, MintCustomTokenVariables};
-use warp_graphql::mutations::set_user_is_onboarded::{
-    SetUserIsOnboarded, SetUserIsOnboardedResult, SetUserIsOnboardedVariables,
-};
 use warp_graphql::mutations::update_user_settings::{
     UpdateUserSettings, UpdateUserSettingsInput, UpdateUserSettingsResult,
     UpdateUserSettingsVariables,
@@ -135,8 +132,6 @@ pub trait AuthClient: Send + Sync {
 
     /// Sends a request to update the user's settings on the server with values in the given input.
     async fn update_user_settings(&self, input: UpdateUserSettingsInput) -> Result<()>;
-
-    async fn set_user_is_onboarded(&self) -> Result<bool>;
 
     async fn list_api_keys(&self) -> Result<Vec<ApiKeyProperties>>;
 
@@ -368,22 +363,6 @@ impl AuthClient for AuthClientImpl {
     async fn update_user_settings(&self, input: UpdateUserSettingsInput) -> Result<()> {
         self.update_settings(input, "failed to update user settings")
             .await
-    }
-
-    async fn set_user_is_onboarded(&self) -> Result<bool> {
-        let operation = SetUserIsOnboarded::build(SetUserIsOnboardedVariables {
-            request_context: warp_graphql::client::get_request_context(),
-        });
-        let result = send_graphql_request(self.base_client.as_ref(), operation, None)
-            .await?
-            .set_user_is_onboarded;
-        match result {
-            SetUserIsOnboardedResult::SetUserIsOnboardedOutput(_) => Ok(true),
-            SetUserIsOnboardedResult::UserFacingError(error) => Err(anyhow!(
-                warp_graphql::client::get_user_facing_error_message(error)
-            )),
-            SetUserIsOnboardedResult::Unknown => Err(anyhow!("failed to set user is onboarded")),
-        }
     }
 
     async fn list_api_keys(&self) -> Result<Vec<ApiKeyProperties>> {

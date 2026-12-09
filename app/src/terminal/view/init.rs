@@ -723,13 +723,6 @@ pub fn init(app: &mut AppContext) {
         .with_context_predicate(id!("Terminal"))]);
     }
 
-    app.register_editable_bindings([EditableBinding::new(
-        "workspace:open_settings_import_page",
-        "Import External Settings",
-        TerminalAction::ImportSettings,
-    )
-    .with_context_predicate(id!("Terminal") & id!(flags::HAS_SETTINGS_TO_IMPORT_FLAG))]);
-
     app.register_editable_bindings([
         EditableBinding::new(
             "terminal:share_current_session",

@@ -49,8 +49,6 @@ use crate::search::QueryFilter;
 use crate::search::command_search::searcher::CommandSearchItemAction;
 use crate::server::ids::{ObjectUid, ServerId};
 use crate::settings::AgentModeCodingPermissionsType;
-use crate::settings::import::config::ParsedTerminalSetting;
-use crate::settings::import::model::TerminalType;
 use crate::tab::TabTelemetryAction;
 use crate::terminal::block_list_viewport::InputMode;
 use crate::terminal::cli_agent_sessions::{CLIAgentInputEntrypoint, CLIAgentRichInputCloseReason};
@@ -1685,7 +1683,6 @@ pub enum TelemetryEvent {
         shell: String,
     },
     LogOut,
-    SettingsImportInitiated,
     InviteTeammates {
         num_teammates: usize,
         team_uid: ServerId,
@@ -2084,17 +2081,6 @@ pub enum TelemetryEvent {
     EnvVarCollectionInvoked(EnvVarTelemetryMetadata),
     EnvVarWorkflowParameterization(EnvVarTelemetryMetadata),
 
-    /// The user imported settings from another terminal.
-    CompletedSettingsImport {
-        terminal_type: TerminalType,
-        imported_settings: Vec<ParsedTerminalSetting>,
-    },
-    /// The user focused a terminal option to import settings from.
-    SettingsImportConfigFocused(TerminalType),
-    /// The user clicked the "Reset to defaults" button in the settings import onboarding block.
-    SettingsImportResetButtonClicked,
-    /// When parsing iTerm for settings it contained multiple hotkey bindings.
-    ITermMultipleHotkeys,
     UserMenuUpgradeClicked,
     ToggleWorkspaceDecorationVisibility {
         previous_value: WorkspaceDecorationVisibility,
@@ -3568,15 +3554,6 @@ impl TelemetryEvent {
             })),
             TelemetryEvent::EnvVarCollectionInvoked(metadata) => Some(json!(metadata)),
             TelemetryEvent::EnvVarWorkflowParameterization(metadata) => Some(json!(metadata)),
-            TelemetryEvent::CompletedSettingsImport {
-                terminal_type,
-                imported_settings,
-            } => Some(
-                json!({ "terminal_type": terminal_type, "imported_settings": imported_settings}),
-            ),
-            TelemetryEvent::SettingsImportConfigFocused(terminal_type_and_profile) => {
-                Some(json!({"terminal_and_type_profile": terminal_type_and_profile}))
-            }
             TelemetryEvent::InitiateAnonymousUserSignup { entrypoint } => {
                 Some(json!({"entrypoint": entrypoint}))
             }
@@ -3947,10 +3924,7 @@ impl TelemetryEvent {
             | TelemetryEvent::AgentModePotentialAutoDetectionFalsePositive(
                 AgentModeAutoDetectionFalsePositivePayload::ExternalUsers,
             )
-            | TelemetryEvent::SettingsImportResetButtonClicked
-            | TelemetryEvent::ITermMultipleHotkeys
             | TelemetryEvent::DriveSharingOnboardingBlockShown
-            | TelemetryEvent::SettingsImportInitiated
             | TelemetryEvent::GrepToolSucceeded
             | TelemetryEvent::FileGlobToolSucceeded
             | TelemetryEvent::UserMenuUpgradeClicked
@@ -4806,10 +4780,6 @@ impl TelemetryEvent {
             | TelemetryEvent::TransientMemorySpike { .. }
             | TelemetryEvent::EnvVarCollectionInvoked(_)
             | TelemetryEvent::EnvVarWorkflowParameterization(_)
-            | TelemetryEvent::CompletedSettingsImport { .. }
-            | TelemetryEvent::SettingsImportConfigFocused(_)
-            | TelemetryEvent::SettingsImportResetButtonClicked
-            | TelemetryEvent::ITermMultipleHotkeys
             | TelemetryEvent::ToggleWorkspaceDecorationVisibility { .. }
             | TelemetryEvent::UpdateAltScreenPaddingMode { .. }
             | TelemetryEvent::AddTabWithShell { .. }
@@ -4839,7 +4809,6 @@ impl TelemetryEvent {
             | TelemetryEvent::ToggleSshWarpification { .. }
             | TelemetryEvent::SetSshExtensionInstallMode { .. }
             | TelemetryEvent::SshRemoteServerChoiceDoNotAskAgainToggled { .. }
-            | TelemetryEvent::SettingsImportInitiated
             | TelemetryEvent::AgentModeCreatedAIBlock { .. }
             | TelemetryEvent::AgentModeRatedResponse { .. }
             | TelemetryEvent::StaticPromptSuggestionsBannerShown { .. }
@@ -5266,7 +5235,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::PageUpDownInEditorPressed => EnablementState::Always,
             Self::UnsupportedShell => EnablementState::Always,
             Self::LogOut => EnablementState::Always,
-            Self::SettingsImportInitiated => EnablementState::Always,
             Self::InviteTeammates => EnablementState::Always,
             Self::CopyObjectToClipboard => EnablementState::Always,
             Self::OpenAndWarpifyDockerSubshell => EnablementState::Always,
@@ -5314,10 +5282,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::BlockCompletedOnDogfoodOnly => EnablementState::ChannelSpecific {
                 channels: vec![Channel::Local, Channel::Dev],
             },
-            Self::CompletedSettingsImport
-            | Self::SettingsImportConfigFocused
-            | Self::SettingsImportResetButtonClicked
-            | Self::ITermMultipleHotkeys => EnablementState::Always,
             Self::ToggleIntelligentAutosuggestionsSetting | Self::AgentModePrediction => {
                 EnablementState::Always
             }
@@ -5746,7 +5710,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::WebCloudObjectOpenedOnDesktop { .. } => "Warp Drive object opened on desktop",
             Self::DriveSharingOnboardingBlockShown => "Warp Drive Sharing onboarding block shown",
             Self::UnsupportedShell => "Unsupported Shell",
-            Self::SettingsImportInitiated => "Settings Import Initiated",
             Self::InviteTeammates => "Invited Teammates",
             Self::CopyObjectToClipboard => "Copy Object To Clipboard",
             Self::OpenAndWarpifyDockerSubshell => "OpenAndWarpifyDockerSubshell",
@@ -5821,12 +5784,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             Self::EnvVarWorkflowParameterization => {
                 "Parameterized Workflow With Environment Variables"
             }
-            Self::CompletedSettingsImport => "Completed Settings Import",
-            Self::SettingsImportConfigFocused => "Focused Config in Settings Import",
-            Self::SettingsImportResetButtonClicked => {
-                "Clicked Reset to Defaults Button in Settings Import"
-            }
-            Self::ITermMultipleHotkeys => "ITerm Profile has Multiple Hotkeys",
             Self::ToggleWorkspaceDecorationVisibility => "Toggled Tab Bar Visibility",
             Self::UpdateAltScreenPaddingMode => "Updated Alt Screen Padding Mode",
             Self::AddTabWithShell => "Add Tab With Shell",
@@ -6431,7 +6388,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
             }
             Self::UnsupportedShell => "Booted Warp with a shell that isn't supported",
             Self::LogOut => "Logged out of the Warp client",
-            Self::SettingsImportInitiated => "Started the import settings flow for new users",
             Self::InviteTeammates => "Sent emails to invite teammates to join Warp Drive team",
             Self::CopyObjectToClipboard => "Copied an object to the user's keyboard",
             Self::OpenAndWarpifyDockerSubshell => {
@@ -6560,18 +6516,6 @@ impl TelemetryEventDesc for TelemetryEventDiscriminants {
                 "User submitted a repository URL from the clone repo view"
             }
             Self::GetStartedSkipToTerminal => "User clicked skip to terminal from get started view",
-            Self::CompletedSettingsImport => {
-                "Imported a terminal's settings via the settings import onboarding block"
-            }
-            Self::SettingsImportConfigFocused => {
-                "Selected a terminal in the settings import onboarding block"
-            }
-            Self::SettingsImportResetButtonClicked => {
-                "Reset the imported settings in the settings import onboarding block"
-            }
-            Self::ITermMultipleHotkeys => {
-                "Attempted to import an iTerm profile that contained multiple hotkey window bindings"
-            }
             Self::ToggleWorkspaceDecorationVisibility => "Toggled when to display the tab bar",
             Self::UpdateAltScreenPaddingMode => {
                 "Updated the custom padding setting for the alt-screen"

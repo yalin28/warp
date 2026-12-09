@@ -63,7 +63,7 @@ use std::sync::mpsc::SyncSender;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-pub use action::{AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction};
+pub use action::TerminalAction;
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use ai::index::full_source_code_embedding::manager::{BuildSource, CodebaseIndexManager};
 use async_channel::{Receiver, Sender};
@@ -338,7 +338,6 @@ use crate::server::telemetry::{
 use crate::session_management::{CommandContext, SessionNavigationPromptElements};
 use crate::settings::ai::FocusedTerminalInfo;
 #[cfg(feature = "local_fs")]
-use crate::settings::import::model::ImportedConfigModel;
 use crate::settings::{
     AISettings, AISettingsChangedEvent, AliasExpansionSettings, AppEditorSettings,
     BlockVisibilitySettings, BlockVisibilitySettingsChangedEvent, CodeSettings, DebugSettings,
@@ -25183,8 +25182,6 @@ impl TypedActionView for TerminalView {
             | InsertMostRecentCommandCorrection
             | StopSharingCurrentSession { .. }
             | RequestSharedSessionRole(_)
-            | OnboardingFlow(_)
-            | ImportSettings
             | DragAndDropFiles(_)
             | ToggleBlockFilterOnSelectedOrLastBlock(_)
             | SetMarkedText { .. }
@@ -25650,8 +25647,6 @@ impl TypedActionView for TerminalView {
                 self.open_block_filter_editor(*block_index, OpenedFromClick::Yes, ctx)
             }
             VimModeBanner(action) => self.handle_vim_banner_action(*action, ctx),
-            OnboardingFlow(_) => {}
-            ImportSettings => {}
             OpenShareSessionModal { source } => self.open_share_session_modal(*source, ctx),
             StopSharingCurrentSession { source } => self.stop_sharing_session(*source, ctx),
             ToggleBlockFilterOnSelectedOrLastBlock(source) => {
@@ -27012,16 +27007,6 @@ impl View for TerminalView {
         context
             .set
             .insert(model_lock.shared_session_status().as_keymap_context());
-
-        #[cfg(feature = "local_fs")]
-        {
-            let imported_config_model = ImportedConfigModel::as_ref(app);
-            if !imported_config_model.finished_searching_for_settings()
-                || imported_config_model.configs().count() >= 1
-            {
-                context.set.insert(flags::HAS_SETTINGS_TO_IMPORT_FLAG);
-            }
-        }
 
         context
     }

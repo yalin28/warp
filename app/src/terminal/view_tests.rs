@@ -54,7 +54,6 @@ use crate::pane_group::pane::PaneStack;
 use crate::pane_group::{BackingView, TerminalPaneId};
 use crate::server::ids::{ClientId, SyncId};
 use crate::server::server_api::ai::SpawnAgentRequest;
-use crate::settings::import::model::ImportedConfigModel;
 use crate::settings::{AISettings, AppEditorSettings, RightClickBehavior, WarpPromptSeparator};
 use crate::terminal::alt_screen::should_intercept_mouse;
 use crate::terminal::block_list_element::{SnackbarPoint, SnackbarTranslationMode};
@@ -2762,7 +2761,6 @@ fn escape_does_not_exit_local_agent_view_with_long_running_command() {
 fn root_cloud_mode_pane_sets_root_cloud_mode_context_key() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         FeatureFlag::AgentView.set_enabled(true);
         FeatureFlag::CloudMode.set_enabled(true);
 
@@ -3401,7 +3399,6 @@ fn cloud_mode_failed_keeps_queued_query_above_tombstone_and_hides_input() {
 fn cmd_enter_from_terminal_without_selected_block_enters_agent_view() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);
@@ -3459,7 +3456,6 @@ fn cmd_enter_from_terminal_without_selected_block_enters_agent_view() {
 fn cmd_enter_from_terminal_with_selected_block_enters_agent_view_with_context() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);
@@ -3546,7 +3542,6 @@ fn cmd_enter_from_terminal_with_selected_block_enters_agent_view_with_context() 
 fn cmd_enter_from_active_non_empty_agent_view_requires_confirmation() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);
@@ -7479,7 +7474,6 @@ fn open_cli_agent_rich_input_for_agent_with_window_id(
 fn ctrl_g_closes_cli_agent_rich_input_when_editor_is_focused() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         // Register keybindings so keystroke dispatch can match the Ctrl-G binding.
         app.update(|ctx| {
             crate::terminal::init(ctx);
@@ -7526,7 +7520,6 @@ fn ctrl_g_closes_cli_agent_rich_input_when_editor_is_focused() {
 fn ctrl_g_closes_cli_agent_rich_input_from_terminal_context() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         // Register keybindings so keystroke dispatch can match the Ctrl-G binding.
         app.update(|ctx| {
             crate::terminal::init(ctx);
@@ -7570,7 +7563,6 @@ fn ctrl_g_closes_cli_agent_rich_input_from_terminal_context() {
 fn ctrl_g_toggles_cli_agent_rich_input_from_terminal_context() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);

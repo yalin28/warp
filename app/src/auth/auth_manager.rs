@@ -445,24 +445,6 @@ impl AuthManager {
             state,
         )
     }
-
-    /// Sets the user as onboarded both on the server and locally.
-    /// This method:
-    /// 1. Updates the server by calling set_user_is_onboarded
-    /// 2. Updates the local auth state and persists the user data
-    pub fn set_user_onboarded(&self, ctx: &mut ModelContext<Self>) {
-        // Update server
-        let auth_client = self.auth_client.clone();
-        let _ = ctx.spawn(
-            async move { auth_client.set_user_is_onboarded().await },
-            |_, _, _| {},
-        );
-
-        // Update local auth state and persist
-        self.auth_state.set_is_onboarded(true);
-
-        self.persist(ctx);
-    }
 }
 
 #[derive(Clone, Debug)]
