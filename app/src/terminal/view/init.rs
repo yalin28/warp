@@ -7,9 +7,6 @@ use warpui::platform::OperatingSystem;
 use warpui::units::IntoLines;
 
 use super::{AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction};
-use crate::ai::blocklist::agent_view::{
-    AgentViewEntryOrigin, ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
-};
 use crate::channel::{Channel, ChannelState};
 use crate::features::FeatureFlag;
 use crate::server::telemetry::{InteractionSource, ToggleBlockFilterSource};
@@ -1057,37 +1054,22 @@ fn register_input_mode_bindings(app: &mut AppContext) {
             | id!(flags::ACTIVE_INLINE_AGENT_VIEW)
             | !id!(flags::LOCKED_INPUT));
 
-    // A context predicate that is active when a user can start a new agent conversation.
+    // Active on a terminal block, outside the input, when a running command can be handed to an agent.
     let agent_conversation_predicate = base_context.clone()
         & id!("Terminal")
         & !id!("Input")
         & !id!(ROOT_CLOUD_MODE_PANE_KEY)
         & !id!(flags::HAS_PENDING_PROMPT_SUGGESTION);
 
-    app.register_fixed_bindings([
-        FixedBinding::new_per_platform(
-            PerPlatformKeystroke {
-                mac: "cmd-enter",
-                linux_and_windows: "ctrl-shift-enter",
-            },
-            TerminalAction::StartNewAgentConversation {
-                origin: AgentViewEntryOrigin::Keybinding(
-                    ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE.clone(),
-                ),
-            },
-            agent_conversation_predicate.clone() & !command_predicate.clone(),
-        )
-        .with_enabled(|| FeatureFlag::AgentView.is_enabled()),
-        FixedBinding::new_per_platform(
-            PerPlatformKeystroke {
-                mac: "cmd-enter",
-                linux_and_windows: "ctrl-shift-enter",
-            },
-            TerminalAction::SetInputModeAgent,
-            agent_conversation_predicate & agent_mode_predicate.clone() & command_predicate,
-        )
-        .with_enabled(|| FeatureFlag::AgentView.is_enabled()),
-    ]);
+    app.register_fixed_bindings([FixedBinding::new_per_platform(
+        PerPlatformKeystroke {
+            mac: "cmd-enter",
+            linux_and_windows: "ctrl-shift-enter",
+        },
+        TerminalAction::SetInputModeAgent,
+        agent_conversation_predicate & agent_mode_predicate.clone() & command_predicate,
+    )
+    .with_enabled(|| FeatureFlag::AgentView.is_enabled())]);
 
     app.register_editable_bindings([
         EditableBinding::new(

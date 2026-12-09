@@ -35,25 +35,6 @@ pub use zero_state_block::*;
 use crate::terminal::model::TerminalModel;
 use crate::view_components::action_button::ActionButtonTheme;
 
-pub static ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE: LazyLock<Keystroke> = LazyLock::new(|| {
-    cfg_if::cfg_if! {
-        if #[cfg(target_os = "macos")] {
-            Keystroke {
-                cmd: true,
-                key: "enter".to_owned(),
-                ..Default::default()
-            }
-        } else {
-            Keystroke {
-                ctrl: true,
-                shift: true,
-                key: "enter".to_owned(),
-                ..Default::default()
-            }
-        }
-    }
-});
-
 pub static ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE: LazyLock<Keystroke> =
     LazyLock::new(|| {
         cfg_if::cfg_if! {

@@ -13,9 +13,7 @@ use warpui::keymap::Keystroke;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::ai::blocklist::agent_view::{
-    ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE, ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
-};
+use crate::ai::blocklist::agent_view::ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE;
 use crate::cmd_or_ctrl_shift;
 use crate::terminal::{self, TOGGLE_AUTOEXECUTE_MODE_KEYBINDING};
 use crate::ui_components::blended_colors;
@@ -190,21 +188,16 @@ pub fn render_agent_shortcuts_view(
         app,
     ));
 
-    // Use cloud keystroke (cmd+opt+enter) for cloud mode, regular keystroke (cmd+enter) otherwise.
-    let new_conversation_keystroke = if context.is_cloud_agent {
-        ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE.clone()
-    } else {
-        ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE.clone()
-    };
-
-    shortcuts.push(render_shortcut(
-        ShortcutProps {
-            keystroke: new_conversation_keystroke.clone(),
-            text: "start a new conversation".into(),
-            ..Default::default()
-        },
-        app,
-    ));
+    if context.is_cloud_agent {
+        shortcuts.push(render_shortcut(
+            ShortcutProps {
+                keystroke: ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE.clone(),
+                text: "start a new conversation".into(),
+                ..Default::default()
+            },
+            app,
+        ));
+    }
 
     if !hide_cloud_zero_state_items
         && let Some(keystroke) =

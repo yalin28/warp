@@ -57,8 +57,6 @@ pub enum InputTypeAutoDetectionSource {
     /// post-agent reset only restores autodetection when the lock was installed
     /// for agent terminal control.
     AgentTerminalControl,
-    /// Starting a new agent conversation forced AI mode.
-    StartNewConversation,
     /// Ask-AI flow (text/block selection, programmatic Ask-AI lock) forced AI mode.
     AskAi,
     /// Detected/composing slash or skill command forced AI mode.
