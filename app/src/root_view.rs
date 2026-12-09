@@ -3613,17 +3613,8 @@ impl RootView {
                     self.web_handoff(ctx);
                 }
                 UserAuthenticationError::UserAccountDisabled(_) => {
-                    cfg_if! {
-                        if #[cfg(target_family = "wasm")] {
-                            // On the web, replace the invalid account with the one from the host
-                            // application, which ought to be valid.
-                            self.web_handoff(ctx);
-                        } else {
-                            // On native, force sign them out, as they should not be able to continue
-                            // to use Warp. Instead, they can sign in or up with a valid account.
-                            crate::auth::log_out(ctx);
-                        }
-                    }
+                    #[cfg(target_family = "wasm")]
+                    self.web_handoff(ctx);
                 }
                 UserAuthenticationError::Unexpected(_) => {
                     report_error!(err);

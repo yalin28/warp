@@ -887,15 +887,6 @@ impl AgentConversationsModel {
         };
     }
 
-    fn abort_rtc_task_refresh_throttle(&mut self) {
-        if let RtcTaskRefreshThrottleState::CoolingDown {
-            timer_abort_handle, ..
-        } = std::mem::take(&mut self.rtc_task_refresh_throttle_state)
-        {
-            timer_abort_handle.abort();
-        }
-    }
-
     /// Fetch tasks updated after the given timestamp (minus 1 second buffer since server uses `>` not `>=`).
     fn fetch_tasks_updated_after(
         &mut self,
@@ -2098,19 +2089,6 @@ impl AgentConversationsModel {
         team.truncate(MAX_TEAM_TASKS);
 
         self.tasks = personal.into_iter().chain(team).collect();
-    }
-
-    /// Clears all stored conversation and task data in memory.
-    /// This is used when logging out to ensure no conversation history persists across users.
-    pub(crate) fn reset(&mut self) {
-        self.tasks.clear();
-        self.conversations.clear();
-        self.abort_existing_poll();
-        self.abort_rtc_task_refresh_throttle();
-        self.active_data_consumers_per_window.clear();
-        self.task_fetch_state.clear();
-        self.dirty_since = None;
-        self.initial_load_state = InitialConversationLoadState::WaitingForCloud;
     }
 }
 

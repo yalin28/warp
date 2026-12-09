@@ -15,9 +15,9 @@ use warp_core::ui::theme::Fill;
 use warp_graphql::billing::AddonCreditsOption;
 use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
-    Flex, FormattedTextElement, HighlightedHyperlink, Hoverable, HyperlinkUrl, MainAxisAlignment,
-    MainAxisSize, MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement,
-    ParentOffsetBounds, Radius, Shrinkable, Text, Wrap,
+    Flex, FormattedTextElement, HighlightedHyperlink, Hoverable, MainAxisAlignment, MainAxisSize,
+    MouseStateHandle, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius,
+    Shrinkable, Text, Wrap,
 };
 use warpui::fonts::{Properties, Weight};
 use warpui::platform::Cursor;
@@ -40,9 +40,7 @@ use super::settings_page::{
     render_info_icon,
 };
 use crate::ai::AIRequestUsageModel;
-use crate::auth::auth_manager::LoginGatedFeature;
 use crate::auth::auth_state::AuthState;
-use crate::auth::auth_view_modal::AuthViewVariant;
 use crate::auth::{AuthManager, AuthStateProvider, UserUid};
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
 use crate::modal::{Modal, ModalEvent, ModalViewState};
@@ -812,13 +810,6 @@ impl TypedActionView for BillingAndUsagePageView {
             .is_anonymous_or_logged_out()
             && action.blocked_for_anonymous_user()
         {
-            AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
-                auth_manager.attempt_login_gated_feature(
-                    action.into(),
-                    AuthViewVariant::RequireLoginCloseable,
-                    ctx,
-                )
-            });
             return;
         }
 
@@ -842,23 +833,8 @@ impl TypedActionView for BillingAndUsagePageView {
             BillingAndUsagePageAction::OpenWorkspaceAdminPanel => {
                 AdminActions::open_workspace_admin_panel(ctx);
             }
-            BillingAndUsagePageAction::ContactSupport => {
-                AdminActions::contact_support(ctx);
-            }
             BillingAndUsagePageAction::SignupAnonymousUser => {
                 ctx.emit(BillingAndUsagePageEvent::SignupAnonymousUser);
-            }
-            BillingAndUsagePageAction::AttemptLoginGatedUpgrade => {
-                AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
-                    auth_manager.attempt_login_gated_feature(
-                        action.into(),
-                        AuthViewVariant::RequireLoginCloseable,
-                        ctx,
-                    )
-                });
-            }
-            BillingAndUsagePageAction::OpenUrl(url) => {
-                ctx.open_url(&url.url);
             }
             BillingAndUsagePageAction::UpdateUsageBasedPricingSettings {
                 team_uid,
@@ -1066,7 +1042,6 @@ impl TypedActionView for BillingAndUsagePageView {
 
 #[derive(Debug, Clone)]
 pub enum BillingAndUsagePageAction {
-    OpenUrl(HyperlinkUrl),
     Upgrade {
         team_uid: Option<ServerId>,
         user_id: UserUid,
@@ -1078,9 +1053,7 @@ pub enum BillingAndUsagePageAction {
         team_uid: ServerId,
     },
     OpenWorkspaceAdminPanel,
-    ContactSupport,
     SignupAnonymousUser,
-    AttemptLoginGatedUpgrade,
     UpdateUsageBasedPricingSettings {
         team_uid: ServerId,
         enabled: bool,
@@ -1118,17 +1091,6 @@ impl BillingAndUsagePageAction {
             self,
             Upgrade { .. } | GenerateStripeBillingPortalLink { .. },
         )
-    }
-}
-
-impl From<&BillingAndUsagePageAction> for LoginGatedFeature {
-    fn from(val: &BillingAndUsagePageAction) -> LoginGatedFeature {
-        use BillingAndUsagePageAction::*;
-        match val {
-            Upgrade { .. } => "Upgrade Plan",
-            GenerateStripeBillingPortalLink { .. } => "Generate Stripe Billing Portal Link",
-            _ => "Unknown reason",
-        }
     }
 }
 
@@ -3300,30 +3262,21 @@ impl BillingAndUsagePageView {
         )
         .with_hyperlink_font_color(appearance.theme().accent().into_solid());
 
-        if AuthStateProvider::as_ref(app)
-            .get()
-            .is_anonymous_or_logged_out()
-        {
-            upgrade_cta = upgrade_cta.register_default_click_handlers(|_, ctx, _| {
-                ctx.dispatch_typed_action(BillingAndUsagePageAction::AttemptLoginGatedUpgrade);
-            });
-        } else {
-            upgrade_cta = upgrade_cta.register_default_click_handlers_with_action_support(
-                |hyperlink_lens, event, ctx| match hyperlink_lens {
-                    warpui::elements::HyperlinkLens::Url(url) => {
-                        ctx.open_url(url);
+        upgrade_cta = upgrade_cta.register_default_click_handlers_with_action_support(
+            |hyperlink_lens, event, ctx| match hyperlink_lens {
+                warpui::elements::HyperlinkLens::Url(url) => {
+                    ctx.open_url(url);
+                }
+                warpui::elements::HyperlinkLens::Action(action_ref) => {
+                    if let Some(action) = action_ref
+                        .as_any()
+                        .downcast_ref::<BillingAndUsagePageAction>()
+                    {
+                        event.dispatch_typed_action(action.clone());
                     }
-                    warpui::elements::HyperlinkLens::Action(action_ref) => {
-                        if let Some(action) = action_ref
-                            .as_any()
-                            .downcast_ref::<BillingAndUsagePageAction>()
-                        {
-                            event.dispatch_typed_action(action.clone());
-                        }
-                    }
-                },
-            );
-        };
+                }
+            },
+        );
 
         usage.add_child(
             Container::new(upgrade_cta.finish())
