@@ -26,9 +26,7 @@ use crate::server::retry_strategies::is_transient_http_error;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskListFilter;
 use crate::terminal::shared_session::IsSharedSessionCreator;
-use crate::terminal::view::load_ai_conversation::{
-    RestoreConversationEntryBehavior, RestoredAIConversation,
-};
+use crate::terminal::view::load_ai_conversation::RestoredAIConversation;
 
 /// Max direct children fetched per ancestor-list restore seed. The server
 /// caps at 100 regardless, matching the Observer-side ancestor seed fetch.
@@ -572,7 +570,6 @@ impl PaneGroup {
                     terminal_view.restore_conversation_after_view_creation(
                         RestoredAIConversation::new(child_conversation),
                         true,
-                        RestoreConversationEntryBehavior::PreserveAgentViewState,
                         ctx,
                     );
                 });
@@ -676,7 +673,6 @@ impl PaneGroup {
             terminal_view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(child_conversation),
                 true,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
             // Shared-session viewer is `is_cloud_mode=false`, so

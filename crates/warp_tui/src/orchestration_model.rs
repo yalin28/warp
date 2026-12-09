@@ -831,9 +831,6 @@ impl TuiOrchestrationModel {
 
         self.register_event_consumer(parent_session_id, request.parent_conversation_id, ctx);
         self.register_event_consumer(session_id, conversation_id, ctx);
-        session_view.update(ctx, |view, ctx| {
-            view.initialize_orchestrated_child_conversation(conversation_id, ctx);
-        });
 
         let prompt = request.prompt;
         session_view.update(ctx, |view, ctx| {

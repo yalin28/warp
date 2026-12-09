@@ -22,9 +22,7 @@ use crate::ai::agent::{
     AIAgentOutput, AIAgentOutputMessage, AIAgentOutputMessageType, CreateDocumentsRequest,
     CreateDocumentsResult, EditDocumentsResult,
 };
-use crate::ai::blocklist::agent_view::{
-    AgentViewEntryBlockParams, AgentViewEntryOrigin, DismissalStrategy, EphemeralMessage,
-};
+use crate::ai::blocklist::agent_view::{DismissalStrategy, EphemeralMessage};
 use crate::ai::blocklist::block::cli_controller::CLISubagentController;
 use crate::ai::blocklist::history_model::{
     BlocklistAIHistoryModel, CLIAgentConversation, CloudConversationData,
@@ -50,8 +48,7 @@ use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::terminal_model::BlockIndex;
 use crate::terminal::model_events::ModelEventDispatcher;
 use crate::terminal::view::{
-    AIBlockMetadata, Event, RichContent, RichContentInsertionPosition, RichContentMetadata,
-    TerminalView,
+    AIBlockMetadata, Event, RichContent, RichContentMetadata, TerminalView,
 };
 use crate::util::bindings::keybinding_name_to_keystroke;
 
@@ -74,12 +71,7 @@ pub enum ConversationRestorationInNewPaneType {
     /// Restore conversations from persistence during app startup.
     /// Contains the conversations to restore, already loaded from the database.
     /// Uses Vec1 to ensure at least one conversation is present.
-    Startup {
-        conversations: Vec1<AIConversation>,
-        /// If set, the agent view was open in fullscreen mode for this conversation
-        /// and should be restored after conversations are loaded.
-        active_conversation_id: Option<AIConversationId>,
-    },
+    Startup { conversations: Vec1<AIConversation> },
 
     /// Load a conversation for the cloud conversation viewer or CLI.
     /// The conversation has already been converted from ConversationData.
@@ -225,16 +217,6 @@ impl RestoredAIConversation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RestoreConversationEntryBehavior {
-    /// Update the restored conversation as the pending/selected conversation.
-    /// This enters Agent View for the restored conversation.
-    EnterRestoredConversation,
-    /// Restore blocks and history without changing Agent View state. Use this when the caller
-    /// will explicitly enter Agent View after restoration.
-    PreserveAgentViewState,
-}
-
 impl TerminalView {
     /// Determine the directory state for restoring the conversation: whether it's missing, we're
     /// already in the right directory, or we need to cd.
@@ -282,7 +264,6 @@ impl TerminalView {
         &mut self,
         cloud_conversation: CloudConversationData,
         use_live_appearance: bool,
-        entry_behavior: RestoreConversationEntryBehavior,
         is_local_conversation: bool,
         on_restored: F,
         ctx: &mut ViewContext<Self>,
@@ -303,7 +284,6 @@ impl TerminalView {
                         me.restore_conversation_after_view_creation(
                             RestoredAIConversation::new(*conversation),
                             use_live_appearance,
-                            entry_behavior,
                             ctx,
                         );
                     }
@@ -455,7 +435,6 @@ impl TerminalView {
         &mut self,
         ai_block_params: Vec<AIBlockCreationParams>,
         restored_conversations: Vec<RestoredAIConversation>,
-        entry_behavior: RestoreConversationEntryBehavior,
         ctx: &mut ViewContext<Self>,
     ) -> usize {
         let conversations: Vec<AIConversation> = restored_conversations
@@ -479,9 +458,6 @@ impl TerminalView {
 
         // Determine the active conversation id from the last AI block being restored
         let active_conversation_id = ai_block_params.last().map(|params| params.conversation_id);
-        let is_restoring_on_startup = ai_block_params
-            .last()
-            .is_some_and(|params| params.is_restoring_on_startup);
 
         // Store conversations in the history model (with correct cancellation statuses)
         BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, ctx| {
@@ -491,65 +467,11 @@ impl TerminalView {
             }
         });
 
-        // If `AgentView` is enabled and we're restoring conversations on startup (as opposed to
-        // loading a conversation due to selection from the command palette), then we don't eagerly
-        // set the pending query state (which is equivalent to _entering_ the agent view when the
-        // FeatureFlag is enabled).
-        if entry_behavior == RestoreConversationEntryBehavior::EnterRestoredConversation
-            && (!FeatureFlag::AgentView.is_enabled() || !is_restoring_on_startup)
-        {
-            // Set agent pending state for follow-up if we have an active conversation
-            if let Some(conversation_id) = active_conversation_id {
-                let origin = AgentViewEntryOrigin::RestoreExistingConversation;
-                self.ai_context_model.update(ctx, |context_model, ctx| {
-                    context_model.set_pending_query_state_for_existing_conversation(
-                        conversation_id,
-                        origin,
-                        ctx,
-                    );
-                });
-            }
-        }
-
-        // Track which conversations have had their agent view blocks inserted
-        let mut conversations_with_agent_view_block = std::collections::HashSet::new();
-
         // Create AI blocks. Note this must happen after restoring action results in the action model,
         // because AI block creation relies on the action result for an action existing in order to determine
         // what the state should be.
         let blocks_created = ai_block_params.len();
         for params in ai_block_params {
-            let conversation_id = params.conversation_id;
-            let command_block_index = params.command_block_index;
-
-            if FeatureFlag::AgentView.is_enabled()
-                && params.is_restoring_on_startup
-                && !conversations_with_agent_view_block.contains(&conversation_id)
-            {
-                // Insert an agent view block before the first AI block of each conversation.
-                // Use the same insertion position as the AI block (based on command_block_index)
-                // so they stay together.
-                conversations_with_agent_view_block.insert(conversation_id);
-
-                let position = match command_block_index {
-                    Some(idx) => RichContentInsertionPosition::BeforeBlockIndex(idx),
-                    None => RichContentInsertionPosition::Append {
-                        insert_below_long_running_block: false,
-                    },
-                };
-                self.insert_agent_view_entry_block(
-                    AgentViewEntryBlockParams {
-                        conversation_id,
-                        is_new: false,
-                        is_restored: true,
-                        origin: AgentViewEntryOrigin::RestoreExistingConversation,
-                        agent_view_controller: self.agent_view_controller.clone(),
-                    },
-                    position,
-                    ctx,
-                );
-            }
-
             self.create_and_insert_ai_block(params, ctx);
         }
 
@@ -571,7 +493,6 @@ impl TerminalView {
         &mut self,
         restored: RestoredAIConversation,
         use_live_appearance: bool,
-        entry_behavior: RestoreConversationEntryBehavior,
         ctx: &mut ViewContext<Self>,
     ) {
         let conversation_id = restored.ai_conversation.id();
@@ -616,12 +537,8 @@ impl TerminalView {
         }
 
         // Restore action results from all exchanges
-        let blocks_created = self.restore_conversations_from_block_params(
-            all_ai_block_params,
-            vec![restored],
-            entry_behavior,
-            ctx,
-        );
+        let blocks_created =
+            self.restore_conversations_from_block_params(all_ai_block_params, vec![restored], ctx);
 
         log::info!(
             "Successfully restored {blocks_created} AI blocks for conversation: {conversation_id}"
@@ -650,15 +567,6 @@ impl TerminalView {
         // Use the same directory the new pane's shell starts in (the latest one for forks) so the
         // "couldn't find original conversation directory" hint stays consistent with the spawned shell.
         let target_dir = conversation_restoration.startup_working_directory();
-
-        // Extract the active conversation ID if agent view was open (only for startup restoration)
-        let active_conversation_id_to_restore = match &conversation_restoration {
-            ConversationRestorationInNewPaneType::Startup {
-                active_conversation_id,
-                ..
-            } => *active_conversation_id,
-            _ => None,
-        };
 
         // Extract restored conversations from restoration type
         let restored_conversations: Vec<RestoredAIConversation> = match conversation_restoration {
@@ -758,7 +666,6 @@ impl TerminalView {
         let blocks_created = self.restore_conversations_from_block_params(
             all_ai_block_params,
             restored_conversations,
-            RestoreConversationEntryBehavior::EnterRestoredConversation,
             ctx,
         );
 
@@ -784,29 +691,6 @@ impl TerminalView {
         log::info!(
             "Successfully restored {blocks_created} AI blocks on view creation for conversations: {conversation_ids:?}"
         );
-
-        // If agent view was open before the session was saved, restore it
-        if FeatureFlag::AgentView.is_enabled()
-            && let Some(conversation_id) = active_conversation_id_to_restore
-        {
-            // Check if the conversation was successfully restored
-            let conversation_exists = BlocklistAIHistoryModel::handle(ctx)
-                .as_ref(ctx)
-                .conversation(&conversation_id)
-                .is_some();
-
-            if conversation_exists {
-                log::info!("Restoring agent view for conversation: {conversation_id}");
-                self.enter_agent_view_for_conversation(
-                    None,
-                    AgentViewEntryOrigin::RestoreExistingConversation,
-                    conversation_id,
-                    ctx,
-                );
-            } else {
-                log::warn!("Cannot restore agent view: conversation {conversation_id} not found");
-            }
-        }
     }
 
     /// When we fork a conversation, we copy all of the ai and terminal blocks that were part of the original conversation.
@@ -955,7 +839,6 @@ impl TerminalView {
                 self.restore_conversation_after_view_creation(
                     RestoredAIConversation::new(conversation),
                     true,
-                    RestoreConversationEntryBehavior::EnterRestoredConversation,
                     ctx,
                 );
             }

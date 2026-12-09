@@ -514,15 +514,6 @@ pub(crate) enum TuiConversationRestoreOrigin {
 }
 
 impl TuiConversationRestoreOrigin {
-    fn agent_view_origin(self) -> AgentViewEntryOrigin {
-        match self {
-            Self::Startup | Self::ConversationList => {
-                AgentViewEntryOrigin::RestoreExistingConversation
-            }
-            Self::Fork => AgentViewEntryOrigin::Tui,
-        }
-    }
-
     fn records_telemetry(self) -> bool {
         matches!(self, Self::ConversationList)
     }
@@ -2410,17 +2401,6 @@ impl TuiTerminalSessionView {
         });
     }
 
-    /// Initializes a background child session with the conversation it owns.
-    pub(crate) fn initialize_orchestrated_child_conversation(
-        &mut self,
-        conversation_id: AIConversationId,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.conversation_selection.update(ctx, |selection, ctx| {
-            selection.select_existing_conversation(conversation_id, AgentViewEntryOrigin::Tui, ctx);
-        });
-    }
-
     /// Restores a child conversation's persisted transcript onto this fresh
     /// background child surface.
     ///
@@ -2456,14 +2436,6 @@ impl TuiTerminalSessionView {
 
         BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
             history.set_active_conversation_id(conversation_id, self.terminal_surface_id, ctx);
-        });
-
-        self.conversation_selection.update(ctx, |selection, ctx| {
-            selection.select_existing_conversation(
-                conversation_id,
-                AgentViewEntryOrigin::RestoreExistingConversation,
-                ctx,
-            );
         });
 
         ctx.notify();
@@ -3181,14 +3153,6 @@ impl TuiTerminalSessionView {
 
         BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
             history.set_active_conversation_id(conversation_id, self.terminal_surface_id, ctx);
-        });
-
-        self.conversation_selection.update(ctx, |selection, ctx| {
-            selection.select_existing_conversation(
-                conversation_id,
-                origin.agent_view_origin(),
-                ctx,
-            );
         });
 
         // Restore the parent's child-agent tree so restored children appear in

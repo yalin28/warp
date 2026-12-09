@@ -79,9 +79,7 @@ use crate::terminal::shared_session::shared_handlers::{
 };
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModelEvent;
-use crate::terminal::view::load_ai_conversation::{
-    RestoreConversationEntryBehavior, RestoredAIConversation,
-};
+use crate::terminal::view::load_ai_conversation::RestoredAIConversation;
 use crate::terminal::view::shared_session::ConversationEndedTombstoneView;
 use crate::terminal::{
     CLIAgent, MockTerminalManager, TerminalManager, TerminalModel, should_right_click_paste,
@@ -2367,7 +2365,6 @@ fn restoring_conversation_to_new_pane_transfers_blocks_from_previous_terminal_su
             view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(restored_conversation),
                 true,
-                RestoreConversationEntryBehavior::EnterRestoredConversation,
                 ctx,
             );
         });
@@ -2462,7 +2459,6 @@ fn clicking_old_banner_for_open_conversation_focuses_current_terminal_surface_wi
             view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(restored_conversation),
                 true,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
             assert_eq!(
@@ -2589,7 +2585,6 @@ fn appended_exchange_renders_in_current_terminal_surface_after_conversation_tran
             view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(restored_conversation),
                 true,
-                RestoreConversationEntryBehavior::EnterRestoredConversation,
                 ctx,
             );
         });

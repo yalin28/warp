@@ -16,9 +16,7 @@ use crate::pane_group::{
     AmbientAgentViewModelHandleExt, PaneGroup, PaneId, TerminalPane, TerminalViewResources,
 };
 use crate::terminal::model::terminal_model::ConversationTranscriptViewerStatus;
-use crate::terminal::view::load_ai_conversation::{
-    RestoreConversationEntryBehavior, RestoredAIConversation,
-};
+use crate::terminal::view::load_ai_conversation::RestoredAIConversation;
 use crate::terminal::view::{
     CompletedChildPresentation, ConversationAccess, completed_child_conversation_access,
     completed_child_presentation,
@@ -291,7 +289,6 @@ impl PaneGroup {
             terminal_view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(child_conversation),
                 true,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
             if let Some(ambient_agent_view_model) =
@@ -530,7 +527,6 @@ impl PaneGroup {
                 view.restore_conversation_after_view_creation(
                     RestoredAIConversation::new(merged),
                     true,
-                    RestoreConversationEntryBehavior::PreserveAgentViewState,
                     ctx,
                 );
                 view.insert_conversation_ended_tombstone_with_resolved_cta(ctx);
@@ -582,7 +578,6 @@ impl PaneGroup {
             terminal_view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(child_conversation),
                 true,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
         });
@@ -736,7 +731,6 @@ impl PaneGroup {
             terminal_view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(child_conversation),
                 true,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
             restored = terminal_view
@@ -893,7 +887,6 @@ impl PaneGroup {
                                     view.restore_conversation_after_view_creation(
                                         RestoredAIConversation::new(merged),
                                         true,
-                                        RestoreConversationEntryBehavior::PreserveAgentViewState,
                                         ctx,
                                     );
                                 });
