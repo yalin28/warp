@@ -2,10 +2,8 @@ use warpui::integration::{AssertionCallback, AssertionWithDataCallback};
 use warpui::{AppContext, SingletonEntity, async_assert, async_assert_eq};
 
 use crate::ai::facts::CloudAIFactModel;
-use crate::ai::facts::view::AIFactPage;
 use crate::cloud_object::model::generic_string_model::GenericStringObjectId;
 use crate::cloud_object::model::persistence::CloudModel;
-use crate::integration_testing::view_getters::workspace_view;
 use crate::server::ids::SyncId;
 
 /// Assert that a specific AI fact exists with the given content
@@ -47,23 +45,4 @@ pub fn rule_count(cloud_model: &CloudModel, _ctx: &AppContext) -> usize {
     cloud_model
         .get_all_objects_of_type::<GenericStringObjectId, CloudAIFactModel>()
         .count()
-}
-
-pub fn assert_rule_pane_open(key: impl Into<String>) -> AssertionWithDataCallback {
-    let key = key.into();
-    Box::new(move |app, window_id, data| {
-        workspace_view(app, window_id).read(app, |workspace, _ctx| {
-            let sync_id: &SyncId = data.get(&key).expect("No saved AI fact ID");
-            workspace.ai_fact_view().read(app, |ai_fact_view, _ctx| {
-                let current_page = ai_fact_view.current_page();
-                async_assert_eq!(
-                    current_page,
-                    AIFactPage::RuleEditor {
-                        sync_id: Some(*sync_id)
-                    },
-                    "Rule pane should be open"
-                )
-            })
-        })
-    })
 }
