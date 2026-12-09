@@ -61,7 +61,6 @@ use crate::ai::ambient_agents::{
     AmbientAgentTaskId, AmbientConversationStatus, conversation_output_status_from_conversation,
 };
 use crate::ai::bedrock_credentials;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
 use crate::ai::blocklist::orchestration_event_streamer::{
     register_agent_event_consumer, unregister_agent_event_consumer,
@@ -606,9 +605,6 @@ pub struct AgentDriver {
     // republishing on high-frequency viewer input.
     last_published_debug_deadline: Option<SystemTime>,
 
-    // The conversation ID to continue (if provided).
-    restored_conversation_id: Option<AIConversationId>,
-
     /// If set, a third-party-harness conversation to resume. Consumed when
     /// preparing the harness runner and cleared afterward.
     resume_payload: Option<ResumePayload>,
@@ -980,7 +976,7 @@ impl AgentDriver {
         }
 
         // Extract the conversation ID if we're restoring a conversation.
-        // This will be used when submitting the initial query to continue the conversation.
+        // Used to register the resumed conversation with the event streamer.
         let restored_conversation_id =
             conversation_restoration
                 .as_ref()
@@ -1101,7 +1097,6 @@ impl AgentDriver {
             idle_on_fail,
             debug_window_refresh_installed: false,
             last_published_debug_deadline: None,
-            restored_conversation_id,
             resume_payload,
             cloud_providers,
             environment,
@@ -1152,7 +1147,6 @@ impl AgentDriver {
             idle_on_fail: None,
             debug_window_refresh_installed: false,
             last_published_debug_deadline: None,
-            restored_conversation_id: None,
             resume_payload: None,
             cloud_providers: Vec::new(),
             environment: None,
@@ -4070,28 +4064,15 @@ impl AgentDriver {
                 run_exit = run_exit.with_wait(wait);
             }
         }
-        let restored_conversation_id = self.restored_conversation_id;
-
-        // ServerSide prompts enter the agent view and emit
-        // `CloudModeSetupPhaseEnded` to tear down the Cloud Mode Setup V2 chip.
-        // (Local prompts have no cloud setup phase; they enter the view with
-        // the user prompt below.)
-        //
+        // ServerSide prompts emit `CloudModeSetupPhaseEnded` to tear down the
+        // Cloud Mode Setup V2 chip.
         // When `skip_initial_turn` is set, also schedule the deferred `Success`
         // now so the run isn't stuck waiting for a turn that will never arrive.
         // The `AppendedExchange` handler below cancels this timer if a follow-up
         // shows up, keeping the run alive long enough to handle the new turn.
         if matches!(&task_prompt, AgentRunPrompt::ServerSide { .. }) {
             self.terminal_driver.update(ctx, |td, ctx| {
-                td.with_terminal_view(ctx, |terminal, ctx| {
-                    if FeatureFlag::AgentView.is_enabled() {
-                        terminal.enter_agent_view(
-                            None,
-                            restored_conversation_id,
-                            AgentViewEntryOrigin::Cli,
-                            ctx,
-                        );
-                    }
+                td.with_terminal_view(ctx, |terminal, _ctx| {
                     terminal
                         .model
                         .lock()
@@ -4434,16 +4415,7 @@ impl AgentDriver {
 
             self.terminal_driver.update(ctx, |td, ctx| {
                 td.with_terminal_view(ctx, |terminal, ctx| match task_prompt {
-                    AgentRunPrompt::Local(prompt_str) => {
-                        if FeatureFlag::AgentView.is_enabled() {
-                            terminal.enter_agent_view(
-                                Some(prompt_str),
-                                restored_conversation_id,
-                                AgentViewEntryOrigin::Cli,
-                                ctx,
-                            );
-                        }
-                    }
+                    AgentRunPrompt::Local(_) => {}
                     AgentRunPrompt::ServerSide {
                         skill,
                         attachments_dir,

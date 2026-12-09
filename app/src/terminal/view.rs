@@ -14678,18 +14678,6 @@ impl TerminalView {
             OnboardingCalloutViewEvent::Completed {
                 final_state: FinalState::Submit,
             } => {
-                // Submit whatever is currently in the input as an Agent Mode query.
-                // We explicitly override any Shell lock so this always routes to AI.
-                let prompt = callout_view.as_ref(ctx).prompt_string(ctx);
-
-                if FeatureFlag::AgentView.is_enabled() {
-                    self.enter_agent_view_for_new_conversation(
-                        Some(prompt),
-                        AgentViewEntryOrigin::OnboardingCallout,
-                        ctx,
-                    )
-                }
-
                 self.onboarding_callout_view = None;
                 ctx.emit(Event::OnboardingTutorialCompleted);
                 ctx.notify();
@@ -14700,12 +14688,6 @@ impl TerminalView {
                 // Clear the input first, then submit the initialization query
                 self.input
                     .update(ctx, |input, ctx| input.replace_buffer_content("", ctx));
-                // Submit /init as an Agent Mode query
-                self.enter_agent_view_for_new_conversation(
-                    Some("/init".to_string()),
-                    AgentViewEntryOrigin::Onboarding,
-                    ctx,
-                );
                 self.onboarding_callout_view = None;
                 ctx.emit(Event::OnboardingTutorialCompleted);
                 ctx.notify();
@@ -14736,13 +14718,6 @@ impl TerminalView {
                 ctx.notify();
             }
             OnboardingCalloutViewEvent::EnterAgentModality => {
-                // Enter agent view without submitting a prompt (mid-flow entry)
-                self.enter_agent_view_for_new_conversation(
-                    None,
-                    AgentViewEntryOrigin::Onboarding,
-                    ctx,
-                );
-                // Re-focus the callout so its keybindings continue to work
                 self.focus_onboarding_callout_if_active(ctx);
                 ctx.notify();
             }
