@@ -2371,7 +2371,7 @@ impl BlocklistAIController {
         self.attachments_download_dir = Some(dir);
     }
 
-    fn start_new_conversation_for_request<'a>(
+    pub(crate) fn start_new_conversation_for_request<'a>(
         &self,
         ctx: &'a mut ModelContext<Self>,
     ) -> &'a AIConversation {

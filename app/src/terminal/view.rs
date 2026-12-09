@@ -10045,30 +10045,17 @@ impl TerminalView {
             let conversation_id = if let Some(conversation_id) = conversation_id {
                 conversation_id
             } else {
-                match self.try_enter_agent_view(
-                    None,
-                    AgentViewEntryOrigin::AcceptedPromptSuggestion,
-                    None,
-                    ctx,
-                ) {
-                    Ok(conversation_id) => {
-                        if let Some(block_id) = trigger_block_id.as_ref() {
-                            self.associate_and_promote_block_for_conversation(
-                                block_id.clone(),
-                                conversation_id,
-                                ctx,
-                            );
-                        }
-                        conversation_id
-                    }
-                    Err(e) => {
-                        report_error!(
-                            anyhow::Error::new(e)
-                                .context("Failed to enter agent view for passive code diff")
-                        );
-                        return false;
-                    }
+                let conversation_id = self.ai_controller.update(ctx, |controller, ctx| {
+                    controller.start_new_conversation_for_request(ctx).id()
+                });
+                if let Some(block_id) = trigger_block_id.as_ref() {
+                    self.associate_and_promote_block_for_conversation(
+                        block_id.clone(),
+                        conversation_id,
+                        ctx,
+                    );
                 }
+                conversation_id
             };
 
             self.ai_controller.update(ctx, |controller, ctx| {
@@ -10080,15 +10067,6 @@ impl TerminalView {
                 );
             });
         } else {
-            if let Some(PassiveSuggestionTrigger::ShellCommandCompleted(c)) = &banner_state.trigger
-            {
-                let block_id = c.executed_shell_command.id.clone();
-                self.ai_context_model.update(ctx, |context_model, ctx| {
-                    context_model.set_pending_context_block_ids(vec![block_id], true, ctx);
-                });
-            }
-            // When `should_start_new_conversation` is false and agent view is already
-            // active, continue in the existing conversation rather than starting a new one.
             let conversation_id = if !should_start_new_conversation {
                 self.agent_view_controller
                     .as_ref(ctx)
@@ -10097,12 +10075,18 @@ impl TerminalView {
             } else {
                 None
             };
-            self.enter_agent_view(
-                Some(prompt),
-                conversation_id,
-                AgentViewEntryOrigin::AcceptedPromptSuggestion,
-                ctx,
-            );
+            let conversation_id = conversation_id.unwrap_or_else(|| {
+                self.ai_controller.update(ctx, |controller, ctx| {
+                    controller.start_new_conversation_for_request(ctx).id()
+                })
+            });
+            if let Some(PassiveSuggestionTrigger::ShellCommandCompleted(c)) = &trigger {
+                let block_id = c.executed_shell_command.id.clone();
+                self.associate_and_promote_block_for_conversation(block_id, conversation_id, ctx);
+            }
+            self.ai_controller.update(ctx, |controller, ctx| {
+                controller.send_user_query_in_conversation(prompt, conversation_id, None, ctx);
+            });
         }
 
         // Send telemetry.

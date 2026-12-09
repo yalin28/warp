@@ -111,8 +111,6 @@ pub enum AgentViewEntryOrigin {
     SharedSessionSelection,
     /// Entered agent view due to a server-driven conversation split (StartNewConversation client action).
     AgentRequestedNewConversation,
-    /// Entered agent view via accepting a prompt suggestion.
-    AcceptedPromptSuggestion,
     /// Entered agent view via accepting a passive code diff.
     AcceptedPassiveCodeDiff,
     /// Entered agent view by starting conversation with an inline code review submission.
@@ -190,7 +188,6 @@ impl AgentViewEntryOrigin {
                 was_prompt_autodetected,
             } if *was_prompt_autodetected => AutoTriggerBehavior::Always,
             AgentViewEntryOrigin::Cli => AutoTriggerBehavior::Always,
-            AgentViewEntryOrigin::AcceptedPromptSuggestion => AutoTriggerBehavior::Always,
             AgentViewEntryOrigin::LinearDeepLink => AutoTriggerBehavior::Never,
             _ => AutoTriggerBehavior::InAgentView,
         }
