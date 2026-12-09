@@ -2126,9 +2126,9 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| DisplayCount(display_count));
 
     ctx.add_singleton_model(|_| RelaunchModel::new());
-    if !FeatureFlag::WarpLite.is_enabled() {
-        ctx.add_singleton_model(|_| ChangelogModel::new(server_api.clone()));
-    }
+    // Changelog model stays registered so the workspace can subscribe to it.
+    // Fetching is a no-op while Warp Lite is active.
+    ctx.add_singleton_model(|_| ChangelogModel::new(server_api.clone()));
     ctx.add_singleton_model(|_| GitHubAuthNotifier::new());
     ctx.add_singleton_model(|_| NetworkStatus::new());
     ctx.add_singleton_model(|_| SystemStats::new());
@@ -2206,15 +2206,15 @@ pub(crate) fn initialize_app(
         unsynced_actions.into_iter(),
     ));
 
-    if !FeatureFlag::WarpLite.is_enabled() {
-        ctx.add_singleton_model(|ctx| {
-            SyncQueue::new(
-                all_queue_items,
-                server_api_provider.as_ref(ctx).get_cloud_objects_client(),
-                ctx,
-            )
-        });
-    }
+    // UpdateManager subscribes to this queue during startup. Dequeue stays
+    // disabled while Warp Lite is active, so pending cloud writes are not sent.
+    ctx.add_singleton_model(|ctx| {
+        SyncQueue::new(
+            all_queue_items,
+            server_api_provider.as_ref(ctx).get_cloud_objects_client(),
+            ctx,
+        )
+    });
 
     // Seed the orchestration pin set from persisted conversation data
     // before the conversations vec is consumed by the singletons below.
@@ -2368,20 +2368,22 @@ pub(crate) fn initialize_app(
 
         // AIDocumentModel subscribes to UpdateManager so that it can be notified when notebooks are created on the server.
         ctx.add_singleton_model(AIDocumentModel::new);
-
-        // AgentConversationsModel subscribes to UpdateManager for RTC task updates.
-        ctx.add_singleton_model(AgentConversationsModel::new);
     }
+    // Terminal panes subscribe to this model. Warp Lite constructs an empty
+    // model that does not poll or sync conversations.
+    ctx.add_singleton_model(AgentConversationsModel::new);
 
     // ByoLlmAuthBannerSessionState tracks dismissal of the BYO LLM auth banner (e.g., AWS Bedrock login).
     ctx.add_singleton_model(ByoLlmAuthBannerSessionState::new);
 
     if !FeatureFlag::WarpLite.is_enabled() {
         ctx.add_singleton_model(ExportManager::new);
-        ctx.add_singleton_model(|ctx| NotebookManager::new(notebooks, ctx));
         ctx.add_singleton_model(|_| CodeManager::default());
         ctx.add_singleton_model(|_| OpenedFilesModel::new());
     }
+    // Quit flushes open notebooks through this model. Construction only parses
+    // locally cached notebook text.
+    ctx.add_singleton_model(|ctx| NotebookManager::new(notebooks, ctx));
     ctx.add_singleton_model(NotebookKeybindings::new);
     ctx.add_singleton_model(TerminalKeybindings::new);
     ctx.add_singleton_model(|_| ActiveSession::default());

@@ -1895,7 +1895,9 @@ impl RootView {
             workspace_setting,
         };
 
-        let auth_onboarding_state = if FeatureFlag::WarpLite.is_enabled() || auth_state.is_logged_in() {
+        let auth_onboarding_state = if FeatureFlag::WarpLite.is_enabled()
+            || auth_state.is_logged_in()
+        {
             AuthOnboardingState::Terminal(workspace_args.create_workspace(ctx))
         } else {
             cfg_if! {
