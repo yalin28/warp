@@ -3681,11 +3681,19 @@ impl FeaturesPageView {
                 let current_mode = ai_settings.default_session_mode(ctx);
                 let current_tab_config_path = ai_settings.default_tab_config_path().to_string();
 
-                // Build items: built-in modes (skip TabConfig since configs are listed individually,
-                // and skip DockerSandbox when its feature flag is disabled).
+                // Built-in modes. Tab configs are listed individually. Agent and Cloud
+                // agent stay deserializable but are not offered here; both open a local
+                // terminal. Docker sandbox is omitted when its flag is off.
                 let docker_sandbox_enabled = FeatureFlag::LocalDockerSandbox.is_enabled();
                 let mut items: Vec<DropdownItem<FeaturesPageAction>> = DefaultSessionMode::iter()
-                    .filter(|val| *val != DefaultSessionMode::TabConfig)
+                    .filter(|val| {
+                        !matches!(
+                            val,
+                            DefaultSessionMode::TabConfig
+                                | DefaultSessionMode::Agent
+                                | DefaultSessionMode::CloudAgent
+                        )
+                    })
                     .filter(|val| {
                         *val != DefaultSessionMode::DockerSandbox || docker_sandbox_enabled
                     })
@@ -3723,6 +3731,9 @@ impl FeaturesPageView {
                         })
                         .map(|c| c.name.clone())
                         .unwrap_or_else(|| DefaultSessionMode::Terminal.display_name().to_string()),
+                    DefaultSessionMode::Agent | DefaultSessionMode::CloudAgent => {
+                        DefaultSessionMode::Terminal.display_name().to_string()
+                    }
                     other => other.display_name().to_string(),
                 };
                 dropdown.set_selected_by_name(&selected_name, ctx);
