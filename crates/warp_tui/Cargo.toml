@@ -134,9 +134,6 @@ harness = false
 required-features = ["test-util"]
 
 [features]
-# Enables native microphone capture and transcription support. Keep this
-# opt-in so portable Linux builds do not require the host ALSA runtime.
-voice_input = ["warp/voice_input"]
 # Exposes deterministic, production-shaped transcript fixtures to benchmarks.
 test-util = ["warp/test-util", "warp_core/test-util"]
 # Declared so the `warp_channel_config::load_config!` macro's

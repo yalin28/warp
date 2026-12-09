@@ -608,33 +608,6 @@ impl TuiSessions {
         }
     }
 
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn set_modifier_key_lifecycle_enabled(
-        &mut self,
-        enabled: bool,
-        ctx: &mut ModelContext<Self>,
-    ) -> std::io::Result<()> {
-        let terminal_views = self
-            .sessions
-            .iter()
-            .filter_map(|session| match &session.view {
-                TuiSessionView::Terminal(view) => Some(view.clone()),
-                TuiSessionView::Cloud(_) => None,
-            })
-            .collect::<Vec<_>>();
-        // Reconfigure the terminal before the sessions react, so a failed write
-        // leaves them consistent with the reporting that is still in effect.
-        if let Some(driver) = self.driver.as_mut() {
-            driver.set_modifier_key_lifecycle_enabled(enabled)?;
-        }
-        for view in terminal_views {
-            view.update(ctx, |view, ctx| {
-                view.handle_voice_hold_key_setting_changed(enabled, ctx);
-            });
-        }
-        Ok(())
-    }
-
     /// Removes a session. When the focused session is removed, focus falls
     /// back to the most recently added remaining session, if any.
     pub(crate) fn remove_session(&mut self, id: TuiSessionId, ctx: &mut ModelContext<Self>) {

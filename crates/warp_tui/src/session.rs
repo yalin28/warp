@@ -15,8 +15,6 @@ use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
 use inquire::{InquireError, Password, PasswordDisplayMode};
 use warp::settings::{TuiThemeSettings, TuiZeroStateSettings, TuiZeroStateSettingsChangedEvent};
-#[cfg(feature = "voice_input")]
-use warp::settings::{TuiVoiceSettings, TuiVoiceSettingsChangedEvent};
 use warp::tui_export::{AIConversationAutoexecuteMode, Appearance, ServerConversationToken};
 use warp::{TuiLoginEvent, TuiLoginModel, TuiLoginPhase};
 use warp_core::channel::ChannelState;
@@ -38,8 +36,6 @@ use crate::terminal_background::probe_and_select_theme;
 use crate::terminal_session_view::{
     TuiConversationRestoreOrigin, TuiConversationRestoreTarget, tui_resume_shell_command,
 };
-#[cfg(feature = "voice_input")]
-use crate::voice_input::requires_modifier_key_reporting;
 
 /// Version string printed by `--version`. Release builds get `GIT_RELEASE_TAG`;
 /// local cargo builds fall back to a numeric placeholder.
@@ -276,9 +272,7 @@ fn init(
         },
         RootTuiView::new,
     );
-    #[cfg(feature = "voice_input")]
-    let modifier_key_lifecycle_enabled = requires_modifier_key_reporting(ctx);
-    #[cfg(not(feature = "voice_input"))]
+
     let modifier_key_lifecycle_enabled = false;
     let freeze_repaints_when_unfocused = *TuiZeroStateSettings::as_ref(ctx)
         .freeze_animation_when_unfocused
@@ -313,22 +307,7 @@ fn init(
                     ctx.invalidate_all_views();
                 },
             );
-            #[cfg(feature = "voice_input")]
-            let sessions_for_voice_settings = sessions.clone();
-            #[cfg(feature = "voice_input")]
-            ctx.subscribe_to_model(&TuiVoiceSettings::handle(ctx), move |_, event, ctx| {
-                let TuiVoiceSettingsChangedEvent::TuiVoiceInputHoldKeySetting { .. } = event;
-                let enabled = requires_modifier_key_reporting(ctx);
-                let result = sessions_for_voice_settings.update(ctx, |sessions, ctx| {
-                    sessions.set_modifier_key_lifecycle_enabled(enabled, ctx)
-                });
-                if let Err(error) = result {
-                    report_error!(
-                        anyhow::Error::new(error)
-                            .context("failed to update TUI modifier key reporting")
-                    );
-                }
-            });
+
             root.update(ctx, |_, ctx| {
                 ctx.subscribe_to_model(&sessions, |_, _, event, ctx| match event {
                     TuiSessionsEvent::SessionRemoved(_) => ctx.notify(),
