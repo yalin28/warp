@@ -15222,40 +15222,25 @@ impl TerminalView {
                     ctx.notify();
                 }
                 CodeDiffViewEvent::ContinuePassiveCodeDiffWithAgent { accepted } => {
-                    let conversation_id =
-                        if let Some(conversation_id) = conversation_id {
-                            conversation_id
-                        } else {
-                            // No existing conversation (ephemeral shell-command trigger): start a
-                            // new one and open the agent view.
-                            match me.try_enter_agent_view(
-                                None,
-                                AgentViewEntryOrigin::AcceptedPassiveCodeDiff,
-                                None,
+                    let conversation_id = if let Some(conversation_id) = conversation_id {
+                        conversation_id
+                    } else {
+                        let conversation_id = me.ai_controller.update(ctx, |controller, ctx| {
+                            controller.start_new_conversation_for_request(ctx).id()
+                        });
+                        if let Some(block_id) = trigger_block_id.as_ref() {
+                            me.associate_and_promote_block_for_conversation(
+                                block_id.clone(),
+                                conversation_id,
                                 ctx,
-                            ) {
-                                Ok(conversation_id) => {
-                                    if let Some(block_id) = trigger_block_id.as_ref() {
-                                        me.associate_and_promote_block_for_conversation(
-                                            block_id.clone(),
-                                            conversation_id,
-                                            ctx,
-                                        );
-                                    }
-                                    me.set_rich_content_agent_view_conversation_id(
-                                        wrapper_view_id,
-                                        conversation_id,
-                                    );
-                                    conversation_id
-                                }
-                                Err(e) => {
-                                    report_error!(anyhow::Error::new(e).context(
-                                        "Failed to enter agent view for passive code diff"
-                                    ));
-                                    return;
-                                }
-                            }
-                        };
+                            );
+                        }
+                        me.set_rich_content_agent_view_conversation_id(
+                            wrapper_view_id,
+                            conversation_id,
+                        );
+                        conversation_id
+                    };
 
                     // Use the passive diff summary as the conversation title.
                     if let Some(title) = title_for_result.as_ref() {

@@ -111,8 +111,6 @@ pub enum AgentViewEntryOrigin {
     SharedSessionSelection,
     /// Entered agent view due to a server-driven conversation split (StartNewConversation client action).
     AgentRequestedNewConversation,
-    /// Entered agent view via accepting a passive code diff.
-    AcceptedPassiveCodeDiff,
     /// Entered agent view by starting conversation with an inline code review submission.
     InlineCodeReview,
     /// Entered agent view through a cloud agent prompt.
