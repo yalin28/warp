@@ -513,13 +513,6 @@ pub enum WorkspaceAction {
         /// The type of zero state prompt suggestion to start with (optional).
         zero_state_prompt_suggestion_type: Option<ZeroStatePromptSuggestionType>,
     },
-    /// Open a new pane with its input in AI mode.
-    NewPaneInAgentMode {
-        /// The entrypoint that triggered this action.
-        entrypoint: AgentModeEntrypoint,
-        /// The type of zero state prompt suggestion to start with (optional).
-        zero_state_prompt_suggestion_type: Option<ZeroStatePromptSuggestionType>,
-    },
     OpenCloudAgentSetupGuide,
     /// Open the modal explaining Prompt Suggestions aren't available on the Free plan.
     OpenPromptSuggestionsUnavailableModal,
@@ -977,7 +970,6 @@ impl WorkspaceAction {
             | CloseWindow
             | ScrollToSettingsWidget { .. }
             | NewTabInAgentMode { .. }
-            | NewPaneInAgentMode { .. }
             | FixInAgentMode { .. }
             | OpenNotebook { .. }
             | RunWorkflow { .. }

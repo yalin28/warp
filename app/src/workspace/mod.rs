@@ -44,11 +44,10 @@ use warpui::accessibility::AccessibilityVerbosity;
 use warpui::elements::DropTargetData;
 use warpui::keymap::{BindingDescription, EditableBinding, FixedBinding};
 
-use crate::ai::blocklist::NEW_AGENT_PANE_LABEL;
 use crate::channel::{Channel, ChannelState};
 use crate::features::FeatureFlag;
 use crate::palette::PaletteMode;
-use crate::server::telemetry::{AgentModeEntrypoint, PaletteSource};
+use crate::server::telemetry::PaletteSource;
 use crate::settings_view::{self, SettingsSection, flags};
 use crate::tab::{NewSessionMenuItem, uses_vertical_tabs};
 use crate::util::bindings::{self, CustomAction, cmd_or_ctrl_shift, is_binding_pty_compliant};
@@ -1304,20 +1303,6 @@ pub fn init(app: &mut AppContext) {
             .with_enabled(|| ContextFlag::WarpEssentials.is_enabled()),
         ]);
     }
-
-    // The historical binding name is kept so existing custom keybindings still open an agent pane.
-    app.register_editable_bindings([EditableBinding::new(
-        "workspace:toggle_ai_assistant",
-        *NEW_AGENT_PANE_LABEL,
-        WorkspaceAction::NewPaneInAgentMode {
-            entrypoint: AgentModeEntrypoint::NewPaneBinding,
-            zero_state_prompt_suggestion_type: None,
-        },
-    )
-    .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
-    .with_context_predicate(id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED))
-    .with_group(bindings::BindingGroup::WarpAi.as_str())
-    .with_custom_action(CustomAction::NewAgentModePane)]);
 
     app.register_editable_bindings([
         EditableBinding::new(

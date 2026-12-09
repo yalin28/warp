@@ -6,10 +6,7 @@ use warpui::keymap::{
 use warpui::platform::OperatingSystem;
 use warpui::units::IntoLines;
 
-use super::{
-    AgentOnboardingVersion, OnboardingIntention, OnboardingVersion,
-    TerminalAction,
-};
+use super::{AgentOnboardingVersion, OnboardingIntention, OnboardingVersion, TerminalAction};
 use crate::ai::blocklist::agent_view::{
     AgentViewEntryOrigin, ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
 };
