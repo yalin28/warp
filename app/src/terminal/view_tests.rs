@@ -4284,7 +4284,19 @@ fn test_insert() {
 
         // Activate Agent Mode, which should no longer allow text insertion to clear the selected block(s) or text
         terminal.update(&mut app, |view, ctx| {
-            view.set_ai_input_mode_with_query(None, ctx);
+            view.input().update(ctx, |input, ctx| {
+                input.ai_input_model().update(ctx, |ai_input, ctx| {
+                    ai_input.set_input_config(
+                        InputConfig {
+                            input_type: InputType::AI,
+                            is_locked: true,
+                        },
+                        false,
+                        None,
+                        ctx,
+                    );
+                });
+            });
         });
 
         // Agent Mode: Nothing selected

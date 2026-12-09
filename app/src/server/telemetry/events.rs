@@ -525,7 +525,6 @@ pub enum CommandSearchResultType {
     Notebook,
     EnvVarCollection,
     ViewInWarpDrive,
-    AIQuery,
     Project,
 }
 
@@ -537,7 +536,6 @@ impl From<&CommandSearchItemAction> for CommandSearchResultType {
             AcceptWorkflow(_) => Self::Workflow,
             AcceptNotebook(_) => Self::Notebook,
             AcceptEnvVarCollection(_) => Self::EnvVarCollection,
-            AcceptAIQuery(_) | RunAIQuery(_) => Self::AIQuery,
         }
     }
 }

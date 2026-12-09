@@ -4442,11 +4442,6 @@ impl AgentDriver {
                                 AgentViewEntryOrigin::Cli,
                                 ctx,
                             );
-                        } else {
-                            terminal.set_ai_input_mode_with_query(Some(&prompt_str), ctx);
-                            terminal
-                                .input()
-                                .update(ctx, |input, ctx| input.input_enter(ctx));
                         }
                     }
                     AgentRunPrompt::ServerSide {

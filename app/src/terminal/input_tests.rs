@@ -880,7 +880,9 @@ fn test_clear_selection_after_insert() {
 
         // Activate Agent Mode, which should no longer allow text insertion to clear the selected text.
         terminal.update(&mut app, |terminal, ctx| {
-            terminal.set_ai_input_mode_with_query(None, ctx)
+            terminal.input().update(ctx, |input, ctx| {
+                lock_input_to_ai(input, ctx);
+            });
         });
 
         // Agent Mode: Insert some text into the input box - this should no longer clear the terminal selection!
