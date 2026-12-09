@@ -2096,7 +2096,11 @@ impl<'a> TabComponent<'a> {
         let mut tab = Container::new(stack)
             .with_vertical_padding(2.)
             .with_background(background_color);
-        if FeatureFlag::NewTabStyling.is_enabled() {
+        if crate::warp_lite::uses_capsule_tab_bar() {
+            tab = tab
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+                .with_border(Border::all(1.).with_border_fill(border_fill));
+        } else if FeatureFlag::NewTabStyling.is_enabled() {
             let is_first_tab = self.tab_index == 0;
             tab = tab.with_border(
                 Border::all(1.)

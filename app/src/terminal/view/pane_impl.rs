@@ -292,7 +292,6 @@ impl TerminalView {
             ClipConfig::start()
         };
 
-        let should_render_ambient_agent_indicator = self.is_cloud_agent_session(app);
         let theme = appearance.theme();
         let render_agent_circle = |variant| {
             render_icon_with_status(
@@ -303,46 +302,47 @@ impl TerminalView {
                 theme.background(),
             )
         };
-        let pane_indicator = if should_render_ambient_agent_indicator {
-            // Shared/viewed ambient session: route through the shared helper so the pane header
-            // renders the same brand-color circle + cloud lobe + status as the vertical tab.
-            terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
-        } else if let Some(shared_session) = self.shared_session.as_ref() {
-            if let Some(Viewer {
-                sharer: Some(sharer),
-                ..
-            }) = shared_session.kind().as_viewer()
-            {
-                Some(
-                    Container::new(ChildView::new(&sharer.avatar).finish())
-                        .with_margin_right(4.)
-                        .finish(),
-                )
-            } else {
-                Some(
-                    ConstrainedBox::new(
-                        icons::Icon::Sharing
-                            .to_warpui_icon(shared_session_indicator_color(appearance).into())
+        let pane_indicator = if crate::warp_lite::is_active() {
+            self.render_terminal_mode_indicator(app)
+        } else {
+            let should_render_ambient_agent_indicator = self.is_cloud_agent_session(app);
+            if should_render_ambient_agent_indicator {
+                terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
+            } else if let Some(shared_session) = self.shared_session.as_ref() {
+                if let Some(Viewer {
+                    sharer: Some(sharer),
+                    ..
+                }) = shared_session.kind().as_viewer()
+                {
+                    Some(
+                        Container::new(ChildView::new(&sharer.avatar).finish())
+                            .with_margin_right(4.)
                             .finish(),
                     )
-                    .with_height(appearance.ui_font_size())
-                    .with_width(appearance.ui_font_size())
-                    .finish(),
-                )
+                } else {
+                    Some(
+                        ConstrainedBox::new(
+                            icons::Icon::Sharing
+                                .to_warpui_icon(shared_session_indicator_color(appearance).into())
+                                .finish(),
+                        )
+                        .with_height(appearance.ui_font_size())
+                        .with_width(appearance.ui_font_size())
+                        .finish(),
+                    )
+                }
+            } else if self.is_using_conversation_for_pane_header_title
+                || (self.is_long_running()
+                    && self
+                        .ai_context_model
+                        .as_ref(app)
+                        .selected_conversation(app)
+                        .is_some())
+            {
+                terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
+            } else {
+                self.render_terminal_mode_indicator(app)
             }
-        } else if self.is_using_conversation_for_pane_header_title
-            || (self.is_long_running()
-                && self
-                    .ai_context_model
-                    .as_ref(app)
-                    .selected_conversation(app)
-                    .is_some())
-        {
-            // Conversation-bound terminal: same shared helper — produces an OzAgent variant for
-            // local conversations and a CLIAgent variant for the (rare) CLI-backed terminal.
-            terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
-        } else {
-            self.render_terminal_mode_indicator(app)
         };
 
         let is_pane_dragging = header_ctx.draggable_state.is_dragging();
@@ -651,6 +651,23 @@ impl BackingView for TerminalView {
         &self,
         ctx: &AppContext,
     ) -> Vec<MenuItem<Self::PaneHeaderOverflowMenuAction>> {
+        if crate::warp_lite::is_active() {
+            let mut items = vec![];
+            if self.split_pane_state(ctx).is_in_split_pane() {
+                let is_maximized = self.split_pane_state(ctx).is_maximized();
+                items.push(
+                    MenuItemFields::toggle_pane_action(is_maximized)
+                        .with_on_select_action(TerminalAction::ToggleMaximizePane)
+                        .with_key_shortcut_label(keybinding_name_to_display_string(
+                            TOGGLE_MAXIMIZE_PANE_BINDING_NAME,
+                            ctx,
+                        ))
+                        .into_item(),
+                );
+            }
+            return items;
+        }
+
         let model = self.model.lock();
         let mut items = vec![];
         let source = SharedSessionActionSource::PaneHeader;
@@ -725,6 +742,9 @@ impl BackingView for TerminalView {
     }
 
     fn should_render_header(&self, app: &AppContext) -> bool {
+        if crate::warp_lite::is_active() && self.split_pane_state(app).is_in_split_pane() {
+            return true;
+        }
         let is_shared = self
             .model
             .lock()

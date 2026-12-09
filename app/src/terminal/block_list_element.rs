@@ -111,7 +111,7 @@ struct SelectionBorderWidth {
 
 impl Default for SelectionBorderWidth {
     fn default() -> Self {
-        if FeatureFlag::MinimalistUI.is_enabled() {
+        if crate::warp_lite::uses_continuous_terminal_chrome() {
             Self {
                 single: 0.0,
                 tail_multi: 0.0,

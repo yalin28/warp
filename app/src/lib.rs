@@ -100,6 +100,7 @@ mod view_components;
 mod vim_registers;
 mod voice;
 mod voltron;
+mod warp_lite;
 mod warp_managed_paths_watcher;
 #[cfg(target_family = "wasm")]
 mod wasm_nux_dialog;
@@ -1555,12 +1556,14 @@ pub(crate) fn initialize_app(
     server_api.set_ambient_agent_task_id(ambient_agent_task_id);
     let ai_client = server_api_provider.as_ref(ctx).get_ai_client();
     #[cfg(not(target_family = "wasm"))]
-    // Refresh starts only after the authenticated server client exists; tracing initialization
-    // remains responsible for deciding whether this process opted in to cloud-agent export.
-    tracing::start_auth_refresh(
-        server_api_provider.as_ref(ctx).get_managed_secrets_client(),
-        ctx,
-    );
+    if !FeatureFlag::WarpLite.is_enabled() {
+        // Refresh starts only after the authenticated server client exists; tracing initialization
+        // remains responsible for deciding whether this process opted in to cloud-agent export.
+        tracing::start_auth_refresh(
+            server_api_provider.as_ref(ctx).get_managed_secrets_client(),
+            ctx,
+        );
+    }
 
     ctx.add_singleton_model(|_ctx| AuthStateProvider::new(auth_state.clone()));
 
@@ -2084,21 +2087,27 @@ pub(crate) fn initialize_app(
     themes::theme_creator_modal::init(ctx);
     themes::theme_deletion_modal::init(ctx);
     root_view::init(ctx);
-    voltron::init(ctx);
-    auth::init(ctx);
-    reward_view::init(ctx);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        voltron::init(ctx);
+        auth::init(ctx);
+        reward_view::init(ctx);
+    }
     crate::view_components::find::init(ctx);
     prompt::editor_modal::init(ctx);
-    ai::blocklist::agent_view::editor::init(ctx);
     undo_close::init(ctx);
-    billing::shared_objects_creation_denied_modal::init(ctx);
-    tab_configs::new_worktree_modal::init(ctx);
-    tab_configs::params_modal::init(ctx);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ai::blocklist::agent_view::editor::init(ctx);
+        billing::shared_objects_creation_denied_modal::init(ctx);
+        tab_configs::new_worktree_modal::init(ctx);
+        tab_configs::params_modal::init(ctx);
+        drive::index::init(ctx);
+        drive::sharing::dialog::init(ctx);
+        ai_assistant::panel::init(ctx);
+    }
     ai::blocklist::init(ctx);
-    ai::blocklist::block::status_bar::init(ctx);
-    drive::index::init(ctx);
-    drive::sharing::dialog::init(ctx);
-    ai_assistant::panel::init(ctx);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ai::blocklist::block::status_bar::init(ctx);
+    }
     settings_view::update_environment_form::init(ctx);
     env_vars::env_var_collection_block::init(ctx);
     context_chips::display_menu::init(ctx);
@@ -2106,16 +2115,20 @@ pub(crate) fn initialize_app(
     env_vars::view::env_var_collection::init(ctx);
     ai::agent::todos::popup::init(ctx);
     terminal::view::init_environment::mode_selector::init(ctx);
-    coding_entrypoints::project_buttons::init(ctx);
-    if FeatureFlag::CodeReviewSaveChanges.is_enabled() {
-        code_review::init(ctx);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        coding_entrypoints::project_buttons::init(ctx);
+        if FeatureFlag::CodeReviewSaveChanges.is_enabled() {
+            code_review::init(ctx);
+        }
     }
 
     let display_count = ctx.windows().display_count();
     ctx.add_singleton_model(|_| DisplayCount(display_count));
 
     ctx.add_singleton_model(|_| RelaunchModel::new());
-    ctx.add_singleton_model(|_| ChangelogModel::new(server_api.clone()));
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(|_| ChangelogModel::new(server_api.clone()));
+    }
     ctx.add_singleton_model(|_| GitHubAuthNotifier::new());
     ctx.add_singleton_model(|_| NetworkStatus::new());
     ctx.add_singleton_model(|_| SystemStats::new());
@@ -2142,9 +2155,11 @@ pub(crate) fn initialize_app(
 
     #[cfg(feature = "voice_input")]
     ctx.add_singleton_model(voice_input::VoiceInput::new);
-    ctx.add_singleton_model(|_| {
-        VoiceTranscriber::new(Arc::new(ServerVoiceTranscriber::new(server_api.clone())))
-    });
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(|_| {
+            VoiceTranscriber::new(Arc::new(ServerVoiceTranscriber::new(server_api.clone())))
+        });
+    }
 
     let notebooks = cloud_objects
         .iter()
@@ -2172,7 +2187,9 @@ pub(crate) fn initialize_app(
             time_of_next_force_object_refresh,
         )
     });
-    ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
+    }
 
     let unsynced_actions: Vec<(CloudObjectTypeAndId, ObjectAction)> = object_actions
         .iter()
@@ -2189,13 +2206,15 @@ pub(crate) fn initialize_app(
         unsynced_actions.into_iter(),
     ));
 
-    ctx.add_singleton_model(|ctx| {
-        SyncQueue::new(
-            all_queue_items,
-            server_api_provider.as_ref(ctx).get_cloud_objects_client(),
-            ctx,
-        )
-    });
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(|ctx| {
+            SyncQueue::new(
+                all_queue_items,
+                server_api_provider.as_ref(ctx).get_cloud_objects_client(),
+                ctx,
+            )
+        });
+    }
 
     // Seed the orchestration pin set from persisted conversation data
     // before the conversations vec is consumed by the singletons below.
@@ -2253,17 +2272,21 @@ pub(crate) fn initialize_app(
         ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer::new,
     );
 
-    if launch_mode.supports_indexing() {
+    if FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(|ctx| RepoOutlines::new_with_indexing_enabled(false, ctx));
+    } else if launch_mode.supports_indexing() {
         ctx.add_singleton_model(RepoOutlines::new);
     } else {
         ctx.add_singleton_model(|ctx| RepoOutlines::new_with_indexing_enabled(false, ctx));
     }
-    ctx.add_singleton_model(|ctx| {
-        warp_core::sync_queue::SyncQueue::<SyncTask>::new_with_rate_limit(
-            &ctx.background_executor(),
-            Some(DEFAULT_SYNC_REQUESTS_PER_MIN),
-        )
-    });
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(|ctx| {
+            warp_core::sync_queue::SyncQueue::<SyncTask>::new_with_rate_limit(
+                &ctx.background_executor(),
+                Some(DEFAULT_SYNC_REQUESTS_PER_MIN),
+            )
+        });
+    }
 
     ctx.add_singleton_model(|_| UserProfiles::new(restored_user_profiles));
 
@@ -2275,13 +2298,15 @@ pub(crate) fn initialize_app(
     // and before the UpdateManager models because they rely on the TeamTester model.
     ctx.add_singleton_model(TeamTesterStatus::new);
 
-    ctx.add_singleton_model(|ctx| {
-        TeamUpdateManager::new(
-            server_api_provider.as_ref(ctx).get_team_client(),
-            persistence_writer.sender(),
-            ctx,
-        )
-    });
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(|ctx| {
+            TeamUpdateManager::new(
+                server_api_provider.as_ref(ctx).get_team_client(),
+                persistence_writer.sender(),
+                ctx,
+            )
+        });
+    }
 
     ctx.add_singleton_model(|ctx| {
         UpdateManager::new(
@@ -2291,14 +2316,16 @@ pub(crate) fn initialize_app(
         )
     });
 
-    let toml_file_path = settings::user_preferences_toml_file_path();
-    ctx.add_singleton_model(move |ctx| {
-        initialize_cloud_preferences_syncer(
-            toml_file_path,
-            startup_toml_parse_error_for_syncer.as_deref(),
-            ctx,
-        )
-    });
+    if !FeatureFlag::WarpLite.is_enabled() {
+        let toml_file_path = settings::user_preferences_toml_file_path();
+        ctx.add_singleton_model(move |ctx| {
+            initialize_cloud_preferences_syncer(
+                toml_file_path,
+                startup_toml_parse_error_for_syncer.as_deref(),
+                ctx,
+            )
+        });
+    }
 
     // LogManager must be registered before any subsystem (e.g. MCP, LSP) that creates file-based loggers.
     ctx.add_singleton_model(|_| simple_logger::manager::LogManager::new());
@@ -2323,39 +2350,49 @@ pub(crate) fn initialize_app(
         )
     });
 
-    // MCPGalleryManager subscribes to UpdateManager so that it can be notified when gallery items are updated.
-    // The registration of this singleton must be after UpdateManager is registered.
-    ctx.add_singleton_model(MCPGalleryManager::new);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        // MCPGalleryManager subscribes to UpdateManager so that it can be notified when gallery items are updated.
+        // The registration of this singleton must be after UpdateManager is registered.
+        ctx.add_singleton_model(MCPGalleryManager::new);
+    }
 
-    // SkillManager is used to cache SKILL.md files for all active terminal views and their working directories
-    ctx.add_singleton_model(SkillManager::new);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        // SkillManager is used to cache SKILL.md files for all active terminal views and their working directories
+        ctx.add_singleton_model(SkillManager::new);
+    }
 
-    // CloudViewModel subscribes to UpdateManager so that it can be notified when objects are
-    // created on the server.
-    ctx.add_singleton_model(CloudViewModel::new);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        // CloudViewModel subscribes to UpdateManager so that it can be notified when objects are
+        // created on the server.
+        ctx.add_singleton_model(CloudViewModel::new);
 
-    // AIDocumentModel subscribes to UpdateManager so that it can be notified when notebooks are created on the server.
-    ctx.add_singleton_model(AIDocumentModel::new);
+        // AIDocumentModel subscribes to UpdateManager so that it can be notified when notebooks are created on the server.
+        ctx.add_singleton_model(AIDocumentModel::new);
 
-    // AgentConversationsModel subscribes to UpdateManager for RTC task updates.
-    ctx.add_singleton_model(AgentConversationsModel::new);
+        // AgentConversationsModel subscribes to UpdateManager for RTC task updates.
+        ctx.add_singleton_model(AgentConversationsModel::new);
+    }
 
     // ByoLlmAuthBannerSessionState tracks dismissal of the BYO LLM auth banner (e.g., AWS Bedrock login).
     ctx.add_singleton_model(ByoLlmAuthBannerSessionState::new);
 
-    ctx.add_singleton_model(ExportManager::new);
-    ctx.add_singleton_model(|ctx| NotebookManager::new(notebooks, ctx));
-    ctx.add_singleton_model(|_| CodeManager::default());
-    ctx.add_singleton_model(|_| OpenedFilesModel::new());
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(ExportManager::new);
+        ctx.add_singleton_model(|ctx| NotebookManager::new(notebooks, ctx));
+        ctx.add_singleton_model(|_| CodeManager::default());
+        ctx.add_singleton_model(|_| OpenedFilesModel::new());
+    }
     ctx.add_singleton_model(NotebookKeybindings::new);
     ctx.add_singleton_model(TerminalKeybindings::new);
     ctx.add_singleton_model(|_| ActiveSession::default());
-    ctx.add_singleton_model(|ctx| {
-        Listener::new(
-            server_api_provider.as_ref(ctx).get_cloud_objects_client(),
-            ctx,
-        )
-    });
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(|ctx| {
+            Listener::new(
+                server_api_provider.as_ref(ctx).get_cloud_objects_client(),
+                ctx,
+            )
+        });
+    }
 
     #[cfg(all(not(target_family = "wasm"), feature = "local_tty"))]
     {

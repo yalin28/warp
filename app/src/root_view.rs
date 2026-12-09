@@ -1895,7 +1895,7 @@ impl RootView {
             workspace_setting,
         };
 
-        let auth_onboarding_state = if auth_state.is_logged_in() {
+        let auth_onboarding_state = if FeatureFlag::WarpLite.is_enabled() || auth_state.is_logged_in() {
             AuthOnboardingState::Terminal(workspace_args.create_workspace(ctx))
         } else {
             cfg_if! {
@@ -2034,6 +2034,9 @@ impl RootView {
     /// (i.e. onboarding has completed or was not shown). Safe to call unconditionally — it is
     /// a no-op when still in a pre-terminal state.
     fn start_autoupdate_polling(&self, ctx: &mut ViewContext<Self>) {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return;
+        }
         if matches!(self.auth_onboarding_state, AuthOnboardingState::Terminal(_)) {
             AutoupdateState::handle(ctx).update(ctx, |state, ctx| state.start_polling(ctx));
         }

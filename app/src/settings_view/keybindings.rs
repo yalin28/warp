@@ -29,14 +29,13 @@ use crate::editor::{
     TextOptions,
 };
 use crate::keyboard::{UserDefinedKeybinding, write_custom_keybinding};
-use crate::localization;
 use crate::search_bar::SearchBar;
 use crate::settings::CloudPreferencesSettings;
 use crate::util::bindings::{
     CommandBinding, filter_bindings_including_keystroke, reset_keybinding_to_default,
     set_custom_keybinding,
 };
-use crate::{TelemetryEvent, send_telemetry_from_ctx, themes};
+use crate::{TelemetryEvent, localization, send_telemetry_from_ctx, themes};
 
 const FONT_DELTA: f32 = 2.;
 const CANCEL_SAVE_BUTTONS_SPACING: f32 = 4.0;

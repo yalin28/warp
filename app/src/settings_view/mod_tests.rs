@@ -82,9 +82,7 @@ fn warp_lite_hides_cloud_and_commercial_settings() {
     }
 
     let preserved = [
-        SettingsSection::Account,
         SettingsSection::Appearance,
-        SettingsSection::Features,
         SettingsSection::Keybindings,
         SettingsSection::Privacy,
         SettingsSection::About,

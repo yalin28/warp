@@ -20,6 +20,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "warp-oss"
 path = "src/bin/oss.rs"
+required-features = ["warp_lite"]
 test = false
 
 [[bin]]

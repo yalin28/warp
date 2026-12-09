@@ -193,6 +193,8 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "Tab indicators" => "标签页指示器",
         "Close button position" => "关闭按钮位置",
         "Vertical tabs" => "垂直标签页",
+        "Tab bar position: left sidebar" => "标签栏位置：左侧边栏",
+        "Use vertical tab layout" => "使用垂直标签栏布局",
         "Preserve active tab color" => "保留活动标签页颜色",
         "Terminal font" => "终端字体",
         "AI font" => "AI 字体",

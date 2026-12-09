@@ -9782,6 +9782,25 @@ impl Workspace {
     }
 
     fn user_menu_items(&self, app: &AppContext) -> Vec<MenuItem<WorkspaceAction>> {
+        if FeatureFlag::WarpLite.is_enabled() {
+            let mut items = vec![
+                MenuItemFields::new("Settings")
+                    .with_on_select_action(WorkspaceAction::ShowSettings)
+                    .into_item(),
+                MenuItemFields::new("Keyboard shortcuts")
+                    .with_on_select_action(WorkspaceAction::ToggleKeybindingsPage)
+                    .into_item(),
+                MenuItem::Separator,
+            ];
+            #[cfg(not(target_family = "wasm"))]
+            items.push(
+                MenuItemFields::new("View Warp logs")
+                    .with_on_select_action(WorkspaceAction::ViewLogs)
+                    .into_item(),
+            );
+            return items;
+        }
+
         let mut items = Vec::new();
         if !self.auth_state.is_anonymous_or_logged_out() {
             let name = self.auth_state.username_for_display().unwrap_or_default();

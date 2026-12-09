@@ -339,13 +339,24 @@ pub enum SettingsSection {
 fn is_warp_lite_hidden_settings_section(section: SettingsSection) -> bool {
     matches!(
         section,
-        SettingsSection::BillingAndUsage
+        SettingsSection::Account
+            | SettingsSection::BillingAndUsage
             | SettingsSection::CloudEnvironments
             | SettingsSection::WarpCloudAgentAPIKeys
             | SettingsSection::Teams
             | SettingsSection::Referrals
             | SettingsSection::SharedBlocks
+            | SettingsSection::Scripting
             | SettingsSection::WarpDrive
+            | SettingsSection::WarpAgent
+            | SettingsSection::AgentProfiles
+            | SettingsSection::AgentMCPServers
+            | SettingsSection::Knowledge
+            | SettingsSection::ThirdPartyCLIAgents
+            | SettingsSection::CodeIndexing
+            | SettingsSection::EditorAndCodeReview
+            | SettingsSection::Warpify
+            | SettingsSection::Features
     )
 }
 
