@@ -11,7 +11,7 @@ use warp_terminal::model::BlockId;
 use warpui::elements::Align;
 use warpui::prelude::{Empty, Vector2F};
 use warpui::{
-    AppContext, Element, EntityId, ModelHandle, SingletonEntity, ViewContext, ViewHandle,
+    AppContext, Element, ModelHandle, SingletonEntity, ViewContext, ViewHandle,
 };
 
 use super::loading_screen::{
@@ -26,7 +26,6 @@ use crate::ai::agent::{RenderableAIError, display_user_query_with_mode};
 use crate::ai::agent_sdk::driver::harness::auth_check_command_for;
 use crate::ai::ambient_agents::telemetry::{CloudAgentTelemetryEvent, CloudModeEntryPoint};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::conversation_details_panel::ConversationDetailsData;
 use crate::pane_group::TerminalViewResources;
 use crate::terminal::CLIAgent;
@@ -531,15 +530,7 @@ impl TerminalView {
             && is_shared_ambient_agent_session
     }
 
-    /// Syncs agent view for a live shared-session viewer of a non-oz cloud run, so every
-    /// viewer lands in the same agent-view chrome regardless of which entry point opened the
-    /// conversation. Called from two independent signals that race:
-    /// - `ViewerHarnessUpdated`: ambient model resolved the harness from the task fetch
-    /// - `apply_cli_agent_state_update`: CLI session synced on viewer join/reconnect
-    ///
-    /// Transcript viewer entry is handled directly in `load_data_into_transcript_viewer` so
-    /// the snapshot block exists before we retag — we intentionally do not trigger that path
-    /// here.
+    /// Returns the active conversation for a third-party cloud viewer.
     pub(crate) fn sync_agent_view_for_shared_third_party_viewer(
         &mut self,
         ctx: &mut ViewContext<Self>,
@@ -547,47 +538,10 @@ impl TerminalView {
         if !self.is_third_party_cloud_agent_viewer(ctx) {
             return None;
         }
-        if let Some(conversation_id) = self
-            .agent_view_controller
+        self.agent_view_controller
             .as_ref(ctx)
             .agent_view_state()
             .active_conversation_id()
-        {
-            return Some(conversation_id);
-        }
-        self.enter_agent_view_for_new_conversation(
-            None,
-            AgentViewEntryOrigin::ThirdPartyCloudAgent,
-            ctx,
-        );
-
-        let vehicle_conversation_id = self
-            .agent_view_controller
-            .as_ref(ctx)
-            .agent_view_state()
-            .active_conversation_id()?;
-
-        // Retag existing non-setup blocks so the harness content passes the agent view filter.
-        self.model
-            .lock()
-            .block_list_mut()
-            .attach_non_startup_blocks_to_conversation(vehicle_conversation_id);
-
-        // Retag rich content inserted in terminal mode (setup-commands summary, tombstone, …)
-        // so it stays visible under the vehicle conversation. Rich content with
-        // `agent_view_conversation_id == None` is hidden in full-screen agent view by
-        // `RichContentItem::should_hide_for_agent_view_state`.
-        let ids_to_retag: Vec<EntityId> = self
-            .rich_content_views
-            .iter()
-            .filter(|rc| rc.agent_view_conversation_id().is_none())
-            .map(|rc| rc.view_id())
-            .collect();
-        for view_id in ids_to_retag {
-            self.set_rich_content_agent_view_conversation_id(view_id, vehicle_conversation_id);
-        }
-
-        Some(vehicle_conversation_id)
     }
 
     /// Returns `true` when the block's command is the CLI for the run's configured
