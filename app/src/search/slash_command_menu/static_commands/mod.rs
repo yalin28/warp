@@ -199,9 +199,6 @@ pub struct StaticCommand {
     pub supported_surfaces: SlashCommandSurfaces,
     /// Specifies the requirements for this command to be available. See [`Availability`].
     pub availability: Availability,
-    /// Whether this command requires AI mode when executed.
-    /// If true, AI mode will be activated when the command is accepted.
-    pub auto_enter_ai_mode: bool,
     pub argument: Option<Argument>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
