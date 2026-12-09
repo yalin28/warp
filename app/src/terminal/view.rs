@@ -7152,11 +7152,6 @@ impl TerminalView {
         self.input.update(ctx, |input, ctx| {
             // Remove the @-trigger text (e.g. "@uncom") that was used to open the context menu.
             input.replace_at_symbol_with_text(&attachment_reference, ctx);
-            input.ensure_agent_mode_for_ai_features(
-                true,
-                Some(InputTypeAutoDetectionSource::AttachmentForcedAi),
-                ctx,
-            );
         });
 
         // Load the diff data asynchronously and complete the attachment when done
@@ -14885,22 +14880,14 @@ impl TerminalView {
             return;
         }
 
-        self.input.update(ctx, |input, ctx| {
-            match &prompt {
-                OnboardingQuery::TerminalCommand(text) => {
-                    input.replace_buffer_content(text, ctx);
-                }
-                OnboardingQuery::AgentPrompt(text) => {
-                    input.replace_buffer_content(text, ctx);
-                    // Force agent mode, overriding any shell lock
-                    input.ensure_agent_mode_for_ai_features(
-                        true,
-                        Some(InputTypeAutoDetectionSource::OnboardingAgentPrompt),
-                        ctx,
-                    );
-                }
-                _ => {}
+        self.input.update(ctx, |input, ctx| match &prompt {
+            OnboardingQuery::TerminalCommand(text) => {
+                input.replace_buffer_content(text, ctx);
             }
+            OnboardingQuery::AgentPrompt(text) => {
+                input.replace_buffer_content(text, ctx);
+            }
+            _ => {}
         });
 
         ctx.focus(callout_view);

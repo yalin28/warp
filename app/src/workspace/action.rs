@@ -497,8 +497,6 @@ pub enum WorkspaceAction {
     InsertInInput {
         content: String,
         replace_buffer: bool,
-        /// Whether to ensure agent mode is enabled when inserting content
-        ensure_agent_mode: bool,
     },
     OpenCloudAgentSetupGuide,
     /// Open the modal explaining Prompt Suggestions aren't available on the Free plan.

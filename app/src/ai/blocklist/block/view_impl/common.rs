@@ -2881,7 +2881,6 @@ pub fn render_code_output_section<A: Action>(
                             crate::workspace::WorkspaceAction::InsertInInput {
                                 content: insert_text,
                                 replace_buffer: false,
-                                ensure_agent_mode: false,
                             },
                         );
                     }))
@@ -2950,7 +2949,6 @@ pub fn render_code_output_section<A: Action>(
                                 crate::workspace::WorkspaceAction::InsertInInput {
                                     content: insert_text,
                                     replace_buffer: false,
-                                    ensure_agent_mode: false,
                                 },
                             );
                         }))
