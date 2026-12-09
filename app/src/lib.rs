@@ -18,7 +18,6 @@ mod code;
 mod code_review;
 mod coding_entrypoints;
 mod coding_panel_enablement_state;
-mod command_palette;
 mod completer;
 #[allow(dead_code)]
 mod context_chips;

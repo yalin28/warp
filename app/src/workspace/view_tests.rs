@@ -40,6 +40,7 @@ use crate::ai::outline::RepoOutlines;
 use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::ai::skills::SkillManager;
+use crate::changelog_model::ChangelogModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::context_chips::prompt::Prompt;
@@ -2729,19 +2730,7 @@ fn test_switch_focus_panels() {
             );
         });
 
-        // Shift focus from WD to the resource center when it is open.
-        workspace.update(&mut app, |view, ctx| {
-            view.current_workspace_state.is_resource_center_open = true;
-            view.focus_left_panel(ctx);
-        });
-        workspace.update(&mut app, |view, ctx| {
-            assert!(
-                view.resource_center_view.is_self_or_child_focused(ctx),
-                "Expected resource center to be focused"
-            );
-        });
-
-        // Shift focus from the resource center back to the terminal.
+        // Shift focus from the left panel back to the terminal.
         workspace.update(&mut app, |view, ctx| {
             view.focus_left_panel(ctx);
         });
@@ -2752,19 +2741,7 @@ fn test_switch_focus_panels() {
             );
         });
 
-        // Shift focus from the workspace to the resource center.
-        workspace.update(&mut app, |view, ctx| {
-            view.current_workspace_state.is_resource_center_open = true;
-            view.focus_right_panel(ctx);
-        });
-        workspace.update(&mut app, |view, ctx| {
-            assert!(
-                view.resource_center_view.is_self_or_child_focused(ctx),
-                "Expected resource center to be focused"
-            );
-        });
-
-        // Shift focus from the resource center back to the terminal.
+        // Shift focus from the workspace back to the terminal.
         workspace.update(&mut app, |view, ctx| {
             view.focus_right_panel(ctx);
         });

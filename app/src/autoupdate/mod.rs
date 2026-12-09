@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use channel_versions::{Changelog, VersionInfo};
+use channel_versions::VersionInfo;
 use warpui::accessibility::{AccessibilityContent, WarpA11yRole};
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity, ViewContext};
 
@@ -183,10 +183,6 @@ pub fn remove_old_executable() -> Result<()> {
 }
 
 pub(crate) fn check_and_report_update_errors(_ctx: &mut AppContext) {}
-
-pub async fn get_current_changelog(_server_api: Arc<ServerApi>) -> Result<Option<Changelog>> {
-    Ok(None)
-}
 
 pub fn is_incoming_version_past_current(_version: Option<&str>) -> bool {
     false
