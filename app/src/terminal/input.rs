@@ -5861,7 +5861,7 @@ impl Input {
 
     /// Executes a skill command.
     ///
-    /// This enters AI mode, resolves the skill from SkillManager, and submits it.
+    /// Resolves the skill from SkillManager and submits it.
     ///
     /// When `queued_query_id` is `Some`, this is the first send of a previously queued prompt:
     /// the input buffer is left alone (the user may have typed new input while the agent was
@@ -5930,21 +5930,6 @@ impl Input {
         if !is_queued_prompt {
             self.editor.update(ctx, |editor, ctx| {
                 editor.clear_buffer(ctx);
-            });
-        }
-
-        // Enter agent view if not already active
-        if FeatureFlag::AgentView.is_enabled()
-            && !self.agent_view_controller.as_ref(ctx).is_active()
-        {
-            self.agent_view_controller.update(ctx, |controller, ctx| {
-                let _ = controller.try_enter_agent_view(
-                    None,
-                    AgentViewEntryOrigin::SlashCommand {
-                        trigger: SlashCommandTrigger::input(),
-                    },
-                    ctx,
-                );
             });
         }
 

@@ -17,7 +17,6 @@ use crate::ai::blocklist::orchestration_topology::{
 use crate::features::FeatureFlag;
 use crate::terminal::TerminalModel;
 use crate::terminal::input::message_bar::Message;
-use crate::terminal::input::slash_commands::SlashCommandTrigger;
 /// Error returned when entering the agent view fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum EnterAgentViewError {
@@ -129,10 +128,6 @@ pub enum AgentViewEntryOrigin {
     Cli,
     /// Entered agent view via the headless TUI frontend.
     Tui,
-    /// Entered agent view by executing a slash command that requires agent mode.
-    SlashCommand {
-        trigger: SlashCommandTrigger,
-    },
     SlashInit,
     CreateEnvironment,
     /// Entered agent view from the new-conversation keybinding.
@@ -204,9 +199,6 @@ impl AgentViewEntryOrigin {
             AgentViewEntryOrigin::Input {
                 was_prompt_autodetected,
             } if *was_prompt_autodetected => AutoTriggerBehavior::Always,
-            AgentViewEntryOrigin::SlashCommand { trigger } if !trigger.is_keybinding() => {
-                AutoTriggerBehavior::Always
-            }
             AgentViewEntryOrigin::Cli => AutoTriggerBehavior::Always,
             AgentViewEntryOrigin::AcceptedPromptSuggestion => AutoTriggerBehavior::Always,
             AgentViewEntryOrigin::LinearDeepLink => AutoTriggerBehavior::Never,
