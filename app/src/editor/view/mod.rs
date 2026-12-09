@@ -3,9 +3,6 @@ mod figma_utils;
 mod model;
 mod movement;
 mod snapshot;
-#[cfg(feature = "voice_input")]
-mod voice;
-
 use core::f32;
 use std::borrow::Cow;
 use std::cmp::{self, Ordering};
@@ -64,7 +61,6 @@ use warpui::elements::{
 };
 use warpui::fonts::{Cache as FontCache, FamilyId, Properties, Weight};
 use warpui::keymap::{EditableBinding, FixedBinding, Keystroke, PerPlatformKeystroke};
-use warpui::platform::keyboard::KeyCode;
 use warpui::platform::{Cursor, FilePickerConfiguration, OperatingSystem};
 use warpui::text::TextBuffer;
 use warpui::text::word_boundaries::WordBoundariesPolicy;
@@ -1408,10 +1404,7 @@ pub enum BaselinePositionComputationMethod {
     Default,
 }
 
-// Re-export voice transcription types for backwards compatibility
 use warp_errors::report_error;
-
-pub use crate::voice::transcriber::{Transcriber, VoiceTranscriber};
 
 /// Similar to [`ImageContext`], but contains un-processed and un-resized image data.
 #[derive(Clone)]
@@ -4965,15 +4958,6 @@ impl EditorView {
                 }
             }),
         );
-    }
-
-    fn voice_input_toggle_key_code(&self, ctx: &AppContext) -> Option<KeyCode> {
-        let ai_settings_handle = &AISettings::handle(ctx);
-        ai_settings_handle
-            .as_ref(ctx)
-            .voice_input_toggle_key
-            .value()
-            .to_key_code()
     }
 
     pub fn attach_files(&mut self, ctx: &mut ViewContext<Self>) {
@@ -8713,7 +8697,6 @@ impl View for EditorView {
             local_selection_data,
             remote_selections_data,
             self.cursor_display_override,
-            self.voice_input_toggle_key_code(ctx),
         )
         .with_input_editor_icons(
             &self.accept_autosuggestion_keybinding_view,
