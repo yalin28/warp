@@ -399,8 +399,6 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "View latest changelog" => "查看最新更新日志",
         "Toggle Warp AI" => "切换 Warp AI",
         "Edit Prompt" => "编辑提示词",
-        "Attach Selected Block as Agent Context" => "将选中块附加为 Agent 上下文",
-        "Attach Selected Text as Agent Context" => "将选中文本附加为 Agent 上下文",
         "Write current codebase index snapshot" => "写入当前代码库索引快照",
         "Initiate project for warp" => "为 Warp 初始化项目",
         "Add current folder as project" => "将当前文件夹添加为项目",

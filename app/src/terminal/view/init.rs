@@ -7,7 +7,7 @@ use warpui::platform::OperatingSystem;
 use warpui::units::IntoLines;
 
 use super::{
-    AgentOnboardingVersion, AskAISource, ContextMenuAction, OnboardingIntention, OnboardingVersion,
+    AgentOnboardingVersion, OnboardingIntention, OnboardingVersion,
     TerminalAction,
 };
 use crate::ai::blocklist::agent_view::{
@@ -742,49 +742,6 @@ pub fn init(app: &mut AppContext) {
                 & !id!("IMEOpen")
                 & !id!("ActiveBlockTextSelection")
                 & !id!("AltScreen"),
-        ),
-    ]);
-
-    app.register_editable_bindings([
-        EditableBinding::new(
-            "terminal:ask_ai_assistant",
-            BindingDescription::new("Attach Selected Block as Agent Context")
-                .with_custom_description(
-                    bindings::MAC_MENUS_CONTEXT,
-                    "Attach Selection as Agent Context",
-                ),
-            TerminalAction::ContextMenu(ContextMenuAction::AskAI(AskAISource::SelectedBlocks)),
-        )
-        .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
-        .with_custom_action(CustomAction::AttachSelectionAsAgentModeContext)
-        .with_group(bindings::BindingGroup::WarpAi.as_str())
-        // When possible, prioritize the text selection action over attaching a block as
-        // context.
-        .with_context_predicate(
-            id!("Terminal")
-                & ne!("TerminalView_BlockSelectionCardinality", "None")
-                & !id!("ActiveBlockTextSelection")
-                & !id!("ActiveAltScreenSelection")
-                & id!(flags::IS_ANY_AI_ENABLED),
-        ),
-        EditableBinding::new(
-            "terminal:ask_ai_assistant",
-            BindingDescription::new("Attach Selected Text as Agent Context")
-                .with_custom_description(
-                    bindings::MAC_MENUS_CONTEXT,
-                    "Attach Selection as Agent Context",
-                ),
-            TerminalAction::ContextMenu(ContextMenuAction::AskAI(
-                AskAISource::SelectedTerminalText,
-            )),
-        )
-        .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
-        .with_custom_action(CustomAction::AttachSelectionAsAgentModeContext)
-        .with_group(bindings::BindingGroup::WarpAi.as_str())
-        .with_context_predicate(
-            id!("Terminal")
-                & (id!("ActiveBlockTextSelection") | id!("ActiveAltScreenSelection"))
-                & id!(flags::IS_ANY_AI_ENABLED),
         ),
     ]);
 
