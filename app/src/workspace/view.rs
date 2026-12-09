@@ -15296,7 +15296,7 @@ impl Workspace {
             .transpose()?;
         let handoff_target = self.prepare_handoff_target(&source_view, ctx);
         let Some((new_pane_view, model_handle)) =
-            handoff_target.update(ctx, |view, ctx| view.start_cloud_mode(None, ctx))
+            handoff_target.update(ctx, |view, ctx| view.start_cloud_mode(ctx))
         else {
             anyhow::bail!("failed to open cloud pane for handoff");
         };

@@ -589,11 +589,9 @@ impl TerminalView {
     }
 
     /// Start a cloud mode session nested under this one, pushing a new pane onto this view's
-    /// pane_stack and returning the pushed view + model handle. The new pane enters setup mode
-    /// with `initial_prompt` (if any) pre-filled in the input.
+    /// pane_stack and returning the pushed view + model handle.
     pub(crate) fn start_cloud_mode(
         &mut self,
-        initial_prompt: Option<String>,
         ctx: &mut ViewContext<Self>,
     ) -> Option<(ViewHandle<TerminalView>, ModelHandle<AmbientAgentViewModel>)> {
         let resources = TerminalViewResources {
@@ -674,9 +672,8 @@ impl TerminalView {
         });
 
         let pane_config = self.pane_configuration.clone();
-        terminal_view.update(ctx, |view, ctx| {
+        terminal_view.update(ctx, |view, _ctx| {
             view.set_pane_configuration(pane_config);
-            view.enter_ambient_agent_setup(initial_prompt, ctx);
         });
 
         let Some(pane_stack) = self.pane_stack.clone() else {

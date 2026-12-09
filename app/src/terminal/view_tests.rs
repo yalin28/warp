@@ -2996,29 +2996,6 @@ fn register_test_cloud_environment(app: &mut App) -> SyncId {
 }
 
 #[test]
-fn fresh_cloud_mode_setup_enters_agent_view_when_view_pending() {
-    App::test((), |mut app| async move {
-        initialize_app_for_terminal_view(&mut app);
-        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
-        let _cloud_mode = FeatureFlag::CloudMode.override_enabled(true);
-
-        let terminal = add_window_with_cloud_mode_terminal(&mut app);
-
-        terminal.update(&mut app, |view, ctx| {
-            view.model
-                .lock()
-                .set_shared_session_status(SharedSessionStatus::ViewPending);
-
-            assert!(!view.agent_view_controller().as_ref(ctx).is_active());
-            view.enter_ambient_agent_setup(Some("write the tests".to_string()), ctx);
-
-            assert!(view.agent_view_controller().as_ref(ctx).is_active());
-            assert_eq!(view.input().as_ref(ctx).buffer_text(ctx), "write the tests");
-        });
-    });
-}
-
-#[test]
 fn shared_third_party_viewer_sync_enters_agent_view_and_retags_existing_block() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
@@ -3392,7 +3369,6 @@ fn cloud_mode_failed_keeps_queued_query_above_tombstone_and_hides_input() {
             view.model
                 .lock()
                 .set_shared_session_status(SharedSessionStatus::ViewPending);
-            view.enter_ambient_agent_setup(None, ctx);
             view.insert_cloud_mode_queued_user_query_block("queued prompt".to_string(), ctx);
             assert!(has_pending_user_query_block(view));
             let pending_query_view_id = view
