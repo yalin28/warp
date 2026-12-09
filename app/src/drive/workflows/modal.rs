@@ -161,7 +161,7 @@ pub enum WorkflowModalAction {
 pub enum WorkflowModalEvent {
     Close,
     UpdatedWorkflow(SyncId),
-    ViewInWarpDrive(WarpDriveItemId),
+    ViewInWarpDrive,
 }
 
 /// A grouping of various error states the modal can be in. Any of these being
@@ -379,25 +379,6 @@ impl WorkflowModal {
         })
     }
 
-    /// Opens the modal with no preexisting workflow.
-    /// This represents the creation experience; saving this workflow will add
-    /// a new one to the space specified.
-    pub fn open_with_new(
-        &mut self,
-        owner: Owner,
-        initial_folder_id: Option<SyncId>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.is_open = true;
-        self.initial_folder_id = initial_folder_id;
-        self.owner = Some(owner);
-        self.workflow_id = None;
-        self.compute_breadcrumbs(ctx);
-        self.all_workflow_enums =
-            workflow_arg_type_helpers::load_workflow_enums_with_owner(owner, ctx);
-        ctx.notify();
-    }
-
     /// Populate the modal with the data of a [`Workflow`] struct
     #[allow(dead_code)]
     fn populate(&mut self, workflow: Workflow, ctx: &mut ViewContext<Self>) {
@@ -576,8 +557,8 @@ impl WorkflowModal {
         title_is_empty && description_is_empty && content_is_empty
     }
 
-    fn view_in_warp_drive(&mut self, id: WarpDriveItemId, ctx: &mut ViewContext<Self>) {
-        ctx.emit(WorkflowModalEvent::ViewInWarpDrive(id));
+    fn view_in_warp_drive(&mut self, ctx: &mut ViewContext<Self>) {
+        ctx.emit(WorkflowModalEvent::ViewInWarpDrive);
         self.close(false /* force */, ctx);
         self.clicked_breadcrumb = None;
     }
@@ -1808,8 +1789,8 @@ impl TypedActionView for WorkflowModal {
             WorkflowModalAction::CloseUnsavedChangesDialog => self.hide_unsaved_changes_dialog(ctx),
             WorkflowModalAction::ForceClose => {
                 self.close(true, ctx);
-                if let Some(id) = self.clicked_breadcrumb {
-                    self.view_in_warp_drive(id, ctx);
+                if self.clicked_breadcrumb.is_some() {
+                    self.view_in_warp_drive(ctx);
                 }
             }
             WorkflowModalAction::ViewInWarpDrive(id) => {
@@ -1818,7 +1799,7 @@ impl TypedActionView for WorkflowModal {
                     self.show_unsaved_changes_dialog(ctx);
                     return;
                 }
-                self.view_in_warp_drive(*id, ctx)
+                self.view_in_warp_drive(ctx)
             }
             WorkflowModalAction::OpenOverflowMenu => self.open_overflow_menu(ctx),
             WorkflowModalAction::CopyObjectToClipboard => self.copy_object_to_clipboard(ctx),

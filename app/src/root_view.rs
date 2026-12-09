@@ -34,8 +34,8 @@ use crate::autoupdate::AutoupdateState;
 use crate::changelog_model::ChangelogRequestType;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType};
-use crate::drive::items::WarpDriveItemId;
-use crate::drive::{CloudObjectTypeAndId, OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
+use crate::drive::{OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
+use crate::env_vars::manager::EnvVarCollectionSource;
 use crate::features::FeatureFlag;
 use crate::interval_timer::IntervalTimer;
 use crate::launch_configs::launch_config;
@@ -1721,29 +1721,21 @@ impl RootView {
             match arg.object_type {
                 ObjectType::Notebook => {
                     handle.update(ctx, |workspace, ctx| {
-                        let initialized_section_states =
-                            workspace.has_warp_drive_initialized_sections(ctx);
-                        let notebook_id = SyncId::ServerId(arg.server_id);
-                        let settings = arg.settings.clone();
-                        let _ = ctx.spawn(initialized_section_states, move |workspace, _, ctx| {
-                            workspace.open_notebook(
-                                &NotebookSource::Existing(notebook_id),
-                                &settings,
-                                ctx,
-                                false,
-                            );
-                        });
+                        workspace.open_notebook(
+                            &NotebookSource::Existing(SyncId::ServerId(arg.server_id)),
+                            &arg.settings,
+                            ctx,
+                            false,
+                        );
                     });
                 }
                 ObjectType::Workflow => {
                     handle.update(ctx, |workspace, ctx| {
-                        let initialized_section_states =
-                            workspace.has_warp_drive_initialized_sections(ctx);
-                        let workflow_id = SyncId::ServerId(arg.server_id);
-                        let settings = arg.settings.clone();
-                        let _ = ctx.spawn(initialized_section_states, move |workspace, _, ctx| {
-                            workspace.open_workflow_from_intent(workflow_id, &settings, ctx);
-                        });
+                        workspace.open_workflow_from_intent(
+                            SyncId::ServerId(arg.server_id),
+                            &arg.settings,
+                            ctx,
+                        );
                     });
                 }
                 ObjectType::GenericStringObject(GenericStringObjectFormat::Json(
@@ -1754,18 +1746,12 @@ impl RootView {
                         return false;
                     }
 
-                    let item_id =
-                        WarpDriveItemId::Object(CloudObjectTypeAndId::from_generic_string_object(
-                            GenericStringObjectFormat::Json(JsonObjectType::EnvVarCollection),
-                            SyncId::ServerId(arg.server_id),
-                        ));
-
                     handle.update(ctx, |workspace, ctx| {
-                        let initialized_section_states =
-                            workspace.has_warp_drive_initialized_sections(ctx);
-                        let _ = ctx.spawn(initialized_section_states, move |workspace, _, ctx| {
-                            workspace.view_in_and_focus_warp_drive(item_id, ctx);
-                        });
+                        workspace.open_env_var_collection(
+                            &EnvVarCollectionSource::Existing(SyncId::ServerId(arg.server_id)),
+                            false,
+                            ctx,
+                        );
                     });
                 }
                 ObjectType::Folder => {
@@ -1773,17 +1759,6 @@ impl RootView {
                         display_object_missing_error_in_window(ctx.window_id(), ctx);
                         return false;
                     }
-
-                    let item_id = WarpDriveItemId::Object(CloudObjectTypeAndId::Folder(
-                        SyncId::ServerId(arg.server_id),
-                    ));
-                    handle.update(ctx, |workspace, ctx| {
-                        let initialized_section_states =
-                            workspace.has_warp_drive_initialized_sections(ctx);
-                        let _ = ctx.spawn(initialized_section_states, move |workspace, _, ctx| {
-                            workspace.view_in_and_focus_warp_drive(item_id, ctx);
-                        });
-                    });
                 }
                 _ => {
                     log::info!(
