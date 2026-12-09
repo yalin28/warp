@@ -1235,11 +1235,7 @@ fn completed_shared_session_child_with_edit_access_uses_continuation_pane() {
             merged.set_server_metadata(test_server_conversation_metadata(Some(task_id)));
 
             let loading_pane_id = panes
-                .create_child_loading_placeholder(
-                    child,
-                    AgentViewEntryOrigin::SharedSessionSelection,
-                    ctx,
-                )
+                .create_child_loading_placeholder(child, ctx)
                 .expect("viewer child loading pane");
             panes.replace_child_loading_with_continuation_pane(
                 loading_pane_id,

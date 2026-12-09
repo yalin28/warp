@@ -15,7 +15,6 @@ use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::task::AmbientAgentTask;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::orchestration_event_streamer::agent_task_harness;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::features::FeatureFlag;
@@ -524,11 +523,7 @@ impl PaneGroup {
         } else {
             // Viewer and owner children take separate dispatches.
             if child_conversation.is_viewing_shared_session() {
-                let _ = self.create_child_loading_placeholder(
-                    child_conversation,
-                    AgentViewEntryOrigin::SharedSessionSelection,
-                    ctx,
-                );
+                let _ = self.create_child_loading_placeholder(child_conversation, ctx);
                 return;
             }
             if child_conversation.is_remote_child() {
@@ -578,12 +573,6 @@ impl PaneGroup {
                         RestoredAIConversation::new(child_conversation),
                         true,
                         RestoreConversationEntryBehavior::PreserveAgentViewState,
-                        ctx,
-                    );
-                    terminal_view.enter_agent_view(
-                        None,
-                        Some(child_id),
-                        AgentViewEntryOrigin::ChildAgent,
                         ctx,
                     );
                 });
@@ -688,12 +677,6 @@ impl PaneGroup {
                 RestoredAIConversation::new(child_conversation),
                 true,
                 RestoreConversationEntryBehavior::PreserveAgentViewState,
-                ctx,
-            );
-            terminal_view.enter_agent_view(
-                None,
-                Some(child_conversation_id),
-                AgentViewEntryOrigin::SharedSessionSelection,
                 ctx,
             );
             // Shared-session viewer is `is_cloud_mode=false`, so

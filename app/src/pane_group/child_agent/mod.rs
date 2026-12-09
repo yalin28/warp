@@ -14,7 +14,6 @@ use crate::ai::agent::RenderableAIError;
 use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::attachment_utils::attachments_download_dir;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::{
     BlocklistAIHistoryModel, StartAgentRequestId, inherit_child_agent_settings,
 };
@@ -162,9 +161,8 @@ fn create_error_child_agent_conversation_context(
     parent_conversation_id: AIConversationId,
     orchestration_harness: Option<Harness>,
     ctx: &mut ViewContext<PaneGroup>,
-) -> Option<(Option<ViewHandle<TerminalView>>, EntityId, AIConversationId)> {
+) -> Option<(EntityId, AIConversationId)> {
     if let Some(HiddenChildAgentConversation {
-        terminal_view,
         terminal_view_id,
         conversation_id,
         ..
@@ -181,7 +179,7 @@ fn create_error_child_agent_conversation_context(
         },
         ctx,
     ) {
-        return Some((Some(terminal_view), terminal_view_id, conversation_id));
+        return Some((terminal_view_id, conversation_id));
     }
 
     let parent_terminal_view = group.terminal_view_from_pane_id(parent_pane_id, ctx)?;
@@ -193,7 +191,7 @@ fn create_error_child_agent_conversation_context(
         orchestration_harness,
         ctx,
     );
-    Some((None, parent_terminal_view_id, conversation_id))
+    Some((parent_terminal_view_id, conversation_id))
 }
 
 pub(crate) fn create_error_child_agent_conversation(
@@ -209,16 +207,14 @@ pub(crate) fn create_error_child_agent_conversation(
         orchestration_harness,
         error_message,
     } = request;
-    let Some((terminal_view, terminal_view_id, conversation_id)) =
-        create_error_child_agent_conversation_context(
-            group,
-            parent_pane_id,
-            name,
-            parent_conversation_id,
-            orchestration_harness,
-            ctx,
-        )
-    else {
+    let Some((terminal_view_id, conversation_id)) = create_error_child_agent_conversation_context(
+        group,
+        parent_pane_id,
+        name,
+        parent_conversation_id,
+        orchestration_harness,
+        ctx,
+    ) else {
         report_error!(
             "Failed to surface local child harness error for parent conversation",
             extra: {
@@ -238,17 +234,6 @@ pub(crate) fn create_error_child_agent_conversation(
             );
         });
     }
-    if let Some(terminal_view) = terminal_view {
-        terminal_view.update(ctx, |terminal_view, ctx| {
-            terminal_view.enter_agent_view(
-                None,
-                Some(conversation_id),
-                AgentViewEntryOrigin::ChildAgent,
-                ctx,
-            );
-        });
-    }
-
     BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, ctx| {
         history_model.update_conversation_status_with_error(
             terminal_view_id,

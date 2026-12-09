@@ -11,7 +11,6 @@ use crate::ai::ambient_agents::{
     AmbientAgentLiveSessionState, AmbientAgentTask, AmbientAgentTaskId,
 };
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::history_model::CloudConversationData;
 use crate::pane_group::{
     AmbientAgentViewModelHandleExt, PaneGroup, PaneId, TerminalPane, TerminalViewResources,
@@ -138,11 +137,7 @@ impl PaneGroup {
             // cloud-agent composing zero state, and register for a re-drive
             // once the task fetch lands.
             if self
-                .create_child_loading_placeholder(
-                    child_conversation,
-                    AgentViewEntryOrigin::CloudAgent,
-                    ctx,
-                )
+                .create_child_loading_placeholder(child_conversation, ctx)
                 .is_none()
             {
                 return;
@@ -198,13 +193,7 @@ impl PaneGroup {
                     .get(&child_id)
                     .copied()
                     .filter(|pane_id| self.has_pane_id(*pane_id))
-                    .or_else(|| {
-                        self.create_child_loading_placeholder(
-                            child_conversation,
-                            AgentViewEntryOrigin::CloudAgent,
-                            ctx,
-                        )
-                    });
+                    .or_else(|| self.create_child_loading_placeholder(child_conversation, ctx));
                 let Some(pane_id) = pane_id else {
                     return;
                 };
@@ -220,11 +209,7 @@ impl PaneGroup {
                     .get(&child_id)
                     .is_some_and(|pane_id| self.has_pane_id(*pane_id))
                 {
-                    let _ = self.create_child_loading_placeholder(
-                        child_conversation,
-                        AgentViewEntryOrigin::CloudAgent,
-                        ctx,
-                    );
+                    let _ = self.create_child_loading_placeholder(child_conversation, ctx);
                 }
                 self.pending_child_hydrations.insert(task_id, child_id);
                 self.ensure_pending_ambient_restoration_subscription(ctx);
@@ -307,12 +292,6 @@ impl PaneGroup {
                 RestoredAIConversation::new(child_conversation),
                 true,
                 RestoreConversationEntryBehavior::PreserveAgentViewState,
-                ctx,
-            );
-            terminal_view.enter_agent_view(
-                None,
-                Some(child_id),
-                AgentViewEntryOrigin::CloudAgent,
                 ctx,
             );
             if let Some(ambient_agent_view_model) =
@@ -565,7 +544,6 @@ impl PaneGroup {
     pub(in crate::pane_group) fn create_child_loading_placeholder(
         &mut self,
         child_conversation: AIConversation,
-        origin: AgentViewEntryOrigin,
         ctx: &mut ViewContext<Self>,
     ) -> Option<PaneId> {
         let child_id = child_conversation.id();
@@ -600,8 +578,6 @@ impl PaneGroup {
             return None;
         }
 
-        // Entering agent view is what makes the pill bar render; the loading
-        // view keeps the output area a spinner until hydration completes.
         loading_view.update(ctx, |terminal_view, ctx| {
             terminal_view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(child_conversation),
@@ -609,7 +585,6 @@ impl PaneGroup {
                 RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
-            terminal_view.enter_agent_view(None, Some(child_id), origin, ctx);
         });
 
         self.child_agent_panes.insert(child_id, new_pane_id.into());
@@ -762,12 +737,6 @@ impl PaneGroup {
                 RestoredAIConversation::new(child_conversation),
                 true,
                 RestoreConversationEntryBehavior::PreserveAgentViewState,
-                ctx,
-            );
-            terminal_view.enter_agent_view(
-                None,
-                Some(child_id),
-                AgentViewEntryOrigin::CloudAgent,
                 ctx,
             );
             restored = terminal_view

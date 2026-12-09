@@ -30,7 +30,7 @@ use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::task::normalize_orchestrator_agent_name;
 #[cfg(feature = "local_fs")]
 use crate::ai::blocklist::BlocklistAIHistoryEvent;
-use crate::ai::blocklist::agent_view::{AgentViewControllerEvent, AgentViewEntryOrigin};
+use crate::ai::blocklist::agent_view::AgentViewControllerEvent;
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, StartAgentRequest};
 #[cfg(not(target_family = "wasm"))]
@@ -1688,13 +1688,6 @@ fn launch_local_no_harness_child(
                                     ctx,
                                 );
                             });
-
-                        terminal_view.enter_agent_view(
-                            None,
-                            Some(conversation_id),
-                            AgentViewEntryOrigin::ChildAgent,
-                            ctx,
-                        );
                     });
                 }
                 _ => {
@@ -1836,12 +1829,6 @@ fn launch_local_harness_child(
 
                         new_terminal_view.update(ctx, |terminal_view, ctx| {
                             terminal_view.execute_command_or_set_pending(&command, ctx);
-                            terminal_view.enter_agent_view(
-                                None,
-                                Some(conversation_id),
-                                AgentViewEntryOrigin::ChildAgent,
-                                ctx,
-                            );
                         });
                     }
                     _ => {
@@ -1969,12 +1956,6 @@ fn launch_remote_child(
     };
 
     new_terminal_view.update(ctx, |terminal_view, ctx| {
-        terminal_view.enter_agent_view(
-            None,
-            Some(conversation_id),
-            AgentViewEntryOrigin::CloudAgent,
-            ctx,
-        );
         if let Some(ambient_agent_view_model) = terminal_view.ambient_agent_view_model() {
             ambient_agent_view_model.update(ctx, |model, ctx| {
                 model.set_conversation_id(Some(conversation_id));
