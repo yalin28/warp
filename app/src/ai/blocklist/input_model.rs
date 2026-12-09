@@ -48,8 +48,6 @@ pub enum InputTypeAutoDetectionSource {
     AgentQueryAutosuggestionAccepted,
     /// Empty-buffer conversation context render forced AI so conversation context renders.
     ConversationContextRender,
-    /// "Continue conversation" button forced AI mode.
-    ContinueConversation,
     /// Onboarding tutorial agent prompt forced AI mode.
     OnboardingAgentPrompt,
     /// Locking the input for a CLI subagent's terminal-control handoff.

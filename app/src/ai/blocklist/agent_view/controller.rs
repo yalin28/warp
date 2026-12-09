@@ -169,7 +169,6 @@ pub enum AgentViewEntryOrigin {
     // that their callsites are actually gated on `AgentView` being disabled. Once `AgentView` is
     // launched, those callsites for updating the selected conversation will be removed along with
     // these variants.
-    ContinueConversationButton,
     ViewPassiveCodeDiffDetails,
     ResumeConversationButton,
 }
