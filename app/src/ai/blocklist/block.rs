@@ -4279,21 +4279,6 @@ impl AIBlock {
             return false;
         };
 
-        if FeatureFlag::AgentView.is_enabled()
-            && self
-                .agent_view_controller
-                .update(ctx, |controller, ctx| {
-                    controller.try_enter_agent_view(
-                        Some(self.client_ids.conversation_id),
-                        AgentViewEntryOrigin::AcceptedUnitTestSuggestion,
-                        ctx,
-                    )
-                })
-                .is_err()
-        {
-            return false;
-        }
-
         let action_id = view.as_ref(ctx).action_id().clone();
 
         self.action_model.update(ctx, |action_model, ctx| {

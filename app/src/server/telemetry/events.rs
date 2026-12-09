@@ -1023,7 +1023,6 @@ pub enum TelemetryAgentViewEntryOrigin {
     SharedSessionSelection,
     AgentRequestedNewConversation,
     AcceptedPromptSuggestion,
-    AcceptedUnitTestSuggestion,
     AcceptedPassiveCodeDiff,
     InlineCodeReview,
     AmbientAgent,
@@ -1067,7 +1066,6 @@ impl From<AgentViewEntryOrigin> for TelemetryAgentViewEntryOrigin {
                 Self::AgentRequestedNewConversation
             }
             AgentViewEntryOrigin::AcceptedPromptSuggestion => Self::AcceptedPromptSuggestion,
-            AgentViewEntryOrigin::AcceptedUnitTestSuggestion => Self::AcceptedUnitTestSuggestion,
             AgentViewEntryOrigin::AcceptedPassiveCodeDiff => Self::AcceptedPassiveCodeDiff,
             AgentViewEntryOrigin::InlineCodeReview => Self::InlineCodeReview,
             AgentViewEntryOrigin::CloudAgent => Self::AmbientAgent,
