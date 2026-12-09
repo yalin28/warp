@@ -2081,9 +2081,6 @@ impl TypedActionView for BillingAndUsagePageV2View {
             BillingAndUsagePageAction::OpenWorkspaceAdminPanel => {
                 super::admin_actions::AdminActions::open_workspace_admin_panel(ctx);
             }
-            BillingAndUsagePageAction::SignupAnonymousUser => {
-                ctx.emit(BillingAndUsagePageEvent::SignupAnonymousUser);
-            }
             // Not applicable in v2
             BillingAndUsagePageAction::UpdateUsageBasedPricingSettings { .. }
             | BillingAndUsagePageAction::ShowOverageLimitModal => {}

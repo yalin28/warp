@@ -453,7 +453,6 @@ pub enum WorkspaceAction {
         position: Vector2F,
     },
     Reauth,
-    SignupAnonymousUser,
     SignInAnonymousWebUser,
     OpenLink(String),
     /// On WASM, opens a given URL in the desktop Warp app (if installed) or redirects to download page.
@@ -1116,7 +1115,6 @@ impl WorkspaceAction {
             | OpenHeaderToolbarEditor
             | ShowHeaderToolbarContextMenu { .. }
             | Reauth
-            | SignupAnonymousUser
             | OpenLink(_)
             | OpenShareSessionModal(_)
             | StopSharingSessionFromTabMenu { .. }

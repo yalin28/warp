@@ -16,7 +16,7 @@ use warpui::elements::{
 };
 use warpui::fonts::Weight;
 use warpui::ui_components::button::ButtonVariant;
-use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
+use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{
     AppContext, Entity, EventContext, FocusContext, SingletonEntity, TypedActionView, View,
     ViewContext, ViewHandle,
@@ -35,10 +35,7 @@ use crate::ui_components::blended_colors;
 use crate::view_components::ToastFlavor;
 use crate::{safe_info, send_telemetry_from_ctx};
 
-const HEADER_FONT_SIZE: f32 = 18.;
-const HEADER_MARGIN_BOTTOM: f32 = 32.;
 const HEADER_TEXT: &str = "Invite a friend to Warp";
-const ANONYMOUS_USER_HEADER_TEXT: &str = "Sign up to participate in Warp's referral program";
 
 const INVITE_FIELD_LABEL_BOTTOM_MARGIN: f32 = 8.;
 
@@ -109,11 +106,9 @@ enum ApiState {
 pub enum ReferralsPageAction {
     CopyLink,
     SendEmailInvite,
-    SignupAnonymousUser,
 }
 
 pub enum ReferralsPageEvent {
-    SignupAnonymousUser,
     FocusModal,
     ShowToast {
         message: String,
@@ -432,9 +427,6 @@ impl TypedActionView for ReferralsPageView {
         match action {
             ReferralsPageAction::CopyLink => self.copy_link(ctx),
             ReferralsPageAction::SendEmailInvite => self.send_email_invite(ctx),
-            ReferralsPageAction::SignupAnonymousUser => {
-                ctx.emit(ReferralsPageEvent::SignupAnonymousUser)
-            }
         }
     }
 }
@@ -478,7 +470,6 @@ fn validate_email(email: &str) -> anyhow::Result<(), EmailValidationError> {
 struct ReferralsWidget {
     copy_link_mouse_state: MouseStateHandle,
     send_email_mouse_state: MouseStateHandle,
-    sign_up_button_mouse_state: MouseStateHandle,
     term_docs_highlighted_hyperlink: HighlightedHyperlink,
 }
 
@@ -494,7 +485,7 @@ impl ReferralsWidget {
             .is_anonymous_or_logged_out();
 
         let invite_or_signup_section = if is_anonymous {
-            self.render_signup_section(appearance)
+            Flex::column().finish()
         } else {
             self.render_send_invite_section(view, appearance)
         };
@@ -623,54 +614,6 @@ impl ReferralsWidget {
             .with_child(self.render_link_row(view, appearance))
             .with_child(self.render_label("Email", appearance))
             .with_child(self.render_email_row(view, appearance))
-            .finish()
-    }
-
-    fn render_signup_section(&self, appearance: &Appearance) -> Box<dyn Element> {
-        let button_styles = UiComponentStyles {
-            font_size: Some(14.),
-            font_weight: Some(Weight::Semibold),
-            border_radius: Some(CornerRadius::with_all(Radius::Pixels(4.))),
-            padding: Some(Coords {
-                top: 12.,
-                bottom: 12.,
-                left: 40.,
-                right: 40.,
-            }),
-            ..Default::default()
-        };
-
-        let sign_up_button = appearance
-            .ui_builder()
-            .button(
-                ButtonVariant::Accent,
-                self.sign_up_button_mouse_state.clone(),
-            )
-            .with_style(button_styles)
-            .with_text_label("Sign up".to_owned())
-            .build()
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(ReferralsPageAction::SignupAnonymousUser);
-            })
-            .finish();
-
-        Flex::column()
-            .with_child(
-                Container::new(
-                    appearance
-                        .ui_builder()
-                        .span(ANONYMOUS_USER_HEADER_TEXT)
-                        .with_style(UiComponentStyles {
-                            font_size: Some(HEADER_FONT_SIZE),
-                            ..Default::default()
-                        })
-                        .build()
-                        .finish(),
-                )
-                .with_margin_bottom(HEADER_MARGIN_BOTTOM)
-                .finish(),
-            )
-            .with_child(Flex::row().with_child(sign_up_button).finish())
             .finish()
     }
 

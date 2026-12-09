@@ -255,7 +255,6 @@ pub struct BillingAndUsagePageView {
     prorated_request_limits_info_mouse_states: Vec<MouseStateHandle>,
     // ── Plan-header mouse states ─────────────────────────────────────────
     upgrade_link: MouseStateHandle,
-    anonymous_user_sign_up_button: MouseStateHandle,
     enterprise_contact_us_link: MouseStateHandle,
     stripe_billing_portal_link: MouseStateHandle,
     admin_panel_link: MouseStateHandle,
@@ -407,7 +406,6 @@ impl BillingAndUsagePageView {
             purchase_addon_credits_loading: false,
             prorated_request_limits_info_mouse_states: Default::default(),
             upgrade_link: MouseStateHandle::default(),
-            anonymous_user_sign_up_button: MouseStateHandle::default(),
             enterprise_contact_us_link: MouseStateHandle::default(),
             stripe_billing_portal_link: MouseStateHandle::default(),
             admin_panel_link: MouseStateHandle::default(),
@@ -774,7 +772,6 @@ impl BillingAndUsagePageView {
 
 #[derive(Debug, Clone)]
 pub enum BillingAndUsagePageEvent {
-    SignupAnonymousUser,
     ShowToast {
         message: String,
         flavor: ToastFlavor,
@@ -832,9 +829,6 @@ impl TypedActionView for BillingAndUsagePageView {
             }
             BillingAndUsagePageAction::OpenWorkspaceAdminPanel => {
                 AdminActions::open_workspace_admin_panel(ctx);
-            }
-            BillingAndUsagePageAction::SignupAnonymousUser => {
-                ctx.emit(BillingAndUsagePageEvent::SignupAnonymousUser);
             }
             BillingAndUsagePageAction::UpdateUsageBasedPricingSettings {
                 team_uid,
@@ -1053,7 +1047,6 @@ pub enum BillingAndUsagePageAction {
         team_uid: ServerId,
     },
     OpenWorkspaceAdminPanel,
-    SignupAnonymousUser,
     UpdateUsageBasedPricingSettings {
         team_uid: ServerId,
         enabled: bool,
@@ -3379,33 +3372,6 @@ impl BillingAndUsagePageView {
         auth_state: &AuthState,
         appearance: &Appearance,
     ) -> Box<dyn Element> {
-        let button_styles = UiComponentStyles {
-            font_size: Some(14.),
-            font_weight: Some(Weight::Semibold),
-            border_radius: Some(CornerRadius::with_all(Radius::Pixels(4.))),
-            padding: Some(Coords {
-                top: 12.,
-                bottom: 12.,
-                left: 40.,
-                right: 40.,
-            }),
-            ..Default::default()
-        };
-
-        let user_info = appearance
-            .ui_builder()
-            .button(
-                ButtonVariant::Accent,
-                self.anonymous_user_sign_up_button.clone(),
-            )
-            .with_style(button_styles)
-            .with_text_label("Sign up".to_owned())
-            .build()
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action(BillingAndUsagePageAction::SignupAnonymousUser);
-            })
-            .finish();
-
         let mut plan_info = Flex::column()
             .with_main_axis_alignment(MainAxisAlignment::SpaceEvenly)
             .with_cross_axis_alignment(CrossAxisAlignment::End);
@@ -3441,21 +3407,7 @@ impl BillingAndUsagePageView {
             .finish(),
         );
 
-        Flex::row()
-            .with_child(
-                Shrinkable::new(
-                    1.0,
-                    Flex::row()
-                        .with_child(user_info)
-                        .with_main_axis_alignment(MainAxisAlignment::Start)
-                        .with_main_axis_size(MainAxisSize::Max)
-                        .finish(),
-                )
-                .finish(),
-            )
-            .with_child(Align::new(plan_info.finish()).right().finish())
-            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .finish()
+        Align::new(plan_info.finish()).right().finish()
     }
 
     fn render_plan_header_text(&self, appearance: &Appearance) -> Box<dyn Element> {

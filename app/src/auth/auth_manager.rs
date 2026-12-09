@@ -2,8 +2,6 @@ use std::result::Result as StdResult;
 use std::sync::Arc;
 
 use settings::Setting as _;
-#[cfg(target_family = "wasm")]
-use url::Url;
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::features::FeatureFlag;
@@ -25,19 +23,13 @@ use crate::persistence::ModelEvent;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::auth::{AuthClient, FetchUserResult, UserAuthenticationError};
 use crate::server::server_api::{ServerApi, ServerApiProvider};
-use crate::server::telemetry::AnonymousUserSignupEntrypoint;
 use crate::settings::PrivacySettings;
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncer;
 use crate::settings::initializer::SettingsInitializer;
 use crate::terminal::general_settings::GeneralSettings;
 use crate::terminal::shared_session::manager::Manager as SharedSessionManager;
-#[cfg(target_family = "wasm")]
-use crate::uri::browser_url_handler::{parse_current_url, update_browser_url};
 use crate::workspaces::team_tester::TeamTesterStatus;
-use crate::{
-    GlobalResourceHandlesProvider, TelemetryEvent, persistence, send_telemetry_from_ctx,
-    send_telemetry_sync_from_ctx,
-};
+use crate::{GlobalResourceHandlesProvider, TelemetryEvent, persistence, send_telemetry_from_ctx};
 
 #[derive(Debug)]
 pub enum AuthManagerEvent {
@@ -49,8 +41,6 @@ pub enum AuthManagerEvent {
     /// event might be triggered instead, but there are some code paths where we don't
     /// refresh the entire user, only their token, which is when this event might be emitted.
     NeedsReauth,
-    /// Failed to mint a new custom token for an anonymous user.
-    MintCustomTokenFailed,
 }
 
 pub type LoginGatedFeature = &'static str;
@@ -405,57 +395,6 @@ impl AuthManager {
         }
     }
 
-    pub fn initiate_anonymous_user_linking(
-        &self,
-        entrypoint: AnonymousUserSignupEntrypoint,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let auth_client = self.auth_client.clone();
-        let _ =
-            ctx.spawn(
-                async move { auth_client.fetch_new_custom_token().await },
-                move |me, response, ctx| {
-                    let custom_token = me.auth_client.on_custom_token_fetched(response);
-
-                    match custom_token {
-                        Ok(custom_token) => {
-                            // Send synchronously since this is an important event in the sign up funnel and we
-                            // don't want to lose events if the user quits before the event queue is flushed.
-                            send_telemetry_sync_from_ctx!(
-                                TelemetryEvent::InitiateAnonymousUserSignup { entrypoint },
-                                ctx
-                            );
-                            let login_options_url = me.login_options_url(&custom_token);
-                            if cfg!(target_family = "wasm") {
-                                #[cfg(target_family = "wasm")]
-                                if let Some(current_url) = parse_current_url() {
-                                    update_browser_url(
-                                        Url::parse(&format!(
-                                            "{}?redirect_to={}",
-                                            login_options_url,
-                                            current_url.path()
-                                        ))
-                                        .ok(),
-                                        true,
-                                    );
-                                } else {
-                                    update_browser_url(Url::parse(&login_options_url).ok(), true);
-                                }
-                            } else {
-                                ctx.open_url(&login_options_url);
-                            }
-                        }
-                        Err(e) => {
-                            report_error!(anyhow::Error::new(e).context(
-                                "Failed to mint a custom token for anonymous user linking"
-                            ));
-                            ctx.emit(AuthManagerEvent::MintCustomTokenFailed);
-                        }
-                    }
-                },
-            );
-    }
-
     // Opens a page in the web app and logs the user in using a customToken if they are an anonymous user.
     // Accepts a callback that constructs the URL using the customToken to open a page and log in an anonymous user.
     pub fn open_url_maybe_with_anonymous_token(
@@ -497,33 +436,12 @@ impl AuthManager {
         Uuid::new_v4().to_string()
     }
 
-    pub fn sign_up_url(&mut self) -> String {
-        let state = self.generate_auth_state();
-        format!(
-            // TODO: we should probably be able to remove the public_beta flag
-            "{}/signup/remote?scheme={}&state={}&public_beta=true",
-            ChannelState::server_root_url(),
-            ChannelState::url_scheme(),
-            state,
-        )
-    }
-
     pub fn sign_in_url(&mut self) -> String {
         let state = self.generate_auth_state();
         format!(
             "{}/login/remote?scheme={}&state={}",
             ChannelState::server_root_url(),
             ChannelState::url_scheme(),
-            state,
-        )
-    }
-
-    pub fn login_options_url(&mut self, custom_token: &str) -> String {
-        let state = self.generate_auth_state();
-        format!(
-            "{}/login_options/{}?state={}",
-            ChannelState::server_root_url(),
-            custom_token,
             state,
         )
     }
