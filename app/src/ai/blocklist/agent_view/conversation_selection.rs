@@ -206,23 +206,9 @@ impl ConversationSelection for AgentViewConversationSelection {
         {
             return;
         }
-        match event {
-            BlocklistAIHistoryEvent::ClearedConversationsForTerminalSurface { .. } => {
-                self.agent_view_controller
-                    .update(ctx, |controller, ctx| controller.exit_agent_view(ctx));
-            }
-            BlocklistAIHistoryEvent::SplitConversation {
-                old_conversation_id,
-                new_conversation_id,
-                ..
-            } if self.selected_conversation_id(ctx) == Some(*old_conversation_id) => {
-                self.select_existing_conversation(
-                    *new_conversation_id,
-                    AgentViewEntryOrigin::AgentRequestedNewConversation,
-                    ctx,
-                );
-            }
-            _ => {}
+        if let BlocklistAIHistoryEvent::ClearedConversationsForTerminalSurface { .. } = event {
+            self.agent_view_controller
+                .update(ctx, |controller, ctx| controller.exit_agent_view(ctx));
         }
     }
 }
