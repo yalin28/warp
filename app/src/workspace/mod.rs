@@ -1679,26 +1679,6 @@ fn add_overflow_menu_items_as_editable_binding(app: &mut AppContext) {
         .with_context_predicate(id!("Workspace"))
         .with_enabled(|| !FeatureFlag::WarpLite.is_enabled())
         .with_custom_action(CustomAction::ReferAFriend),
-        EditableBinding::new(
-            "workspace:link_to_slack",
-            "Join our Slack community (opens external link)",
-            WorkspaceAction::JoinSlack,
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_enabled(|| !FeatureFlag::WarpLite.is_enabled()),
-        EditableBinding::new(
-            "workspace:link_to_user_docs",
-            "View user docs (opens external link)",
-            WorkspaceAction::ViewUserDocs,
-        )
-        .with_context_predicate(id!("Workspace")),
-        EditableBinding::new(
-            "workspace:send_feedback",
-            BindingDescription::new("Send feedback (opens external link)"),
-            WorkspaceAction::SendFeedback,
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_enabled(|| !FeatureFlag::WarpLite.is_enabled()),
         #[cfg(not(target_family = "wasm"))]
         EditableBinding::new(
             "workspace:view_logs",

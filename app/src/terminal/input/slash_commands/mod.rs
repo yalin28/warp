@@ -854,9 +854,6 @@ impl Input {
                 }
                 ctx.dispatch_typed_action(&WorkspaceAction::ViewLatestChangelog);
             }
-            SlashCommandKind::Feedback => {
-                ctx.dispatch_typed_action(&WorkspaceAction::SendFeedback);
-            }
             SlashCommandKind::OpenCodeReview => {
                 ctx.dispatch_typed_action(&TerminalAction::ToggleCodeReviewPane {
                     entrypoint: CodeReviewPaneEntrypoint::SlashCommand,

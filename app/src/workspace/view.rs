@@ -6609,14 +6609,6 @@ impl Workspace {
         ctx.notify();
     }
 
-    fn join_slack(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.open_url(links::SLACK_URL);
-    }
-
-    fn view_user_docs(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.open_url(links::USER_DOCS_URL);
-    }
-
     fn view_latest_changelog(&mut self, ctx: &mut ViewContext<Self>) {
         self.update_toast_stack.update(ctx, |stack, ctx| {
             stack.clear_toasts(ctx);
@@ -6634,10 +6626,6 @@ impl Workspace {
 
     fn view_privacy_policy(&mut self, ctx: &mut ViewContext<Self>) {
         ctx.open_url(links::PRIVACY_POLICY_URL);
-    }
-
-    fn send_feedback(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.open_url(&links::feedback_form_url());
     }
 
     #[cfg(not(target_family = "wasm"))]
@@ -9797,18 +9785,7 @@ impl Workspace {
                 .with_on_select_action(WorkspaceAction::ToggleKeybindingsPage)
                 .into_item(),
             MenuItem::Separator,
-            MenuItemFields::new("Documentation")
-                .with_on_select_action(WorkspaceAction::ViewUserDocs)
-                .into_item(),
         ]);
-
-        if !FeatureFlag::WarpLite.is_enabled() {
-            items.push(
-                MenuItemFields::new("Feedback")
-                    .with_on_select_action(WorkspaceAction::SendFeedback)
-                    .into_item(),
-            );
-        }
 
         #[cfg(not(target_family = "wasm"))]
         items.push(
@@ -9816,15 +9793,6 @@ impl Workspace {
                 .with_on_select_action(WorkspaceAction::ViewLogs)
                 .into_item(),
         );
-
-        if !FeatureFlag::WarpLite.is_enabled() {
-            items.extend([
-                MenuItemFields::new("Join our Slack community")
-                    .with_on_select_action(WorkspaceAction::JoinSlack)
-                    .into_item(),
-                MenuItem::Separator,
-            ]);
-        }
 
         if !FeatureFlag::WarpLite.is_enabled() {
             // Check if the user is on any paid plan to determine whether to show "Billing and Usage" or "Upgrade"
@@ -24186,13 +24154,8 @@ impl TypedActionView for Workspace {
                 self.show_settings_with_section(Some(SettingsSection::Referrals), ctx);
             }
             ShowReferralSettingsPage => {}
-            JoinSlack if !FeatureFlag::WarpLite.is_enabled() => self.join_slack(ctx),
-            JoinSlack => {}
-            ViewUserDocs => self.view_user_docs(ctx),
             ViewLatestChangelog => self.view_latest_changelog(ctx),
             ViewPrivacyPolicy => self.view_privacy_policy(ctx),
-            SendFeedback if !FeatureFlag::WarpLite.is_enabled() => self.send_feedback(ctx),
-            SendFeedback => {}
             #[cfg(not(target_family = "wasm"))]
             ViewLogs => self.view_logs(ctx),
             ChangeCursor(cursor) => self.change_cursor(*cursor, ctx),

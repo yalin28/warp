@@ -318,11 +318,8 @@ pub enum WorkspaceAction {
     },
     ShowUpgrade,
     ShowReferralSettingsPage,
-    JoinSlack,
-    ViewUserDocs,
     ViewLatestChangelog,
     ViewPrivacyPolicy,
-    SendFeedback,
     /// Open the log directory in the system file explorer with the current log file selected.
     #[cfg(not(target_family = "wasm"))]
     ViewLogs,
@@ -1021,11 +1018,8 @@ impl WorkspaceAction {
             | TogglePalette { mode: _, source: _ }
             | ShowUpgrade
             | ShowReferralSettingsPage
-            | JoinSlack
-            | ViewUserDocs
             | ViewLatestChangelog
             | ViewPrivacyPolicy
-            | SendFeedback
             | ChangeCursor(_)
             | ToggleBlockSnackbar
             | ToggleErrorUnderlining

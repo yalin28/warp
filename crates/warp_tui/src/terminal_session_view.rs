@@ -4912,7 +4912,6 @@ impl TuiTerminalSessionView {
             | SlashCommandKind::OpenMcpServers
             | SlashCommandKind::OpenSettingsFile
             | SlashCommandKind::Changelog
-            | SlashCommandKind::Feedback
             | SlashCommandKind::OpenRepo
             | SlashCommandKind::OpenRules
             | SlashCommandKind::Host
