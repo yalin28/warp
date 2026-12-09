@@ -403,11 +403,6 @@ pub enum DiffStateModelEvent {
     /// A remote git operation completed. The model has already applied any
     /// successful metadata delta to the cached metadata.
     GitOpCompleted(GitOpResult),
-    /// An AI-generated commit message arrived from the remote daemon (issued
-    /// at commit-dialog open). `Ok` carries the message, `Err` the error
-    /// string. The `GitDialog` populates its message editor from this; the
-    /// local path fills the editor directly without going through an event.
-    CommitMessageGenerated(Result<String, String>),
     /// Committed branch files (`merge_base(HEAD, main)..HEAD`) arrived for the
     /// Create PR dialog's Changes box. Fetched on dialog open and delivered the
     /// same way for both backends: the local model computes them off-thread and
@@ -510,9 +505,6 @@ impl DiffStateModel {
             }
             DiffStateModelEvent::GitOpCompleted(result) => {
                 ctx.emit(DiffStateModelEvent::GitOpCompleted(result.clone()));
-            }
-            DiffStateModelEvent::CommitMessageGenerated(result) => {
-                ctx.emit(DiffStateModelEvent::CommitMessageGenerated(result.clone()));
             }
             DiffStateModelEvent::BranchCommittedFilesReceived(files) => {
                 ctx.emit(DiffStateModelEvent::BranchCommittedFilesReceived(

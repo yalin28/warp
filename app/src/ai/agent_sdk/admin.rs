@@ -12,89 +12,44 @@ use crate::auth::{AuthStateProvider, UserUid};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::Workspace;
 
-/// Kick off a device authorization login flow and handle auth events.
+/// Reports an existing CLI session. Device authorization is not available.
 pub fn login(ctx: &mut AppContext) -> Result<()> {
     let auth_state = AuthStateProvider::as_ref(ctx).get();
-    let has_cached_credentials = auth_state.is_logged_in();
+    if !auth_state.is_logged_in() {
+        return Err(anyhow::anyhow!("login is not available"));
+    }
 
-    // If the user is already logged in, we require that the user log out before logging
-    // back in to ensure their existing state isn't replaced (especially if using both the CLI
-    // and the desktop app). In this case, try refreshing their credentials first. If the user
-    // is trying to log in because the cached credentials are invalid, we should let them do so.
-    // Track whether we've started the device auth flow. Failure events
-    // that arrive before device auth has started are leftover refresh
-    // errors and should be ignored rather than treated as terminal.
-    let mut started_device_auth = !has_cached_credentials;
     ctx.subscribe_to_model(
         &AuthManager::handle(ctx),
         move |_, event, ctx| match event {
             AuthManagerEvent::AuthComplete => {
-                if !started_device_auth {
-                    // Refresh succeeded - credentials are still valid.
-                    let auth_state = AuthStateProvider::as_ref(ctx).get();
-                    match (auth_state.username_for_display(), auth_state.user_email()) {
-                        (Some(username), Some(email)) if username != email => {
-                            println!("You are already logged in as {username} ({email}).")
-                        }
-                        (Some(name), _) | (None, Some(name)) => {
-                            println!("You are already logged in as {name}.")
-                        }
-                        (None, None) => {
-                            println!("You are already logged in.")
-                        }
+                let auth_state = AuthStateProvider::as_ref(ctx).get();
+                match (auth_state.username_for_display(), auth_state.user_email()) {
+                    (Some(username), Some(email)) if username != email => {
+                        println!("You are already logged in as {username} ({email}).")
                     }
-                    ctx.terminate_app(TerminationMode::ForceTerminate, None);
-                } else {
-                    // Device auth succeeded.
-                    println!("Logged in successfully");
-                    ctx.terminate_app(TerminationMode::ForceTerminate, None);
+                    (Some(name), _) | (None, Some(name)) => {
+                        println!("You are already logged in as {name}.")
+                    }
+                    (None, None) => {
+                        println!("You are already logged in.")
+                    }
                 }
+                ctx.terminate_app(TerminationMode::ForceTerminate, None);
             }
-            AuthManagerEvent::AuthFailed(_) => {
-                if !started_device_auth {
-                    // Refresh failed - start a fresh device auth flow.
-                    started_device_auth = true;
-                    AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
-                        auth_manager.authorize_device(ctx);
-                    });
-                } else {
-                    // Device auth failed.
-                    let err_msg = match event {
-                        AuthManagerEvent::AuthFailed(err) => {
-                            format!("Authentication failed: {err:#}")
-                        }
-                        _ => "Authentication failed".to_string(),
-                    };
-                    ctx.terminate_app(
-                        TerminationMode::ForceTerminate,
-                        Some(Err(anyhow::anyhow!(err_msg))),
-                    );
-                }
-            }
-            AuthManagerEvent::ReceivedDeviceAuthorizationCode {
-                verification_url,
-                verification_url_complete,
-                user_code,
-            } => {
-                if let Some(url) = verification_url_complete {
-                    println!("To log in, open this URL in your browser:\n{url}");
-                } else {
-                    println!(
-                        "To log in, visit {verification_url} and enter this code: {user_code}"
-                    );
-                }
+            AuthManagerEvent::AuthFailed(err) => {
+                let err_msg = format!("Authentication failed: {err:#}");
+                ctx.terminate_app(
+                    TerminationMode::ForceTerminate,
+                    Some(Err(anyhow::anyhow!(err_msg))),
+                );
             }
             _ => {}
         },
     );
 
-    // Either refresh existing credentials or start device auth from scratch.
     AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
-        if has_cached_credentials {
-            auth_manager.refresh_user(ctx);
-        } else {
-            auth_manager.authorize_device(ctx);
-        }
+        auth_manager.refresh_user(ctx);
     });
 
     Ok(())

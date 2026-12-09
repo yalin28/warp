@@ -137,7 +137,6 @@ pub enum RemoteServerOperation {
     CommitChain,
     Push,
     CreatePr,
-    GenerateCommitMessage,
 }
 
 /// Successful result of a commit chain: the final delta plus an optional PR.
@@ -576,13 +575,6 @@ pub enum RemoteServerManagerEvent {
         repo_path: StandardizedPath,
         result: Result<PrInfo, String>,
     },
-    /// Response to a commit-message generation request (AI runs on the
-    /// daemon). `Ok` carries the generated message; `Err` the error string.
-    GenerateCommitMessageResponse {
-        host_id: HostId,
-        repo_path: StandardizedPath,
-        result: Result<String, String>,
-    },
     /// Response to a committed-branch-files request (backs the Create PR
     /// dialog's Changes box). Carries the committed per-file entries
     /// (`merge_base(HEAD, main)..HEAD`) on success.
@@ -713,7 +705,6 @@ impl RemoteServerManagerEvent {
             | RemoteServerManagerEvent::CommitChainResponse { .. }
             | RemoteServerManagerEvent::GitPushResponse { .. }
             | RemoteServerManagerEvent::CreatePrResponse { .. }
-            | RemoteServerManagerEvent::GenerateCommitMessageResponse { .. }
             | RemoteServerManagerEvent::GetCommittedBranchFilesResponse { .. }
             | RemoteServerManagerEvent::GitStatusPushReceived { .. }
             | RemoteServerManagerEvent::GitHubPrInfoPushReceived { .. }

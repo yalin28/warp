@@ -227,47 +227,6 @@ pub(super) fn confirm_tooltip(state: &CommitState, app: &AppContext) -> Option<&
     None
 }
 
-/// Populates the commit message editor from an AI-generated message. Shared
-/// by both backends, whose open-time autogen arrives via the
-/// `CommitMessageGenerated` model event, so both behave identically: on
-/// success, fill the editor unless the user already typed; on failure, swap
-/// to the manual-type placeholder (no toast — the empty editor tells the
-/// story and the failure isn't retryable).
-pub(super) fn apply_generated_commit_message(
-    me: &mut GitDialog,
-    result: Result<String, String>,
-    ctx: &mut ViewContext<GitDialog>,
-) {
-    let editor_handle = match me.mode() {
-        GitDialogMode::Commit(state) => state.message_editor.clone(),
-        _ => return,
-    };
-    match result {
-        Ok(generated) => {
-            let user_typed = !editor_handle.as_ref(ctx).buffer_text(ctx).trim().is_empty();
-            editor_handle.update(ctx, |editor, ctx| {
-                // Swap "Generating\u{2026}" for the manual-type prompt so it
-                // shows if the user later clears the generated draft.
-                editor.set_placeholder_text(FALLBACK_PLACEHOLDER_TEXT, ctx);
-                // User input wins — don't clobber their text.
-                if !user_typed {
-                    editor.system_reset_buffer_text(generated.trim(), ctx);
-                }
-            });
-            me.refresh_confirm_enabled(ctx);
-            ctx.notify();
-        }
-        Err(err) => {
-            log::warn!("Failed to autogenerate commit message: {err}");
-            editor_handle.update(ctx, |editor, ctx| {
-                editor.set_placeholder_text(FALLBACK_PLACEHOLDER_TEXT, ctx);
-            });
-            me.refresh_confirm_enabled(ctx);
-            ctx.notify();
-        }
-    }
-}
-
 /// Sources the commit Changes box from synced metadata (`against_head.files`).
 /// Remote repos can't read the working tree, so the list comes from metadata
 /// instead of `get_file_change_entries`. No-op for local repos, which load it

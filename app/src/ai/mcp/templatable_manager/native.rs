@@ -370,8 +370,7 @@ impl TemplatableMCPServerManager {
                 AuthManagerEvent::CreateAnonymousUserFailed
                 | AuthManagerEvent::AttemptedLoginGatedFeature { .. }
                 | AuthManagerEvent::LoginOverrideDetected(_)
-                | AuthManagerEvent::MintCustomTokenFailed(_)
-                | AuthManagerEvent::ReceivedDeviceAuthorizationCode { .. } => {}
+                | AuthManagerEvent::MintCustomTokenFailed(_) => {}
             });
 
             let server_api_provider = ServerApiProvider::handle(ctx);

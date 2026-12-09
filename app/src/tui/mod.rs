@@ -3,8 +3,8 @@
 //! `warp_tui` boots the real headless Warp app via [`crate::run_tui`]. Once
 //! shared initialization is done, [`init`] registers the [`TuiLoginModel`] that
 //! the TUI observes, mounts the TUI immediately (so it renders right away), and
-//! leaves device authorization behind an explicit welcome-screen action. The
-//! authentication gate remains visible until the browser flow completes.
+//! leaves the welcome screen in place. The authentication gate remains visible
+//! until an existing session is restored.
 mod mcp;
 mod telemetry;
 mod user_info;
@@ -18,7 +18,6 @@ pub use mcp::{
 use telemetry::{
     AbandonmentPhase, AuthenticationEntrypoint, TuiOnboardingTelemetry, TuiOnboardingTelemetryEvent,
 };
-use url::Url;
 pub use user_info::{TuiUserInfoManager, TuiUserInfoManagerEvent, TuiUserInfoSnapshot};
 use warp_core::telemetry::TelemetryEvent as _;
 use warpui::{AppContext, Entity, SingletonEntity};
@@ -251,43 +250,6 @@ fn initial_login_phase(auth_state: &AuthState) -> TuiLoginPhase {
 
 fn handle_auth_manager_event(event: &AuthManagerEvent, ctx: &mut AppContext) {
     match event {
-        AuthManagerEvent::ReceivedDeviceAuthorizationCode {
-            verification_url,
-            verification_url_complete,
-            user_code,
-        } => {
-            let event = TuiLoginModel::handle(ctx)
-                .update(ctx, |model, _| model.telemetry.device_authorization_ready());
-            send_tui_onboarding_event(event, ctx);
-            // Prefer the "complete" URL (device code pre-filled) for opening.
-            let url_to_open = verification_url_complete
-                .as_deref()
-                .unwrap_or(verification_url.as_str());
-            let verification_url = tui_verification_url(url_to_open, user_code);
-            let url_to_open =
-                TuiLoginModel::handle(ctx).update(ctx, |model, _| match model.browser_flow {
-                    TuiAuthBrowserFlow::DirectDeviceAuthorization => Some(verification_url.clone()),
-                    TuiAuthBrowserFlow::LogoutThenDeviceAuthorizationPending => {
-                        model.browser_flow =
-                            TuiAuthBrowserFlow::LogoutThenDeviceAuthorizationOpened;
-                        Some(
-                            auth::web_logout_url_with_continue(&verification_url)
-                                .unwrap_or_else(auth::web_logout_url),
-                        )
-                    }
-                    TuiAuthBrowserFlow::LogoutThenDeviceAuthorizationOpened => None,
-                });
-            let Some(url_to_open) = url_to_open else {
-                return;
-            };
-            set_login_phase(
-                ctx,
-                TuiLoginPhase::AwaitingLogin {
-                    browser_url: Some(url_to_open.clone()),
-                },
-            );
-            TuiLoginModel::open_login_url(&url_to_open, ctx);
-        }
         AuthManagerEvent::AuthComplete => {
             set_login_phase(ctx, TuiLoginPhase::LoggedIn);
             TuiOnboardingMarkers::handle(ctx).update(ctx, |markers, ctx| {
@@ -328,35 +290,13 @@ fn handle_auth_manager_event(event: &AuthManagerEvent, ctx: &mut AppContext) {
     }
 }
 
-fn authorize_device(ctx: &mut AppContext) {
-    AuthManager::handle(ctx).update(ctx, |auth_manager, ctx| {
-        auth_manager.authorize_device(ctx);
-    });
-}
-
-fn tui_verification_url(verification_url: &str, user_code: &str) -> String {
-    let Ok(mut verification_url) = Url::parse(verification_url) else {
-        return verification_url.to_owned();
-    };
-    let has_user_code = verification_url
-        .query_pairs()
-        .any(|(key, value)| key == "user_code" && !value.is_empty());
-    let mut query = verification_url.query_pairs_mut();
-    if !has_user_code {
-        query.append_pair("user_code", user_code);
-    }
-    query.append_pair("source", "warp-agent-cli");
-    drop(query);
-    verification_url.into()
-}
-
 fn activate_global_mcp_servers(ctx: &mut AppContext) {
     FileBasedMCPManager::handle(ctx).update(ctx, |manager, ctx| {
         manager.activate_global_warp_servers(ctx);
     });
 }
 
-/// Starts device authorization from a signed-out screen, preserving any required web logout.
+/// Moves a signed-out TUI screen into the waiting phase. Device authorization is not started.
 pub fn start_tui_device_login(ctx: &mut AppContext) {
     start_tui_device_login_with_entrypoint(AuthenticationEntrypoint::OpenBrowser, ctx);
 }
@@ -365,7 +305,7 @@ fn start_tui_device_login_with_entrypoint(
     entrypoint: AuthenticationEntrypoint,
     ctx: &mut AppContext,
 ) {
-    let (should_authorize, event) = TuiLoginModel::handle(ctx).update(ctx, |model, ctx| {
+    let event = TuiLoginModel::handle(ctx).update(ctx, |model, ctx| {
         match model.phase {
             TuiLoginPhase::SignedOutWelcome => {
                 model.browser_flow = TuiAuthBrowserFlow::DirectDeviceAuthorization;
@@ -373,18 +313,15 @@ fn start_tui_device_login_with_entrypoint(
             TuiLoginPhase::Failed { .. } => {}
             TuiLoginPhase::AwaitingLogin { .. }
             | TuiLoginPhase::BrowserOpenFailed { .. }
-            | TuiLoginPhase::LoggedIn => return (false, None),
+            | TuiLoginPhase::LoggedIn => return None,
         }
         model.phase = TuiLoginPhase::AwaitingLogin { browser_url: None };
         let event = model.telemetry.authentication_started(entrypoint);
         ctx.notify();
         ctx.emit(TuiLoginEvent::PhaseChanged);
-        (true, Some(event))
+        Some(event)
     });
     send_tui_onboarding_event(event, ctx);
-    if should_authorize {
-        authorize_device(ctx);
-    }
 }
 /// Logs out the current TUI user and sends them to Warp web's logged-out flow.
 pub fn log_out_tui(ctx: &mut AppContext) {
@@ -393,7 +330,6 @@ pub fn log_out_tui(ctx: &mut AppContext) {
         markers.reset_for_account_transition(ctx);
     });
     set_logged_out_phase(ctx);
-    authorize_device(ctx);
 }
 
 fn set_logged_out_phase(ctx: &mut AppContext) {

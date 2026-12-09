@@ -603,13 +603,6 @@ impl GitDialog {
         event: &DiffStateModelEvent,
         ctx: &mut ViewContext<Self>,
     ) {
-        // Commit-message autogen arrives at dialog open (before any op is
-        // initiated), so it's handled outside the `loading` gate the
-        // op-completion events use below.
-        if let DiffStateModelEvent::CommitMessageGenerated(result) = event {
-            commit::apply_generated_commit_message(self, result.clone(), ctx);
-            return;
-        }
         // Commit mode (remote) sources its Changes box from synced metadata, so
         // refresh it whenever metadata lands. Arrives independently of any
         // in-flight op, so it's handled outside the `loading` gate below.
