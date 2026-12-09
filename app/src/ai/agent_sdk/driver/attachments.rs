@@ -218,7 +218,6 @@ async fn download_handoff_entry(
         file_id,
         filename,
         download_url,
-        ..
     } = attachment;
     let label = format!("{filename} ({file_id})");
 

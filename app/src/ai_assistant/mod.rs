@@ -1,9 +1,6 @@
-//! AI Assistant has since been renamed to "Warp AI" in the product.
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use lazy_static::lazy_static;
-use pathfinder_color::ColorU;
 use warp_core::command::ExitCode;
 use warp_graphql::ai::{
     RequestLimitInfo as RequestLimitInfoGraphql,
@@ -11,32 +8,11 @@ use warp_graphql::ai::{
 };
 
 use crate::ai::{RequestLimitInfo, RequestLimitRefreshDuration};
-use crate::server::telemetry::OpenedWarpAISource;
 use crate::terminal::model::terminal_model::BlockIndex;
 
 pub mod execution_context;
-pub mod panel;
-pub mod requests;
-pub mod transcript;
-pub mod utils;
 
-#[cfg(test)]
-mod test_util;
-
-/// We want to make sure the user doesn't send a prompt too large.s
-/// Since a token is ~ 4 chars, the limit we impose here is 250 tokens.
-/// This is also roughly the limit at which the editor starts degrading.
-pub const PROMPT_CHARACTER_LIMIT: usize = 1000;
-
-pub const AI_ASSISTANT_FEATURE_NAME: &str = "Warp AI";
-pub const ASK_AI_ASSISTANT_TEXT: &str = "Ask Warp AI";
-
-pub const AI_ASSISTANT_SVG_PATH: &str = "bundled/svg/ai-assistant.svg";
-
-lazy_static! {
-    pub static ref AI_ASSISTANT_LOGO_COLOR: ColorU = ColorU::new(243, 185, 17, 255);
-}
-
+/// Where a block, selection, or command-search query is attached as agent context.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AskAIType {
     /// Covers all possible origins of text selection, including the block list terminal,
@@ -61,18 +37,6 @@ pub enum AskAIType {
     FromAICommandSearch {
         query: Arc<String>,
     },
-}
-
-impl From<&AskAIType> for OpenedWarpAISource {
-    fn from(value: &AskAIType) -> Self {
-        match value {
-            AskAIType::FromAICommandSearch { .. } => OpenedWarpAISource::FromAICommandSearch,
-            AskAIType::FromBlock { .. } | AskAIType::FromBlocks { .. } => {
-                OpenedWarpAISource::HelpWithBlock
-            }
-            AskAIType::FromTextSelection { .. } => OpenedWarpAISource::HelpWithTextSelection,
-        }
-    }
 }
 
 impl From<RequestLimitRefreshDurationGraphql> for RequestLimitRefreshDuration {

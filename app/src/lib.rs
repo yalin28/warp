@@ -2099,7 +2099,6 @@ pub(crate) fn initialize_app(
         tab_configs::params_modal::init(ctx);
         drive::index::init(ctx);
         drive::sharing::dialog::init(ctx);
-        ai_assistant::panel::init(ctx);
     }
     ai::blocklist::init(ctx);
     if !FeatureFlag::WarpLite.is_enabled() {

@@ -148,9 +148,9 @@ All default-authorized.
 - `keybinding.get` — get a specific keybinding.
 ### Action (2 actions)
 All default-authorized.
-- `action.list` — list all 84 catalog actions with implementation status.
+- `action.list` — list all 83 catalog actions with implementation status.
 - `action.inspect` — metadata for one action.
-### Surface (20 actions)
+### Surface (19 actions)
 All default-authorized.
 - `surface.list` — list available and unavailable tour destinations with stable names and reasons.
 - `surface.settings.open` — open the settings surface, optionally to a specific page or search query.
@@ -161,7 +161,6 @@ All default-authorized.
 - `surface.warp_drive.open` — open the Warp Drive panel.
 - `surface.warp_drive.toggle` — toggle the Warp Drive panel.
 - `surface.resource_center.toggle` — toggle the resource center.
-- `surface.ai_assistant.toggle` — toggle the AI assistant panel.
 - `surface.code_review.open` — idempotently open code review when the target terminal has an active repository.
 - `surface.code_review.toggle` — toggle the code review panel.
 - `surface.project_explorer.open` — idempotently open the project explorer.
