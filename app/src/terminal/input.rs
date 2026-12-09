@@ -11223,8 +11223,6 @@ impl Input {
             return 0;
         }
 
-        self.maybe_enter_agent_view_for_image_add(ctx);
-
         let num_images_to_attach = self.check_image_limits_for_paste(image_filepaths.len(), ctx);
         if num_images_to_attach == 0 {
             return 0;
@@ -11254,8 +11252,6 @@ impl Input {
         image: ImageData,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.maybe_enter_agent_view_for_image_add(ctx);
-
         // Switch to AI mode with block-level lock, unless already AI-mode-locked
         if !self.is_locked_in_ai_mode(ctx) {
             self.update_image_context_options(ctx);
@@ -11290,37 +11286,6 @@ impl Input {
         self.editor.update(ctx, |editor, ctx| {
             editor.process_and_attach_images_as_ai_context(1, vec![attached_image], ctx);
         });
-    }
-
-    /// Enters agent view when adding images, unless the CLI agent rich input is
-    /// open (which is already a composer context and doesn't use the agent view),
-    /// Agent View is disabled, we're already in the agent view, or a long running
-    /// command is in progress.
-    fn maybe_enter_agent_view_for_image_add(&mut self, ctx: &mut ViewContext<Self>) {
-        let is_cli_agent_input_open =
-            CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
-        if is_cli_agent_input_open {
-            return;
-        }
-
-        let is_in_long_running_command = self
-            .model
-            .lock()
-            .block_list()
-            .active_block()
-            .is_active_and_long_running();
-        if !FeatureFlag::AgentView.is_enabled()
-            || self.agent_view_controller.as_ref(ctx).is_active()
-            || is_in_long_running_command
-        {
-            return;
-        }
-
-        if let Err(e) = self.agent_view_controller.update(ctx, |controller, ctx| {
-            controller.try_enter_agent_view(None, AgentViewEntryOrigin::ImageAdded, ctx)
-        }) {
-            log::warn!("Failed to enter agent view when adding images: {e}");
-        }
     }
 
     /// Display an error toast for image paste operation failures.

@@ -129,8 +129,6 @@ pub enum AgentViewEntryOrigin {
     Cli,
     /// Entered agent view via the headless TUI frontend.
     Tui,
-    /// Entered agent view by adding an image (drag-and-drop or paste).
-    ImageAdded,
     /// Entered agent view by executing a slash command that requires agent mode.
     SlashCommand {
         trigger: SlashCommandTrigger,
