@@ -158,8 +158,6 @@ pub enum AgentViewEntryOrigin {
     InlineConversationMenu,
     OnboardingCallout,
     ConversationListView,
-    /// Entered agent view because the default session mode setting is Agent.
-    DefaultSessionMode,
 
     /// Entered agent view by long-running command.
     LongRunningCommand,
