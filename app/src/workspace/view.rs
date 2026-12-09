@@ -12763,12 +12763,6 @@ impl Workspace {
                     );
                 });
 
-                Self::set_pending_query_state_for_terminal_view(
-                    terminal_view_id,
-                    PendingQueryState::Existing { conversation_id },
-                    ctx,
-                );
-
                 // If the conversation is in the current window, focus the pane directly.
                 // Otherwise, dispatch an action to the appropriate window.
                 if window_id == ctx.window_id() {
