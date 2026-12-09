@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use anyhow::Context as _;
-use chrono::{DateTime, Local, Utc};
+#[cfg(feature = "tui")]
+use chrono::Local;
+use chrono::{DateTime, Utc};
 use futures::channel::oneshot::{self, Receiver};
 use instant::Instant;
 use serde::{Deserialize, Serialize};
@@ -611,6 +613,7 @@ impl AIRequestUsageModel {
         self.request_limit_info.next_refresh_time.utc()
     }
 
+    #[cfg(feature = "tui")]
     pub fn next_refresh_time_local(&self) -> DateTime<Local> {
         self.next_refresh_time().with_timezone(&Local)
     }
