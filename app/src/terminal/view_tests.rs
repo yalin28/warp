@@ -2178,77 +2178,21 @@ fn jump_to_latest_agent_message_no_ops_without_conversations() {
 }
 
 #[test]
-fn jump_to_latest_agent_message_enters_agent_view_and_records_pending_scroll() {
+fn jump_to_latest_agent_message_does_not_enter_agent_view() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
         let _agent_view = FeatureFlag::AgentView.override_enabled(true);
 
         let terminal = add_window_with_terminal(&mut app, None);
 
-        let (conversation_id, _task_id, exchange_id, _stream_id) = terminal
-            .update(&mut app, |view, ctx| {
-                append_exchange_and_handle_event(view, agent_jump_user_query("hi"), ctx)
-            });
-
         terminal.update(&mut app, |view, ctx| {
+            append_exchange_and_handle_event(view, agent_jump_user_query("first"), ctx);
             view.jump_to_latest_agent_message(ctx);
         });
 
         terminal.read(&app, |view, ctx| {
-            let controller = view.agent_view_controller().as_ref(ctx);
-            match controller.agent_view_state() {
-                AgentViewState::Active { origin, .. } => {
-                    assert_eq!(
-                        controller.agent_view_state().active_conversation_id(),
-                        Some(conversation_id)
-                    );
-                    assert_eq!(*origin, AgentViewEntryOrigin::JumpToLatestAgentMessage);
-                }
-                state => panic!("expected an active agent view, got {state:?}"),
-            }
-            // Entering from the terminal mounts the target block on a later frame,
-            // so the scroll target is recorded for `after_terminal_view_layout`.
-            assert_eq!(view.pending_agent_scroll_target, Some(exchange_id));
-        });
-    })
-}
-
-#[test]
-fn jump_to_latest_agent_message_targets_latest_visible_exchange() {
-    App::test((), |mut app| async move {
-        initialize_app_for_terminal_view(&mut app);
-        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
-
-        let terminal = add_window_with_terminal(&mut app, None);
-
-        let (conversation_id, _task_id, _first_exchange_id, _stream_id) = terminal
-            .update(&mut app, |view, ctx| {
-                append_exchange_and_handle_event(view, agent_jump_user_query("first"), ctx)
-            });
-
-        // Append a second, newer exchange to the same conversation.
-        let second_exchange_id = terminal.update(&mut app, |view, ctx| {
-            let history_model = BlocklistAIHistoryModel::handle(ctx);
-            history_model.update(ctx, |history_model, ctx| {
-                let response_stream_id = ResponseStreamId::new_for_test();
-                let exchange = exchange_with_inputs(vec![agent_jump_user_query("second")]);
-                let exchange_id = exchange.id;
-                history_model
-                    .conversation_mut(&conversation_id)
-                    .expect("conversation should exist")
-                    .append_reassigned_exchange(&response_stream_id, exchange, view.view_id, ctx)
-                    .expect("exchange should append");
-                exchange_id
-            })
-        });
-
-        terminal.update(&mut app, |view, ctx| {
-            view.jump_to_latest_agent_message(ctx);
-        });
-
-        terminal.read(&app, |view, _ctx| {
-            // The jump targets the latest visible exchange, not the first one.
-            assert_eq!(view.pending_agent_scroll_target, Some(second_exchange_id));
+            assert!(!view.agent_view_controller().as_ref(ctx).is_active());
+            assert_eq!(view.pending_agent_scroll_target, None);
         });
     })
 }
@@ -2266,16 +2210,13 @@ fn jump_to_latest_agent_message_scrolls_without_re_entering_when_already_in_view
                 append_exchange_and_handle_event(view, agent_jump_user_query("hi"), ctx)
             });
 
-        // First jump enters the agent view from the terminal and records a pending
-        // scroll target; simulate the layout pass consuming it.
         terminal.update(&mut app, |view, ctx| {
-            view.jump_to_latest_agent_message(ctx);
-            view.pending_agent_scroll_target = None;
-        });
-
-        // Second jump: already in this conversation's agent view, so it scrolls
-        // directly without re-entering or recording a new pending target.
-        terminal.update(&mut app, |view, ctx| {
+            view.enter_agent_view_for_conversation(
+                None,
+                AgentViewEntryOrigin::RestoreExistingConversation,
+                conversation_id,
+                ctx,
+            );
             view.jump_to_latest_agent_message(ctx);
         });
 

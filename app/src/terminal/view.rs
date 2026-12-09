@@ -22097,28 +22097,17 @@ impl TerminalView {
     }
 
     fn jump_to_latest_agent_message(&mut self, ctx: &mut ViewContext<Self>) {
-        // Agent messages only render inside the agent view; in the terminal they
-        // collapse to a hidden, zero-height block. So "jump to latest agent
-        // message" makes sure we're in the agent view for the most recent
-        // conversation and then scrolls to its latest exchange.
+        // Agent messages only render inside the agent view. Scroll to the latest
+        // visible exchange when that conversation is already the active agent view.
         if !FeatureFlag::AgentView.is_enabled() {
             return;
         }
-        // Follow actual agent activity. Prefer the active conversation — the one
-        // currently or most recently streaming, which tracks where the latest
-        // agent message landed even after the user switches back to an older
-        // conversation — and target its latest visible exchange. When there is no
-        // active conversation, fall back to the single most-recently-streamed
-        // exchange across all conversations (rather than the most-recently-
-        // *created* conversation) and enter the conversation that owns it.
+        // Prefer the active conversation and its latest visible exchange. When
+        // there is no active conversation, fall back to the most recently streamed
+        // exchange across conversations.
         let history = BlocklistAIHistoryModel::as_ref(ctx);
         let (conversation_id, exchange_id) =
             if let Some(active_conversation_id) = history.active_conversation_id(self.id()) {
-                // Resolve the target exchange from the conversation model rather than
-                // from the currently-mounted blocks: when entering from the terminal
-                // the blocks mount over later frames, so the latest block may not
-                // exist yet this tick. Use the latest *visible* exchange so we land on
-                // a block that actually renders (skipping passive/hidden exchanges).
                 let Some(exchange_id) = history
                     .conversation(&active_conversation_id)
                     .and_then(|conversation| conversation.latest_visible_exchange())
@@ -22141,8 +22130,6 @@ impl TerminalView {
                 };
                 (conversation_id, exchange_id)
             };
-        // Only re-enter the agent view when we're not already in this
-        // conversation's view; re-entering when already there is needless churn.
         let already_in_view = self
             .agent_view_controller
             .as_ref(ctx)
@@ -22150,21 +22137,7 @@ impl TerminalView {
             .active_conversation_id()
             == Some(conversation_id);
         if already_in_view {
-            // Blocks are already mounted, so the exchange resolves immediately.
             self.scroll_to_exchange(exchange_id, ctx);
-        } else {
-            self.enter_agent_view_for_conversation(
-                None,
-                AgentViewEntryOrigin::JumpToLatestAgentMessage,
-                conversation_id,
-                ctx,
-            );
-            // The target block doesn't exist on this frame — entering the agent view
-            // mounts it over the following layout. Record it and let
-            // `after_terminal_view_layout` scroll once the block is mounted, which
-            // also runs after the agent view's own entry scroll so it isn't
-            // overridden.
-            self.pending_agent_scroll_target = Some(exchange_id);
         }
         send_telemetry_from_ctx!(TelemetryEvent::JumpToLatestAgentMessage, ctx);
     }
