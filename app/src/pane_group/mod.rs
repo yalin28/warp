@@ -171,7 +171,6 @@ use focus_state::PaneGroupFocusState;
 mod tests;
 
 pub use pane::ai_document_pane::AIDocumentPane;
-pub use pane::custom_router_editor_pane::CustomRouterEditorPane;
 pub use pane::env_var_collection_pane::EnvVarCollectionPane;
 pub use pane::execution_profile_editor_pane::ExecutionProfileEditorPane;
 pub use pane::network_log_pane::NetworkLogPane;
@@ -1849,7 +1848,7 @@ impl PaneGroup {
             LeafContents::CodeReview(_) => {
                 Err(anyhow::anyhow!("Code review panes are no longer supported"))
             }
-            LeafContents::ExecutionProfileEditor | LeafContents::CustomRouterEditor => {
+            LeafContents::ExecutionProfileEditor => {
                 // Editor panes are not restored from persistence.
                 Err(anyhow::anyhow!("Can't restore editor panes"))
             }
