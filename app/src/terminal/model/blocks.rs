@@ -1762,9 +1762,7 @@ impl BlockList {
                     && rich_content.content_type.is_some_and(|content_type| {
                         matches!(
                             content_type,
-                            RichContentType::AIBlock
-                                | RichContentType::EnterAgentView
-                                | RichContentType::InlineAgentViewHeader
+                            RichContentType::AIBlock | RichContentType::EnterAgentView
                         )
                     })
                 {

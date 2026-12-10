@@ -156,17 +156,6 @@ impl RichContent {
         matches!(self.metadata, Some(RichContentMetadata::AgentViewEntry(_)))
     }
 
-    pub fn is_inline_agent_view_header(&self) -> bool {
-        matches!(
-            self.metadata,
-            Some(RichContentMetadata::InlineAgentViewHeader)
-        )
-    }
-
-    pub fn is_agent_view_zero_state(&self) -> bool {
-        matches!(self.metadata, Some(RichContentMetadata::AgentViewZeroState))
-    }
-
     pub fn is_pending_user_query(&self) -> bool {
         matches!(
             self.metadata,
@@ -248,8 +237,6 @@ pub enum RichContentMetadata {
     AmbientAgentBlock {
         block_handle: ViewHandle<AmbientAgentEntryBlock>,
     },
-    InlineAgentViewHeader,
-    AgentViewZeroState,
     TerminalViewZeroState,
     PluginInstructionsBlock,
     PendingUserQuery {
@@ -276,15 +263,13 @@ impl TerminalView {
         position: RichContentInsertionPosition,
         ctx: &mut ViewContext<Self>,
     ) {
-        // Agent view entry blocks, inline agent view headers, and terminal zero state blocks
-        // should not be associated with any conversation, as they always belong in the top-level
-        // terminal view and should be hidden while agent view is active.
+        // Agent view entry blocks and terminal zero state blocks should not be associated
+        // with any conversation, as they always belong in the top-level terminal view and
+        // should be hidden while agent view is active.
         let is_agent_view_scoped_terminal_content = matches!(
             metadata,
             Some(
-                RichContentMetadata::AgentViewEntry(_)
-                    | RichContentMetadata::InlineAgentViewHeader
-                    | RichContentMetadata::TerminalViewZeroState
+                RichContentMetadata::AgentViewEntry(_) | RichContentMetadata::TerminalViewZeroState
             )
         );
         let (agent_view_conversation_id, should_hide) = if is_agent_view_scoped_terminal_content {

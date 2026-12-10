@@ -6,9 +6,8 @@ use warp_core::ui::appearance::Appearance;
 use warp_core::ui::theme::color::internal_colors;
 use warpui::elements::{
     Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, DispatchEventResult,
-    EventHandler, Expanded, Flex, FormattedTextElement, Hoverable, MainAxisAlignment, MainAxisSize,
-    MouseStateHandle, ParentElement, Radius, Shrinkable, SizeConstraintCondition,
-    SizeConstraintSwitch, Text,
+    EventHandler, Expanded, Flex, Hoverable, MainAxisAlignment, MainAxisSize, MouseStateHandle,
+    ParentElement, Radius, Shrinkable, SizeConstraintCondition, SizeConstraintSwitch, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::platform::Cursor;
@@ -110,8 +109,6 @@ pub enum InteractionMode {
 pub struct HeaderConfig {
     pub title: Cow<'static, str>,
     pub font_family: FamilyId,
-    /// Whether to parse the title as markdown when rendering.
-    pub use_markdown: bool,
     pub icon: Option<warpui::elements::Icon>,
     pub badge: Option<String>,
     pub interaction_mode: Option<InteractionMode>,
@@ -126,7 +123,6 @@ impl HeaderConfig {
         Self {
             title: title.into(),
             font_family: Appearance::as_ref(app).ui_font_family(),
-            use_markdown: false,
             icon: None,
             badge: None,
             interaction_mode: None,
@@ -177,12 +173,6 @@ impl HeaderConfig {
         self
     }
 
-    /// Parses the title as markdown when rendering.
-    pub fn with_markdown(mut self) -> Self {
-        self.use_markdown = true;
-        self
-    }
-
     pub fn render_header(
         self,
         app: &AppContext,
@@ -218,7 +208,7 @@ impl HeaderConfig {
             .font_color_override
             .unwrap_or_else(|| blended_colors::text_main(appearance.theme(), header_background));
 
-        let mut title_element = Text::new_inline(
+        let title_element = Text::new_inline(
             self.title.clone(),
             self.font_family,
             appearance.monospace_font_size(),
@@ -227,24 +217,6 @@ impl HeaderConfig {
         .with_selectable(self.is_text_selectable)
         .with_color(text_color)
         .finish();
-
-        if self.use_markdown
-            && let Ok(formatted_text) = markdown_parser::parse_markdown(&self.title)
-        {
-            let mut element = FormattedTextElement::new(
-                formatted_text,
-                appearance.monospace_font_size(),
-                self.font_family,
-                appearance.monospace_font_family(),
-                text_color,
-                Default::default(),
-            )
-            .set_selectable(self.is_text_selectable);
-            if !self.soft_wrap_title {
-                element = element.with_no_text_wrapping();
-            }
-            title_element = element.finish();
-        }
 
         left_content_container.add_child(
             Expanded::new(
