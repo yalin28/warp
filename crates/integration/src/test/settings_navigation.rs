@@ -18,6 +18,7 @@ use super::{Builder, new_builder};
 
 /// Label of the umbrella that groups the agent subpages.
 const AGENTS_UMBRELLA: &str = "Agents";
+const CLOUD_UMBRELLA: &str = "Cloud platform";
 
 // ---------------------------------------------------------------------------
 // Mouse navigation
@@ -29,13 +30,13 @@ const AGENTS_UMBRELLA: &str = "Agents";
 pub fn test_settings_mouse_navigation_through_umbrella() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Account))
+        .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
         // Expanding the umbrella reveals its subpages but must not move the
-        // selection off Account.
+        // selection off Appearance.
         .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
-        .with_step(assert_settings_section(SettingsSection::Account))
+        .with_step(assert_settings_section(SettingsSection::Appearance))
         .with_step(assert_settings_nav_subpage_visible(
             SettingsSection::AgentMCPServers,
             true,
@@ -63,7 +64,7 @@ pub fn test_settings_mouse_navigation_through_umbrella() -> Builder {
 pub fn test_settings_keyboard_navigation_down_into_collapsed_umbrella() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Account))
+        .with_step(open_settings_page(SettingsSection::About))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
         .with_step(press_settings_nav_down())
         .with_step(assert_settings_section(SettingsSection::WarpAgent))
@@ -77,10 +78,10 @@ pub fn test_settings_keyboard_navigation_up_into_collapsed_umbrella() -> Builder
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         // Billing and usage sits directly below the Agents umbrella.
         .with_step(open_settings_page(SettingsSection::Appearance))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
         .with_step(press_settings_nav_up())
-        .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
 }
 
 /// Collapsing an umbrella while one of its subpages is selected keeps arrow
@@ -95,9 +96,9 @@ pub fn test_settings_keyboard_navigation_after_manual_collapse() -> Builder {
         .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
         .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
-        // Down should continue past the umbrella, not restart from the top.
+        // Down should continue to the next umbrella, not restart from the top.
         .with_step(press_settings_nav_down())
-        .with_step(assert_settings_section(SettingsSection::Appearance))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +110,7 @@ pub fn test_settings_keyboard_navigation_after_manual_collapse() -> Builder {
 pub fn test_settings_search_filters_top_level_pages() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Account))
+        .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(type_settings_search("keyboard shortcut"))
         .with_step(assert_settings_nav_page_visible(
             SettingsSection::Keybindings,
@@ -128,7 +129,7 @@ pub fn test_settings_search_filters_top_level_pages() -> Builder {
 pub fn test_settings_search_filters_subpages() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Account))
+        .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
         .with_step(type_settings_search("mcp servers"))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
@@ -152,7 +153,7 @@ pub fn test_settings_search_filters_subpages() -> Builder {
 pub fn test_settings_search_subpage_still_renders_content() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Account))
+        .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_settings_widget_rendered(
             global_hotkey_widget_id(),
             false,
@@ -170,7 +171,7 @@ pub fn test_settings_search_subpage_still_renders_content() -> Builder {
 pub fn test_settings_search_clear_restores_umbrella_state() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Account))
+        .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
         .with_step(type_settings_search("mcp servers"))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
@@ -187,7 +188,7 @@ pub fn test_settings_search_clear_restores_umbrella_state() -> Builder {
 pub fn test_settings_search_preserved_on_sidebar_click() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Account))
+        .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(type_settings_search("agent"))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         .with_step(click_settings_nav_subpage(SettingsSection::WarpAgent))
