@@ -1,11 +1,9 @@
 //! Implementation of "AI blocks" used to render AI queries and outputs in the blocklist.
 pub mod cli;
 pub mod cli_controller;
-pub mod compact_agent_input;
 pub(super) mod find;
 pub mod keyboard_navigable_buttons;
 pub mod model;
-pub mod number_shortcut_buttons;
 pub mod numbered_button;
 pub mod pending_user_query_block;
 pub mod secret_redaction;
@@ -23,7 +21,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ai::agent::action::{AskUserQuestionItem, InsertReviewComment};
+use ai::agent::action::InsertReviewComment;
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
 use base64::Engine as _;
 use chrono::Duration;
@@ -111,9 +109,6 @@ use crate::ai::blocklist::block::keyboard_navigable_buttons::{
 use crate::ai::blocklist::context_model::AttachmentType;
 #[cfg(feature = "agent_mode_debug")]
 use crate::ai::blocklist::diff_types::FileDiff;
-use crate::ai::blocklist::inline_action::ask_user_question_view::{
-    self, AskUserQuestionView, AskUserQuestionViewEvent,
-};
 use crate::ai::blocklist::inline_action::aws_bedrock_credentials_error::{
     AwsBedrockCredentialsErrorEvent, AwsBedrockCredentialsErrorView,
 };
@@ -139,7 +134,6 @@ use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, SuggestionDismissButtonTheme,
 };
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
-use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::facts::{AIFact, AIMemory, CloudAIFactModel};
 use crate::ai::get_relevant_files::controller::{
     GetRelevantFilesController, GetRelevantFilesControllerEvent,
@@ -315,7 +309,6 @@ pub fn init(app: &mut AppContext) {
         ),
     ]);
 
-    ask_user_question_view::init(app);
     code_diff_view::init(app);
     requested_command::init(app);
     cli::init(app);
@@ -460,8 +453,6 @@ pub(super) struct AIBlockStateHandles {
     codebase_search_speedbump_radio_button_handle: RadioButtonStateHandle,
     manage_autonomy_settings_link_handle: MouseStateHandle,
 
-    ask_user_question_speedbump_settings_link_handle: MouseStateHandle,
-
     /// Mouse state handles for rating the AI block.
     thumbs_up_handle: MouseStateHandle,
     thumbs_down_handle: MouseStateHandle,
@@ -553,15 +544,6 @@ pub enum AutonomySettingSpeedbump {
     },
     /// Show an informational footer for execution profile command autoexecution settings.
     ShouldShowForProfileCommandAutoexecution {
-        /// Which action this corresponds to.
-        action_id: AIAgentActionId,
-        /// Whether or not the speedbump is actually shown.
-        ///
-        /// Set at render-time.
-        shown: Arc<Mutex<bool>>,
-    },
-    /// Show a one-shot dropdown-based speedbump for ask-user-question permission.
-    ShouldShowForAskUserQuestion {
         /// Which action this corresponds to.
         action_id: AIAgentActionId,
         /// Whether or not the speedbump is actually shown.
@@ -1093,8 +1075,6 @@ pub struct AIBlock {
     #[cfg(feature = "local_fs")]
     resolved_blocklist_image_sources: view_impl::common::ResolvedBlocklistImageSources,
     terminal_view_handle: WeakViewHandle<TerminalView>,
-
-    ask_user_question_view: Option<ViewHandle<AskUserQuestionView>>,
 }
 
 struct EmbeddedCodeEditorView {
@@ -1227,15 +1207,6 @@ impl AIBlock {
         let safe_mode_settings = SafeModeSettings::handle(ctx);
         ctx.subscribe_to_model(&safe_mode_settings, |me, _, event, ctx| {
             me.handle_safe_mode_settings_changed_event(event, ctx)
-        });
-
-        ctx.subscribe_to_model(&AIExecutionProfilesModel::handle(ctx), |me, _, _, ctx| {
-            let terminal_view_id = me.terminal_view_id;
-            if let Some(view) = me.ask_user_question_view.clone() {
-                view.update(ctx, |v, ctx| {
-                    v.refresh_speedbump_dropdown_selection(terminal_view_id, ctx);
-                });
-            }
         });
 
         let detected_links_state: DetectedLinksState = Default::default();
@@ -1559,7 +1530,6 @@ impl AIBlock {
             #[cfg(feature = "local_fs")]
             resolved_blocklist_image_sources: Default::default(),
             terminal_view_handle,
-            ask_user_question_view: None,
         };
         me.run_secret_redaction_on_user_query(me.client_ids.conversation_id, ctx);
         me.spawn_link_detection(ctx);
@@ -2155,13 +2125,6 @@ impl AIBlock {
                     ..
                 } => {
                     self.handle_create_documents_stream_update(action_id, documents, ctx);
-                }
-                AIAgentAction {
-                    id: action_id,
-                    action: AIAgentActionType::AskUserQuestion { questions },
-                    ..
-                } if FeatureFlag::AskUserQuestion.is_enabled() => {
-                    self.handle_ask_user_question_stream_update(action_id, questions, ctx);
                 }
                 AIAgentAction {
                     id: action_id,
@@ -2872,44 +2835,27 @@ impl AIBlock {
         for action in output.actions() {
             let is_file_access =
                 action.is_get_specific_files() || action.is_grep() || action.is_file_glob();
-            if is_file_access {
-                if autonomy_allowed
-                    && *AISettings::as_ref(ctx).should_show_agent_mode_autoread_files_speedbump
-                {
-                    // Try to show the speedbump for autoread files setting
-                    // if we haven't shown it enough before.
-                    self.autonomy_setting_speedbump =
-                        AutonomySettingSpeedbump::ShouldShowForFileAccess {
-                            action_id: action.id.clone(),
-                            checked: true,
-                            shown: Arc::new(Mutex::new(false)),
-                        };
-                    // Mark the speedbump as shown in settings so that we do not render it again.
-                    AISettings::handle(ctx).update(ctx, |ai_settings, ctx| {
-                        if let Err(err) = ai_settings
-                            .should_show_agent_mode_autoread_files_speedbump
-                            .set_value(false, ctx)
-                        {
-                            log::warn!(
-                                "Error with marking autoread files speedbump as shown {err}"
-                            );
-                        }
-                    })
-                }
-            } else if matches!(action.action, AIAgentActionType::AskUserQuestion { .. })
-                && !self.model.is_restored()
-                && FeatureFlag::AskUserQuestion.is_enabled()
+            if is_file_access
                 && autonomy_allowed
-                && *AISettings::as_ref(ctx).should_show_agent_mode_ask_user_question_speedbump
+                && *AISettings::as_ref(ctx).should_show_agent_mode_autoread_files_speedbump
             {
+                // Try to show the speedbump for autoread files setting
+                // if we haven't shown it enough before.
                 self.autonomy_setting_speedbump =
-                    AutonomySettingSpeedbump::ShouldShowForAskUserQuestion {
+                    AutonomySettingSpeedbump::ShouldShowForFileAccess {
                         action_id: action.id.clone(),
+                        checked: true,
                         shown: Arc::new(Mutex::new(false)),
                     };
-                if self.sync_ask_user_question_speedbump_footer(ctx) {
-                    Self::mark_ask_user_question_speedbump_as_shown(ctx);
-                }
+                // Mark the speedbump as shown in settings so that we do not render it again.
+                AISettings::handle(ctx).update(ctx, |ai_settings, ctx| {
+                    if let Err(err) = ai_settings
+                        .should_show_agent_mode_autoread_files_speedbump
+                        .set_value(false, ctx)
+                    {
+                        log::warn!("Error with marking autoread files speedbump as shown {err}");
+                    }
+                })
             }
         }
 
@@ -3138,17 +3084,6 @@ impl AIBlock {
                 );
             });
         }
-    }
-
-    fn mark_ask_user_question_speedbump_as_shown(ctx: &mut ViewContext<Self>) {
-        AISettings::handle(ctx).update(ctx, |ai_settings, ctx| {
-            if let Err(err) = ai_settings
-                .should_show_agent_mode_ask_user_question_speedbump
-                .set_value(false, ctx)
-            {
-                log::warn!("Could not mark ask-user-question speedbump as shown: {err}");
-            }
-        });
     }
 
     fn handle_requested_edit_complete(
@@ -3720,130 +3655,6 @@ impl AIBlock {
             }
         }
     }
-
-    fn handle_ask_user_question_stream_update(
-        &mut self,
-        action_id: &AIAgentActionId,
-        questions: &[AskUserQuestionItem],
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let needs_init = match self.ask_user_question_view.as_ref() {
-            Some(view) => !view.as_ref(ctx).matches_action(action_id, questions),
-            None => true,
-        };
-        if !needs_init {
-            return;
-        }
-
-        let action_model = self.action_model.clone();
-        let conversation_id = self.client_ids.conversation_id;
-        let action_id_for_view = action_id.clone();
-        let questions_for_view = questions.to_vec();
-        let view = ctx.add_typed_action_view(move |ctx| {
-            AskUserQuestionView::new(
-                action_model.clone(),
-                conversation_id,
-                action_id_for_view.clone(),
-                questions_for_view.clone(),
-                ctx,
-            )
-        });
-        let action_id_clone = action_id.clone();
-        ctx.subscribe_to_view(&view, move |me, _, event, ctx| {
-            me.handle_ask_user_question_view_event(&action_id_clone, event, ctx);
-        });
-
-        self.ask_user_question_view = Some(view.clone());
-        if self
-            .action_model
-            .as_ref(ctx)
-            .get_action_status(action_id)
-            .is_some_and(|status| status.is_blocked())
-        {
-            ctx.focus(&view);
-        }
-        if self.sync_ask_user_question_speedbump_footer(ctx)
-            && *AISettings::as_ref(ctx).should_show_agent_mode_ask_user_question_speedbump
-        {
-            Self::mark_ask_user_question_speedbump_as_shown(ctx);
-        }
-        ctx.notify();
-    }
-
-    /// Attaches the footer to the view if the speedbump variant matches. Called from
-    /// both the variant-seeding and view-creation paths.
-    fn sync_ask_user_question_speedbump_footer(&mut self, ctx: &mut ViewContext<Self>) -> bool {
-        let Some(view) = self.ask_user_question_view.clone() else {
-            return false;
-        };
-        let speedbump_matches = matches!(
-            &self.autonomy_setting_speedbump,
-            AutonomySettingSpeedbump::ShouldShowForAskUserQuestion { action_id, .. }
-                if action_id == view.as_ref(ctx).action_id()
-        );
-        if speedbump_matches {
-            let settings_link_handle = self
-                .state_handles
-                .ask_user_question_speedbump_settings_link_handle
-                .clone();
-            if let AutonomySettingSpeedbump::ShouldShowForAskUserQuestion { shown, .. } =
-                &self.autonomy_setting_speedbump
-            {
-                *shown.lock() = true;
-            }
-            let terminal_view_id = self.terminal_view_id;
-            view.update(ctx, |view, ctx| {
-                view.set_speedbump_settings_link(Some(settings_link_handle), ctx);
-                view.init_speedbump_dropdown(ctx);
-                view.refresh_speedbump_dropdown_selection(terminal_view_id, ctx);
-            });
-            true
-        } else {
-            false
-        }
-    }
-
-    fn handle_ask_user_question_view_event(
-        &mut self,
-        action_id: &AIAgentActionId,
-        event: &AskUserQuestionViewEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if !self
-            .ask_user_question_view
-            .as_ref()
-            .is_some_and(|view| view.as_ref(ctx).action_id() == action_id)
-        {
-            return;
-        }
-
-        match event {
-            AskUserQuestionViewEvent::Updated => {
-                ctx.notify();
-            }
-            AskUserQuestionViewEvent::SpeedbumpPermissionChanged(permission) => {
-                let permission = *permission;
-                let profile_id = AIExecutionProfilesModel::as_ref(ctx)
-                    .active_profile(Some(self.terminal_view_id), ctx)
-                    .id()
-                    .clone();
-                AIExecutionProfilesModel::handle(ctx).update(ctx, |model, ctx| {
-                    model.set_ask_user_question(&profile_id, permission, ctx);
-                });
-                send_telemetry_from_ctx!(
-                    TelemetryEvent::ChangedAgentModeAskUserQuestionPermission {
-                        src: AutonomySettingToggleSource::Speedbump,
-                        new: permission,
-                    },
-                    ctx
-                );
-                Self::mark_ask_user_question_speedbump_as_shown(ctx);
-                self.autonomy_setting_speedbump = AutonomySettingSpeedbump::None;
-                ctx.notify();
-            }
-        }
-    }
-
     fn handle_create_documents_stream_update(
         &mut self,
         action_id: &AIAgentActionId,
@@ -4788,16 +4599,6 @@ impl AIBlock {
         {
             // If there's a blocking MCP tool call, focus that.
             ctx.focus(&mcp_tool.view);
-            did_focus_subview = true;
-        } else if let Some(ask_user_question_view) =
-            self.ask_user_question_view.as_ref().filter(|view| {
-                pending_action_id.is_some_and(|id| {
-                    let view = view.as_ref(ctx);
-                    view.action_id() == id && view.is_editing()
-                })
-            })
-        {
-            ctx.focus(ask_user_question_view);
             did_focus_subview = true;
         } else if let Some(keyboard_navigable_buttons) = self.keyboard_navigable_buttons.as_ref() {
             // If there's buttons to take action on, focus those.

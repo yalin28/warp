@@ -16,11 +16,9 @@
 //!   `show_all_clicked` regresses, the assertions below will fail
 //!   (runtime guard).
 //!
-//! The tests use the same `view.update(&mut app, |view, ctx|
-//! view.handle_action(...))` pattern as the existing
-//! `number_shortcut_buttons_tests.rs` so they stay decoupled from the
-//! framework's render path (which needs `Appearance` / theme singletons
-//! that aren't relevant to the handler's correctness).
+//! The tests call `view.update` with `handle_action` directly so they stay
+//! decoupled from the framework's render path (which needs `Appearance` /
+//! theme singletons that aren't relevant to the handler's correctness).
 
 use std::collections::HashMap;
 

@@ -79,7 +79,6 @@ use crate::ai::blocklist::block::{
     ImportedCommentGroup, RequestedEdit, TextLocation, TodoListElementState,
 };
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::ai::blocklist::inline_action::ask_user_question_view::AskUserQuestionView;
 use crate::ai::blocklist::inline_action::aws_bedrock_credentials_error::AwsBedrockCredentialsErrorView;
 use crate::ai::blocklist::inline_action::create_or_edit_document::CreateOrEditDocumentAction;
 use crate::ai::blocklist::inline_action::gemini_enterprise_credentials_error::GeminiEnterpriseCredentialsErrorView;
@@ -195,7 +194,6 @@ pub(crate) struct Props<'a> {
     /// Controls how agent thinking/reasoning traces are displayed.
     pub(super) thinking_display_mode: crate::settings::ThinkingDisplayMode,
     pub(super) conversation_has_imported_comments: bool,
-    pub(super) ask_user_question_view: Option<&'a ViewHandle<AskUserQuestionView>>,
     /// `true` when this block belongs to a cloud agent pane that is still in its setup phase
     /// (running environment startup commands before the first agent turn).
     pub(super) is_cloud_agent_pre_first_exchange: bool,
@@ -658,19 +656,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                 .map(|requested_mcp_tool| requested_mcp_tool.render())
                             {
                                 output_items.add_child(rendered_mcp_tool);
-                            }
-                        }
-                        AIAgentOutputMessageType::Action(AIAgentAction {
-                            action: AIAgentActionType::AskUserQuestion { .. },
-                            id,
-                            ..
-                        }) if FeatureFlag::AskUserQuestion.is_enabled() => {
-                            should_render_footer = false;
-                            should_render_suggestions = false;
-                            if let Some(rendered_ask_user_question) =
-                                render_ask_user_question(id, props, app)
-                            {
-                                output_items.add_child(rendered_ask_user_question);
                             }
                         }
                         AIAgentOutputMessageType::Action(AIAgentAction {
@@ -2028,20 +2013,6 @@ fn render_unit_test_suggestion(
         .with_background_color(blended_colors::fg_overlay_2(theme).into())
         .with_vertical_padding(CONTENT_ITEM_VERTICAL_MARGIN)
         .finish()
-}
-
-fn render_ask_user_question(
-    action_id: &AIAgentActionId,
-    props: Props,
-    app: &AppContext,
-) -> Option<Box<dyn Element>> {
-    let view = props.ask_user_question_view?;
-    let should_render_inline = {
-        let ask_user_question_view = view.as_ref(app);
-        ask_user_question_view.action_id() == action_id
-            && ask_user_question_view.should_render_inline(app)
-    };
-    should_render_inline.then(|| ChildView::new(view).finish())
 }
 
 fn render_suggest_new_conversation(
