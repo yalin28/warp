@@ -38,19 +38,16 @@ use crate::ai::agent::conversation::{
     AIConversation, AIConversationId, ConversationStatus, StatusColorStyle,
 };
 use crate::ai::agent_conversations_model::entry::PrincipalType;
-use crate::ai::agent_conversations_model::{
-    AgentConversationEntry, AgentRunDisplayStatus, TaskFetchError,
-};
-use crate::ai::agent_management::details_action_buttons::{
-    ActionButtonsConfig, AgentDetailsButtonEvent, ConversationActionButtonsRow,
-};
-use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, OpenedFrom};
+use crate::ai::agent_conversations_model::{AgentRunDisplayStatus, TaskFetchError};
 use crate::ai::ambient_agents::task::TaskPrincipalInfo;
 use crate::ai::ambient_agents::{AmbientAgentTaskId, cancel_task_with_toast};
 use crate::ai::artifacts::{Artifact, ArtifactButtonsRow, ArtifactButtonsRowEvent};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::blocklist::view_util::format_usage_parenthetical;
 use crate::ai::cloud_environments::{AmbientAgentEnvironment, CloudAmbientAgentEnvironment};
+use crate::ai::details_action_buttons::{
+    ActionButtonsConfig, AgentDetailsButtonEvent, ConversationActionButtonsRow,
+};
 use crate::ai::harness_availability::HarnessAvailabilityModel;
 use crate::ai::harness_display;
 use crate::ai::runner_display::{self, RunnerPlatform};
@@ -59,7 +56,6 @@ use crate::auth::UserUid;
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::notebooks::NotebookId;
 use crate::persistence::model::ChargedUsageTotals;
-use crate::send_telemetry_from_ctx;
 use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::AmbientAgentTask;
@@ -462,116 +458,6 @@ impl ConversationDetailsData {
             source_prompt: Some(task.prompt.clone()),
             copy_link_url,
             skill_spec,
-            harness,
-            fetch_error: None,
-        }
-    }
-
-    pub fn from_agent_conversation_entry(
-        entry: &AgentConversationEntry,
-        task: Option<&AmbientAgentTask>,
-        open_action: Option<WorkspaceAction>,
-        copy_link_url: Option<String>,
-    ) -> Self {
-        let creator = entry
-            .display
-            .creator
-            .name
-            .clone()
-            .map(|name| PrincipalInfo::new(name, None));
-        let executor = entry.display.executor.as_ref().and_then(|e| {
-            let display_name = e.name.clone().or_else(|| e.uid.clone())?;
-            Some(PrincipalInfo {
-                display_name,
-                photo_url: None,
-                uid: e.uid.clone(),
-                is_service_account: e.principal_type.is_some_and(|pt| pt.is_service_account()),
-            })
-        });
-        let created_at = Some(entry.display.created_at.with_timezone(&Local));
-        let source_prompt = entry.display.initial_query.clone();
-        let harness = entry.display.harness;
-
-        if let Some(task_id) = entry.identity.ambient_agent_task_id {
-            let error_message = task.and_then(|task| {
-                task.state
-                    .is_failure_like()
-                    .then(|| task.status_message.as_ref().map(|m| m.message.clone()))
-                    .flatten()
-            });
-            // Fall back to the entry's denormalized total when the task record isn't
-            // currently loaded, so the panel stays consistent with the card metadata
-            // (which always reads `entry.display.request_usage`).
-            let credits = task
-                .and_then(AmbientAgentTask::credits_used)
-                .or(entry.display.request_usage);
-            let skill_spec = task
-                .and_then(|task| task.agent_config_snapshot.as_ref())
-                .and_then(|config| config.skill_spec.as_ref())
-                .and_then(|spec_str| SkillSpec::from_str(spec_str).ok());
-
-            return ConversationDetailsData {
-                mode: PanelMode::Task {
-                    task_id: Some(task_id),
-                    directory: entry.display.working_directory.clone(),
-                    display_status: Some(entry.display.status.clone()),
-                    error_message,
-                    environment_id: entry.display.environment_id.clone(),
-                    runner_id: task
-                        .and_then(|task| task.agent_config_snapshot.as_ref())
-                        .and_then(|config| config.runner_id.clone()),
-                    conversation_id: entry
-                        .identity
-                        .server_conversation_token
-                        .as_ref()
-                        .map(|token| token.as_str().to_string()),
-                },
-                title: entry.display.title.clone(),
-                creator,
-                executor,
-                created_at,
-                credits,
-                // GAP: see the `from_task` gap note above.
-                total_tokens: None,
-                charged_usage: None,
-                run_time: task.and_then(AmbientAgentTask::run_time),
-                artifacts: entry.display.artifacts.clone(),
-                open_action,
-                source_prompt,
-                copy_link_url,
-                skill_spec,
-                harness,
-                fetch_error: None,
-            };
-        }
-
-        ConversationDetailsData {
-            mode: PanelMode::Conversation {
-                directory: entry.display.working_directory.clone(),
-                server_conversation_id: entry
-                    .identity
-                    .server_conversation_token
-                    .as_ref()
-                    .map(|token| token.as_str().to_string()),
-                ai_conversation_id: entry.identity.local_conversation_id,
-                status: Some(entry.display.status.to_conversation_status()),
-            },
-            title: entry.display.title.clone(),
-            creator,
-            executor: None,
-            created_at,
-            credits: entry.display.request_usage,
-            // GAP: this branch has no linked `AmbientAgentTask` and the
-            // entry's denormalized total is a bare credits figure with no
-            // token/breakdown counterpart.
-            total_tokens: None,
-            charged_usage: None,
-            run_time: None,
-            artifacts: entry.display.artifacts.clone(),
-            open_action,
-            source_prompt,
-            copy_link_url,
-            skill_spec: None,
             harness,
             fetch_error: None,
         }
@@ -1049,57 +935,14 @@ impl ConversationDetailsPanel {
     ) {
         match event {
             AgentDetailsButtonEvent::Open => {
-                // Send telemetry based on panel mode
-                match &self.data.mode {
-                    PanelMode::Conversation {
-                        ai_conversation_id: Some(conversation_id),
-                        ..
-                    } => {
-                        send_telemetry_from_ctx!(
-                            AgentManagementTelemetryEvent::ConversationOpened {
-                                conversation_id: conversation_id.to_string(),
-                                opened_from: OpenedFrom::DetailsPanel,
-                            },
-                            ctx
-                        );
-                    }
-                    PanelMode::Task {
-                        task_id: Some(task_id),
-                        ..
-                    } => {
-                        send_telemetry_from_ctx!(
-                            AgentManagementTelemetryEvent::CloudRunOpened {
-                                task_id: task_id.to_string(),
-                                opened_from: OpenedFrom::DetailsPanel,
-                            },
-                            ctx
-                        );
-                    }
-                    _ => {}
-                }
-
                 if let Some(action) = &self.data.open_action {
                     ctx.dispatch_typed_action(action);
                 }
             }
             AgentDetailsButtonEvent::CancelTask { task_id } => {
-                send_telemetry_from_ctx!(
-                    AgentManagementTelemetryEvent::CloudRunCancelled {
-                        task_id: task_id.to_string(),
-                    },
-                    ctx
-                );
-
                 cancel_task_with_toast(*task_id, ctx);
             }
             AgentDetailsButtonEvent::ForkConversation { conversation_id } => {
-                send_telemetry_from_ctx!(
-                    AgentManagementTelemetryEvent::ConversationForked {
-                        conversation_id: conversation_id.to_string(),
-                    },
-                    ctx
-                );
-
                 ctx.dispatch_typed_action(&WorkspaceAction::ForkAIConversation {
                     conversation_id: *conversation_id,
                     fork_from_exchange: None,
@@ -1115,34 +958,6 @@ impl ConversationDetailsPanel {
                 // only in management view cards
             }
             AgentDetailsButtonEvent::CopyLink { link } => {
-                match &self.data.mode {
-                    PanelMode::Conversation {
-                        ai_conversation_id: Some(conversation_id),
-                        ..
-                    } => {
-                        send_telemetry_from_ctx!(
-                            AgentManagementTelemetryEvent::ConversationLinkCopied {
-                                conversation_id: conversation_id.to_string(),
-                                copied_from: OpenedFrom::DetailsPanel,
-                            },
-                            ctx
-                        );
-                    }
-                    PanelMode::Task {
-                        task_id: Some(task_id),
-                        ..
-                    } => {
-                        send_telemetry_from_ctx!(
-                            AgentManagementTelemetryEvent::SessionLinkCopied {
-                                task_id: task_id.to_string(),
-                                copied_from: OpenedFrom::DetailsPanel,
-                            },
-                            ctx
-                        );
-                    }
-                    _ => {}
-                }
-
                 ctx.clipboard()
                     .write(ClipboardContent::plain_text(link.clone()));
             }
@@ -2563,10 +2378,6 @@ impl TypedActionView for ConversationDetailsPanel {
             #[cfg(not(target_family = "wasm"))]
             ConversationDetailsPanelAction::ContinueLocally => {
                 if let Some(continuation_info) = self.local_continuation_info(ctx) {
-                    send_telemetry_from_ctx!(
-                        AgentManagementTelemetryEvent::DetailsPanelContinueLocally,
-                        ctx
-                    );
                     match continuation_info {
                         DetailsPanelLocalContinuationInfo::Conversation(conversation_id) => {
                             ctx.dispatch_typed_action(

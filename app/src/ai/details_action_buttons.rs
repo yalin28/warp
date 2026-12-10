@@ -83,10 +83,19 @@ impl ActionButtonsConfig {
 #[derive(Debug, Clone)]
 pub enum AgentDetailsButtonEvent {
     Open,
-    CancelTask { task_id: AmbientAgentTaskId },
-    ForkConversation { conversation_id: AIConversationId },
-    ViewDetails { item_id: AgentConversationEntryId },
-    CopyLink { link: String },
+    CancelTask {
+        task_id: AmbientAgentTaskId,
+    },
+    ForkConversation {
+        conversation_id: AIConversationId,
+    },
+    ViewDetails {
+        #[allow(dead_code)]
+        item_id: AgentConversationEntryId,
+    },
+    CopyLink {
+        link: String,
+    },
 }
 
 /// Actions dispatched by button clicks (internal).

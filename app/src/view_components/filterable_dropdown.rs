@@ -170,13 +170,6 @@ where
         ctx.notify();
     }
 
-    pub fn set_menu_header_text_override<F>(&mut self, formatter: F)
-    where
-        F: Fn(&str) -> String + 'static,
-    {
-        self.menu_header_text_override = Some(Box::new(formatter));
-    }
-
     /// Sets placeholder text shown (greyed) in the closed top bar when no item
     /// is selected, and opts the dropdown into allowing an empty selection so
     /// the placeholder is preserved rather than being replaced by the first

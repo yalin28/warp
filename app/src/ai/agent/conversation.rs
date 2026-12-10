@@ -4712,6 +4712,21 @@ impl std::fmt::Display for ConversationStatus {
 }
 
 impl ConversationStatus {
+    /// Whether a status change should notify the user.
+    ///
+    /// Exhaustive so a new variant forces a decision about notifications.
+    pub fn should_trigger_notification(&self) -> bool {
+        match self {
+            ConversationStatus::Success
+            | ConversationStatus::Blocked { .. }
+            | ConversationStatus::Error => true,
+            ConversationStatus::InProgress
+            | ConversationStatus::TransientError
+            | ConversationStatus::WaitingForEvents
+            | ConversationStatus::Cancelled => false,
+        }
+    }
+
     pub fn render_icon(&self, appearance: &Appearance) -> warpui::elements::Icon {
         match self {
             ConversationStatus::InProgress => in_progress_icon(appearance),
