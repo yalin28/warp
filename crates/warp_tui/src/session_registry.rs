@@ -323,17 +323,9 @@ impl TuiSessions {
         if ctx.has_singleton_model::<TuiOrchestrationModel>() {
             let orchestration = TuiOrchestrationModel::handle(ctx);
             ctx.subscribe_to_view(&view, move |_, event, ctx| match event {
-                TuiTerminalSessionEvent::StartAgentConversation {
-                    request,
-                    working_directory,
-                } => {
+                TuiTerminalSessionEvent::StartAgentConversation { request, .. } => {
                     orchestration.update(ctx, |orchestration, ctx| {
-                        orchestration.dispatch_create_agent(
-                            id,
-                            (**request).clone(),
-                            working_directory.clone(),
-                            ctx,
-                        );
+                        orchestration.dispatch_create_agent((**request).clone(), ctx);
                     });
                 }
                 TuiTerminalSessionEvent::CleanupFailedChildLaunch { conversation_id } => {

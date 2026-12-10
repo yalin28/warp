@@ -51,6 +51,8 @@ pub use crate::ai::blocklist::agent_view::{
     AgentViewController, AgentViewDisplayMode, AgentViewEntryOrigin, EnterAgentViewError,
     EphemeralMessageModel,
 };
+#[cfg(all(not(target_family = "wasm"), feature = "tui"))]
+pub use crate::ai::blocklist::apply_child_agent_model_override;
 pub use crate::ai::blocklist::block::cli_controller::{
     CLISubagentController, CLISubagentEvent, CLISubagentTarget, LongRunningCommandControlState,
     UserTakeOverReason,
@@ -109,10 +111,6 @@ pub use crate::ai::blocklist::{
     ShellCommandExecutorEvent, StartAgentExecutor, StartAgentExecutorEvent, StartAgentOutcome,
     StartAgentRequest, StartAgentRequestId, block_context_from_terminal_model,
     inherit_child_agent_settings, maybe_build_ai_query_upsert_event,
-};
-#[cfg(not(target_family = "wasm"))]
-pub use crate::ai::blocklist::{
-    PreparedLocalOzChildLaunch, apply_child_agent_model_override, prepare_local_oz_child_launch,
 };
 pub use crate::ai::cloud_environments::{
     CloudEnvironment, CloudEnvironmentCatalog, CloudEnvironmentCatalogEvent, OZ_ENVIRONMENTS_URL,

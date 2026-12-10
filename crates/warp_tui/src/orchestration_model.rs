@@ -4,14 +4,13 @@
 //! `CreateAgent` and waits for a frontend to materialize the child. In the
 //! GUI that materializer is `TerminalView` → `PaneGroup`'s hidden child
 //! panes; in the TUI, [`crate::session_registry::TuiSessions`] owns
-//! materialization. This singleton prepares native Oz children, requests
-//! background session lifecycle changes, tracks the session dimension of the
-//! orchestration tree, and projects that tree into the single visible tab bar.
+//! materialization. This singleton requests background session lifecycle
+//! changes, tracks the session dimension of the orchestration tree, and
+//! projects that tree into the single visible tab bar.
 //! Conversation lineage and ordering policy stay in `BlocklistAIHistoryModel`
 //! and the shared topology helpers.
 //!
-//! Native local and remote Oz children run in retained TUI sessions. Local
-//! CLI-harness requests resolve with an explicit failure.
+//! Local and remote child-agent requests resolve with an explicit failure.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -24,8 +23,8 @@ use warp::tui_export::{
     aggregated_orchestrator_status, apply_child_agent_model_override,
     child_conversations_in_pill_order, descendant_conversation_ids_in_spawn_order,
     descendant_conversations_in_pill_order, inherit_child_agent_settings, loaded_subtree_rollup,
-    orchestration_root_conversation_id, prepare_local_oz_child_launch,
-    register_agent_event_consumer, unregister_agent_event_consumer,
+    orchestration_root_conversation_id, register_agent_event_consumer,
+    unregister_agent_event_consumer,
 };
 use warp_core::features::FeatureFlag;
 use warpui::SingletonEntity;
@@ -482,34 +481,14 @@ impl TuiOrchestrationModel {
     /// failures.
     pub(crate) fn dispatch_create_agent(
         &mut self,
-        parent_session_id: TuiSessionId,
         request: StartAgentRequest,
-        working_directory: Option<PathBuf>,
         ctx: &mut ModelContext<Self>,
     ) {
         match request.execution_mode.clone() {
-            StartAgentExecutionMode::Local {
-                harness_type: None,
-                model_id,
-            } => self.begin_local_oz_child_launch(
-                parent_session_id,
-                request,
-                model_id,
-                working_directory,
-                ctx,
-            ),
-            StartAgentExecutionMode::Local {
-                harness_type: Some(harness_type),
-                ..
-            } => {
-                // Local non-oz children are not supported outside of dogfood in the GUI,
-                // and would be odd in the TUI. For now, we don't offer this option in the
-                // orchestration card, so this should never be reached.
+            StartAgentExecutionMode::Local { .. } => {
                 self.fail_child_request(
                     &request,
-                    format!(
-                        "Local {harness_type} child agents aren't supported in Warp Agent CLI yet."
-                    ),
+                    "Local child agents are not available.".to_string(),
                     ctx,
                 );
             }
@@ -564,39 +543,6 @@ impl TuiOrchestrationModel {
         };
         BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
             history.update_conversation_status(child.1, child.0, status.clone(), ctx);
-        });
-    }
-
-    /// Starts server-side task creation. The completion callback creates the
-    /// TUI session only after the task has a stable run id.
-    fn begin_local_oz_child_launch(
-        &mut self,
-        parent_session_id: TuiSessionId,
-        request: StartAgentRequest,
-        model_id: Option<String>,
-        working_directory: Option<PathBuf>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let launch = prepare_local_oz_child_launch(
-            &request.name,
-            &request.prompt,
-            request.parent_run_id.as_deref(),
-            ctx,
-        );
-        ctx.spawn(launch, move |me, result, ctx| match result {
-            Ok(prepared) => ctx.emit(TuiOrchestrationEvent::CreateLocalChildSession {
-                parent_session_id,
-                request: Box::new(request),
-                model_id,
-                working_directory,
-                task_id: prepared.task_id,
-                conversation_name: prepared.conversation_name,
-            }),
-            Err(error) => me.fail_child_request(
-                &request,
-                format!("Failed to create local child task: {error}"),
-                ctx,
-            ),
         });
     }
 

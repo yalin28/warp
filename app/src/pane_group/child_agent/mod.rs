@@ -22,7 +22,6 @@ use crate::terminal::TerminalView;
 use crate::terminal::shared_session::IsSharedSessionCreator;
 
 pub(crate) struct HiddenChildAgentConversation {
-    pub terminal_view: ViewHandle<TerminalView>,
     pub terminal_view_id: EntityId,
     pub conversation_id: AIConversationId,
 }
@@ -148,7 +147,6 @@ pub(crate) fn create_hidden_child_agent_conversation(
         .insert(conversation_id, new_pane_id.into());
 
     Some(HiddenChildAgentConversation {
-        terminal_view: new_terminal_view,
         terminal_view_id,
         conversation_id,
     })

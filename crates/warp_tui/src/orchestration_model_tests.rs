@@ -169,22 +169,14 @@ fn add_dispatching_session(
 }
 /// Creates a standalone executor and relays its frontend materialization
 /// events into the coordinator.
-fn add_relayed_executor(
-    app: &mut App,
-    parent_session_id: TuiSessionId,
-) -> ModelHandle<StartAgentExecutor> {
+fn add_relayed_executor(app: &mut App) -> ModelHandle<StartAgentExecutor> {
     let executor = app.add_model(StartAgentExecutor::new);
     app.update(|ctx| {
         let orchestration = TuiOrchestrationModel::handle(ctx);
         ctx.subscribe_to_model(&executor, move |_, event, ctx| {
             orchestration.update(ctx, |orchestration, ctx| match event {
                 StartAgentExecutorEvent::CreateAgent(request) => {
-                    orchestration.dispatch_create_agent(
-                        parent_session_id,
-                        (**request).clone(),
-                        None,
-                        ctx,
-                    );
+                    orchestration.dispatch_create_agent((**request).clone(), ctx);
                 }
                 StartAgentExecutorEvent::CleanupFailedChildLaunch { conversation_id } => {
                     orchestration.cleanup_child(conversation_id, ctx);
@@ -270,7 +262,7 @@ fn local_harness_children_fail_cleanly() {
     App::test((), |mut app| async move {
         let fixture = orchestration_fixture(&mut app);
         let session_id = add_dispatching_session(&mut app, &fixture, true);
-        let executor = add_relayed_executor(&mut app, session_id);
+        let executor = add_relayed_executor(&mut app);
 
         let (parent_conversation_id, outcome) = dispatch_and_recv(
             &mut app,
@@ -281,7 +273,7 @@ fn local_harness_children_fail_cleanly() {
                 model_id: None,
             },
         );
-        assert_error_containing(outcome, "aren't supported in Warp Agent CLI yet");
+        assert_error_containing(outcome, "Local child agents are not available.");
         assert_failed_launch_cleaned_up(&app, &fixture, parent_conversation_id, 1);
     });
 }
@@ -677,7 +669,7 @@ fn failed_launch_cleanup_preserves_other_sessions() {
         let fixture = orchestration_fixture(&mut app);
         let _ = add_dispatching_session(&mut app, &fixture, true);
         let background_session_id = add_dispatching_session(&mut app, &fixture, false);
-        let executor = add_relayed_executor(&mut app, background_session_id);
+        let executor = add_relayed_executor(&mut app);
 
         let (parent_conversation_id, outcome) = dispatch_and_recv(
             &mut app,
@@ -688,7 +680,7 @@ fn failed_launch_cleanup_preserves_other_sessions() {
                 model_id: None,
             },
         );
-        assert_error_containing(outcome, "aren't supported in Warp Agent CLI yet");
+        assert_error_containing(outcome, "Local child agents are not available.");
         assert_failed_launch_cleaned_up(&app, &fixture, parent_conversation_id, 2);
     });
 }
