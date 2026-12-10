@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use std::path::Path;
 #[cfg(feature = "local_fs")]
 use std::path::PathBuf;
@@ -41,14 +40,6 @@ pub(crate) fn default_download_filename(artifact: &ArtifactDownloadResponse) -> 
         .map(|extension| format!(".{extension}"))
         .unwrap_or_default();
     format!("artifact-{}{}", artifact.artifact_uid(), extension)
-}
-
-#[cfg(feature = "local_fs")]
-pub(crate) fn download_destination(
-    artifact: &ArtifactDownloadResponse,
-    explicit_path: Option<PathBuf>,
-) -> PathBuf {
-    explicit_path.unwrap_or_else(|| PathBuf::from(default_download_filename(artifact)))
 }
 
 #[cfg(feature = "local_fs")]

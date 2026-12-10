@@ -12,7 +12,6 @@
 //! does not manage credentials centrally has no `team_byo` to enforce, so members fall back to the
 //! plan's own BYO entitlement.
 
-#![allow(dead_code)]
 use std::rc::Rc;
 
 use regex::Regex;
@@ -87,21 +86,6 @@ impl TeamScope for TeamContext<'_> {
     }
 }
 
-/// The team a headless CLI invocation acts as, named on the command line instead of resolved
-/// from a window.
-#[cfg(not(target_family = "wasm"))]
-pub struct TeamScopeForCli(ServerId);
-
-#[cfg(not(target_family = "wasm"))]
-impl sealed::Sealed for TeamScopeForCli {}
-
-#[cfg(not(target_family = "wasm"))]
-impl TeamScope for TeamScopeForCli {
-    fn team_uid(&self) -> Option<ServerId> {
-        Some(self.0)
-    }
-}
-
 /// A teamless [`TeamScope`] for tests that pass a scope without standing up a window.
 #[cfg(test)]
 pub(crate) struct TeamlessScopeForTest;
@@ -119,13 +103,6 @@ impl TeamScope for TeamlessScopeForTest {
 /// Resolves a [`TeamContext`] on demand from a view captured up front. See
 /// [`UserWorkspaces::team_context_resolver`].
 pub type TeamContextResolver = Rc<dyn for<'a> Fn(&'a AppContext) -> TeamContext<'a>>;
-
-#[cfg(not(target_family = "wasm"))]
-#[derive(Debug, thiserror::Error)]
-#[error("you are not on team {team_uid}")]
-pub struct NotATeamMemberError {
-    pub team_uid: ServerId,
-}
 
 impl UserWorkspaces {
     /// Captures the team selected in `ctx`'s window as an operation's
@@ -148,22 +125,6 @@ impl UserWorkspaces {
     ) -> TeamContext<'a> {
         let team_uid = self.team_for_view_handle(view, app).map(|team| &team.uid);
         TeamContext { team_uid }
-    }
-
-    /// The scope a headless CLI invocation reads team policy through, for a team the caller has
-    /// already resolved.
-    ///
-    /// The sole exception to scopes being window-derived. *Which* team a CLI invocation acts as is
-    /// the caller's to settle; all this enforces is that the answer is a team the user is on, so a
-    /// scope can never name one whose policy [`Self::team_byo_for_scope`] would fail to find.
-    #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn team_scope_for_cli(
-        &self,
-        team_uid: ServerId,
-    ) -> Result<TeamScopeForCli, NotATeamMemberError> {
-        self.is_member_of_team(team_uid)
-            .then_some(TeamScopeForCli(team_uid))
-            .ok_or(NotATeamMemberError { team_uid })
     }
 
     pub(crate) fn team_context_for_view<T: Entity>(&self, ctx: &ViewContext<T>) -> TeamContext<'_> {

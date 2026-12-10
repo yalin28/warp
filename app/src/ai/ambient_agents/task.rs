@@ -1,6 +1,5 @@
 //! Ambient agent task types and utilities.
 
-#![allow(dead_code)]
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 #[cfg(not(target_family = "wasm"))]
 pub use cloud_object_models::HarnessModelConfig;
@@ -285,14 +284,6 @@ pub struct AttachmentInput {
     pub file_name: String,
     pub mime_type: String,
     pub data: String, // base64-encoded data
-}
-
-/// Information about a task attachment retrieved from the server
-#[derive(Clone, Debug)]
-pub struct TaskAttachment {
-    pub file_id: String,
-    pub filename: String,
-    pub download_url: String,
 }
 
 /// Returns the trimmed orchestrator agent name, or `None` when empty / whitespace-only.

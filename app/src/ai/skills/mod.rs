@@ -51,8 +51,6 @@ impl ActiveSkillLookupError {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
-mod global_skills;
 pub use ai::skills::SkillDescriptor;
 
 mod skill_utils;

@@ -34,31 +34,6 @@ fn validate_cli_installed_includes_docs_url_in_error() {
     assert!(reason.contains("Install it first"));
 }
 
-// --- Runtime error pattern tests ---
-
-#[test]
-fn claude_runtime_error_patterns_returns_slice() {
-    use super::ThirdPartyHarness;
-    use super::claude_code::ClaudeHarness;
-    // Patterns are initially empty until validated needles are filled in.
-    // The trait method must still be callable.
-    let _: &[&str] = ClaudeHarness.runtime_error_patterns();
-}
-
-#[test]
-fn codex_runtime_error_patterns_returns_slice() {
-    use super::ThirdPartyHarness;
-    use super::codex::CodexHarness;
-    let _: &[&str] = CodexHarness.runtime_error_patterns();
-}
-
-#[test]
-fn gemini_runtime_error_patterns_is_empty_by_default() {
-    use super::ThirdPartyHarness;
-    use super::gemini::GeminiHarness;
-    assert!(GeminiHarness.runtime_error_patterns().is_empty());
-}
-
 #[test]
 fn auth_check_command_for_gemini_is_none() {
     assert!(auth_check_command_for(Harness::Gemini).is_none());

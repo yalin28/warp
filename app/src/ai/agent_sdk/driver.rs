@@ -1,25 +1,20 @@
 //! Agent run errors and the harness modules local and cloud runs still call.
 
-#![allow(dead_code)]
-
-use std::io;
-use std::path::PathBuf;
 use std::time::Duration;
 
+#[cfg(test)]
 use uuid::Uuid;
 use warp_errors::{ErrorExt, register_error};
 use warp_graphql::ai::AgentTaskState;
 use warpui::Entity;
 
-use crate::ai::agent::{CancellationReason, RenderableAIError};
+#[cfg(test)]
+use crate::ai::agent::CancellationReason;
 
-pub(crate) mod attachments;
 #[cfg(feature = "local_fs")]
 pub(crate) mod cache_setup;
-pub(crate) mod cloud_provider;
 pub(crate) mod environment;
 mod error_classification;
-pub(crate) mod git_credentials;
 pub(crate) mod harness;
 mod snapshot;
 pub(crate) mod terminal;
@@ -58,60 +53,56 @@ const LEGACY_OZ_PARENT_STATE_ROOT_ENV: &str = "OZ_PARENT_STATE_ROOT";
 #[derive(Debug, thiserror::Error)]
 pub enum AgentDriverError {
     #[error("Terminal session is not available.")]
+    #[cfg(test)]
     TerminalUnavailable,
     #[error("Invalid runtime state - please file a bug report.")]
     InvalidRuntimeState,
     #[error("Requested MCP server not found: {0}")]
+    #[cfg(test)]
     MCPServerNotFound(uuid::Uuid),
     #[error("Failed to resolve managed MCP server {uid}: {message}")]
+    #[cfg(test)]
     ManagedMcpResolutionFailed { uid: Uuid, message: String },
     #[error("Failed to start MCP servers: {}", .details.join("; "))]
+    #[cfg(test)]
     MCPStartupFailed {
         /// One line per unavailable server (e.g. "'datadog' failed to start:
         /// connection refused").
         details: Vec<String>,
     },
-    #[error("Failed to parse MCP server JSON: {0}")]
-    MCPJsonParseError(String),
-    #[error("MCP server configuration is missing required variables")]
-    MCPMissingVariables,
     #[error("Agent profile \"{0}\" not found")]
+    #[cfg(test)]
     ProfileError(String),
     #[error(
         "Failed to authenticate with server - please log in via 'oz login', provide an API key via '--api-key <key>', or set the WARP_API_KEY environment variable"
     )]
+    #[cfg(test)]
     NotLoggedIn,
-    #[error("Saved prompt not found for id {0}")]
-    AIWorkflowNotFound(String),
     #[error("Terminal bootstrap failed")]
+    #[cfg(test)]
     BootstrapFailed {
         #[source]
         error: terminal::BootstrapError,
     },
     #[error("Unable to share agent session")]
+    #[cfg(test)]
     ShareSessionFailed {
         #[source]
         error: terminal::ShareSessionError,
     },
     #[error("Error syncing Warp Drive")]
+    #[cfg(test)]
     WarpDriveSyncFailed,
     #[error("Requested environment not found: {0}")]
+    #[cfg(test)]
     EnvironmentNotFound(String),
     #[error("Environment setup failed: {0}")]
     EnvironmentSetupFailed(String),
-    #[error("Cloud provider setup failed")]
-    CloudProviderSetupFailed(#[from] cloud_provider::CloudProviderSetupError),
-    #[error("Could not resolve working directory {}", path.display())]
-    InvalidWorkingDirectory {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-    #[error("{error}")]
-    ConversationError { error: RenderableAIError },
     #[error("Conversation was canceled: {reason}")]
+    #[cfg(test)]
     ConversationCancelled { reason: CancellationReason },
     #[error("The agent got stuck waiting for user confirmation on the action: {blocked_action}")]
+    #[cfg(test)]
     ConversationBlocked { blocked_action: String },
     /// The shell process exited while an environment setup command was
     /// running (e.g. the command ran `exit`), so the run cannot continue.
@@ -122,37 +113,13 @@ pub enum AgentDriverError {
          Check the setup commands for this environment."
     )]
     SetupCommandExitedShell { command: String },
-    #[error("Timed out refreshing team metadata")]
-    TeamMetadataRefreshTimeout,
-    #[error("{0}")]
-    SkillResolutionFailed(String),
-    #[error("Failed to build agent configuration")]
-    ConfigBuildFailed(#[source] anyhow::Error),
-    #[error("Failed to resolve server-side prompt")]
-    PromptResolutionFailed(#[source] anyhow::Error),
-    #[error("Failed to fetch task secrets")]
-    SecretsFetchFailed(#[source] anyhow::Error),
-    #[error("Failed to fetch task metadata")]
-    TaskMetadataFetchFailed(#[source] anyhow::Error),
-    #[error("Failed to load conversation: {0}")]
-    ConversationLoadFailed(String),
-    #[error("Failed to initialize AWS Bedrock credentials: {0}")]
-    AwsBedrockCredentialsFailed(String),
     #[error(
         "Conversation {conversation_id} was produced by the {expected} harness, but --harness {got} was requested. \
          Re-run with --harness {expected} (or omit --harness to match) to continue this conversation."
     )]
+    #[cfg(test)]
     ConversationHarnessMismatch {
         conversation_id: String,
-        expected: String,
-        got: String,
-    },
-    #[error(
-        "Task {task_id} was created with the {expected} harness, but --harness {got} was requested. \
-         Re-run with --harness {expected} (or omit --harness to match) to continue this task."
-    )]
-    TaskHarnessMismatch {
-        task_id: String,
         expected: String,
         got: String,
     },
@@ -160,27 +127,22 @@ pub enum AgentDriverError {
         "Conversation {conversation_id} has no stored transcript for the {harness} harness. \
          The prior run may have crashed before saving any state."
     )]
+    #[cfg(test)]
     ConversationResumeStateMissing {
         harness: String,
         conversation_id: String,
     },
-    #[error("Harness command exited with code {exit_code}")]
-    HarnessCommandFailed { exit_code: i32 },
     #[error("Harness '{harness}' setup failed: {reason}")]
     HarnessSetupFailed { harness: String, reason: String },
-    #[error("Harness '{harness}' config setup failed")]
-    HarnessConfigSetupFailed {
-        harness: String,
-        #[source]
-        error: anyhow::Error,
-    },
     #[error("Harness '{harness}' auth preflight failed")]
+    #[cfg(test)]
     HarnessAuthCheckFailed {
         harness: String,
         /// Stderr/stdout captured from the failing command, for logs.
         detail: String,
     },
     #[error("Harness '{harness}' reported a runtime failure matching '{pattern}'")]
+    #[cfg(test)]
     HarnessRuntimeFailureDetected {
         harness: String,
         /// The originating needle from `runtime_error_patterns` that hit.
@@ -189,32 +151,20 @@ pub enum AgentDriverError {
         excerpt: String,
     },
     /// `WARP_SANDBOX_DEADLINE` expired before `run_internal` completed.
-    /// For free plans, this is a user-facing limit (upgrade to remove it).
-    /// For paid plans, it's a configurable limit the user or team set.
-    /// Either way, it's a task outcome — the user's requested work didn't fit
-    /// in the time they (or their plan) allow, so report as `FAILED`.
     #[error("{}", sandbox_deadline_message(*on_free_plan))]
+    #[cfg(test)]
     SandboxDeadlineReached {
         /// Whether the run's workspace is on the free plan, which determines
         /// whether the message points the user at upgrading.
         on_free_plan: bool,
     },
-    /// The process received SIGTERM while the run was still in progress.
-    /// SIGTERM is how instance teardown reaches the client — server-initiated
-    /// sandbox shutdown, container-runtime stops, and self-hosted worker
-    /// termination — and the client cannot distinguish which initiated it, so
-    /// it is reported as `FAILED` (externally-originating).
-    #[error(
-        "The agent process was terminated (SIGTERM) before the run completed, most likely \
-         because the instance or worker hosting the run was shut down."
-    )]
-    TerminatedBySignal,
 }
 
 /// User-facing message for [`AgentDriverError::SandboxDeadlineReached`].
 ///
 /// The free plan's runtime cap is fixed, so those runs get an upgrade hint;
 /// paid plans can configure the limit and are only told it was hit.
+#[cfg(test)]
 const fn sandbox_deadline_message(on_free_plan: bool) -> &'static str {
     if on_free_plan {
         "Sandbox maximum runtime reached. Upgrade to a paid plan to remove this limit."
@@ -246,6 +196,8 @@ impl From<PrepareEnvironmentError> for AgentDriverError {
     }
 }
 
+/// Type token for harness tasks spawned on the UI runtime.
+#[allow(dead_code)]
 pub struct AgentDriver;
 
 impl Entity for AgentDriver {

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,18 +68,6 @@ pub(crate) struct EnvironmentSnapshotReporter {
 }
 
 impl EnvironmentSnapshotReporter {
-    pub(crate) fn new(
-        run_id: AmbientAgentTaskId,
-        ai_client: Arc<dyn AIClient>,
-        background: Arc<Background>,
-    ) -> Self {
-        Self {
-            run_id: Some(run_id),
-            ai_client,
-            background,
-        }
-    }
-
     pub(crate) fn noop(ai_client: Arc<dyn AIClient>, background: Arc<Background>) -> Self {
         Self {
             run_id: None,

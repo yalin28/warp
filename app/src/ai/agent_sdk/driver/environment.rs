@@ -54,14 +54,6 @@ pub enum PrepareEnvironmentError {
     #[error("Failed to change directory into {repo_name}")]
     ChangeDirectory { repo_name: String },
     #[error(
-        "Repositories {first_owner}/{repo_name} and {second_owner}/{repo_name} share a clone directory name"
-    )]
-    CloneDirectoryCollision {
-        repo_name: String,
-        first_owner: String,
-        second_owner: String,
-    },
-    #[error(
         "Repository {repo_name} has a code forge this client build doesn't support; update Warp to a version that does"
     )]
     UnsupportedRepositoryForge { repo_name: String },
@@ -284,87 +276,6 @@ pub(crate) fn prepare_environment(
 
         result
     }
-}
-
-/// Merge environment repositories with task-level repositories, preserving
-/// environment order and de-duplicating by forge plus case-insensitive owner
-/// and repository names.
-pub(crate) fn merge_repos_deduped(
-    environment_repos: Vec<SourceRepo>,
-    additional_repos: Vec<SourceRepo>,
-) -> Result<Vec<SourceRepo>, PrepareEnvironmentError> {
-    let mut seen = HashSet::new();
-    let mut names = HashMap::<String, (String, CodeForge)>::new();
-    let mut merged = Vec::with_capacity(environment_repos.len() + additional_repos.len());
-
-    for repo in environment_repos.into_iter().chain(additional_repos) {
-        let forge = repo.code_forge.unwrap_or_default();
-        let key = (forge, repo.owner.to_lowercase(), repo.repo.to_lowercase());
-        if !seen.insert(key) {
-            continue;
-        }
-
-        if let Some((owner, existing_forge)) =
-            names.insert(repo.repo.clone(), (repo.owner.clone(), forge))
-            && (owner != repo.owner || existing_forge != forge)
-        {
-            return Err(PrepareEnvironmentError::CloneDirectoryCollision {
-                repo_name: repo.repo,
-                first_owner: owner,
-                second_owner: repo.owner,
-            });
-        }
-
-        merged.push(repo);
-    }
-
-    Ok(merged)
-}
-
-/// Environment variable carrying the authenticated remote URL of a Factory's
-/// definition repository. Dispatch attaches it only to runs that execute as a
-/// Factory agent whose Factory definition lives in a Warp-managed repository.
-const FACTORY_REPO_CLONE_URL_ENV_VAR: &str = "WARP_FACTORY_REPO_CLONE_URL";
-
-/// Environment variable carrying the directory, relative to the working
-/// directory, that the Factory definition repository is cloned into.
-const FACTORY_REPO_DIR_ENV_VAR: &str = "WARP_FACTORY_REPO_DIR";
-
-/// Prepends the setup command that clones a Factory's definition repository
-/// when the dispatch attached the clone variables to this run, so the checkout
-/// exists before user-declared setup commands run.
-pub(super) fn prepend_factory_definition_clone(setup_commands: &mut Vec<String>) {
-    let clone_url = std::env::var(FACTORY_REPO_CLONE_URL_ENV_VAR).unwrap_or_default();
-    let clone_dir = std::env::var(FACTORY_REPO_DIR_ENV_VAR).unwrap_or_default();
-    prepend_factory_definition_clone_for_values(&clone_url, &clone_dir, setup_commands);
-}
-
-fn prepend_factory_definition_clone_for_values(
-    clone_url: &str,
-    clone_dir: &str,
-    setup_commands: &mut Vec<String>,
-) {
-    if clone_url.trim().is_empty() || clone_dir.trim().is_empty() {
-        return;
-    }
-    // Environments provisioned before run-scoped cloning still persist their
-    // own copy of the clone command; leave that copy in charge rather than
-    // attempting the checkout twice.
-    if setup_commands
-        .iter()
-        .any(|command| command.contains(FACTORY_REPO_CLONE_URL_ENV_VAR))
-    {
-        return;
-    }
-    // The command expands the variables in the session shell instead of
-    // inlining their values so the credential-bearing URL never appears in
-    // command text. There is deliberately no existence guard: a bare clone
-    // into an already-present target directory fails, which is treated as a
-    // fatal setup-command error upstream.
-    setup_commands.insert(
-        0,
-        format!("git clone \"${FACTORY_REPO_CLONE_URL_ENV_VAR}\" \"${FACTORY_REPO_DIR_ENV_VAR}\""),
-    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -772,22 +683,6 @@ exit "$failed"
 
     let escaped_script = shell_escape_single_quotes(&script, shell_type);
     format!("sh -c '{escaped_script}'")
-}
-
-/// Clone all source repositories to `{working_dir}/{repo.repo}` if they do not already exist.
-/// Multiple repositories are cloned in parallel to reduce environment setup time.
-pub(super) async fn clone_repos(
-    repos: &[SourceRepo],
-    working_dir: &Path,
-    spawner: &ModelSpawner<TerminalDriver>,
-) -> Result<(), PrepareEnvironmentError> {
-    clone_checkout_requests(
-        &repository_clone_requests(repos, &[])?,
-        working_dir,
-        spawner,
-    )
-    .await
-    .map(|_| ())
 }
 
 async fn clone_checkout_requests(

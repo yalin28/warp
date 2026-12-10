@@ -138,21 +138,3 @@ fn no_task_reporter_does_not_publish() {
 
     reporter.report(EnvironmentSnapshot::empty());
 }
-
-#[test]
-fn report_returns_before_blocking_client_call_completes() {
-    let mut mock = MockAIClient::new();
-    mock.expect_post_agent_run_environment_snapshot()
-        .times(1)
-        .returning(|_, _| {
-            std::thread::sleep(Duration::from_millis(250));
-            Ok(())
-        });
-    let reporter = EnvironmentSnapshotReporter::new(task_id(), Arc::new(mock), background());
-
-    let start = Instant::now();
-    reporter.report(EnvironmentSnapshot::empty());
-
-    assert!(start.elapsed() < Duration::from_millis(50));
-    std::thread::sleep(Duration::from_millis(300));
-}

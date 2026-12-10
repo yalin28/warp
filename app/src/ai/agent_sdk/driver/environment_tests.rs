@@ -10,8 +10,8 @@ use warp_core::command::ExitCode;
 use super::{
     PrepareEnvironmentError, RepositoryCloneRequest, build_parallel_clone_command,
     build_remove_repository_origins_command, build_resolved_head_command, checkout_command_for,
-    checkout_result, environment_snapshot, is_valid_git_object_id, merge_repos_deduped,
-    parse_resolved_head_sha, parse_resolved_head_shas, repository_clone_requests, single_repo_name,
+    checkout_result, environment_snapshot, is_valid_git_object_id, parse_resolved_head_sha,
+    parse_resolved_head_shas, repository_clone_requests, single_repo_name,
     validate_repository_head_overrides,
 };
 use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
@@ -208,68 +208,6 @@ fn single_repo_name_returns_repo_when_exactly_one_repo() {
 
 fn repo(forge: CodeForge, owner: &str, name: &str) -> SourceRepo {
     SourceRepo::new(forge, owner.to_string(), name.to_string())
-}
-
-#[test]
-fn merge_repos_dedupes_case_insensitively_and_preserves_environment_order() {
-    let environment = vec![repo(CodeForge::GitHub, "WarpDotDev", "Warp")];
-    let additional = vec![
-        repo(CodeForge::GitHub, "warpdotdev", "warp"),
-        repo(CodeForge::GitHub, "warpdotdev", "warp-server"),
-    ];
-
-    assert_eq!(
-        merge_repos_deduped(environment, additional).unwrap(),
-        vec![
-            repo(CodeForge::GitHub, "WarpDotDev", "Warp"),
-            repo(CodeForge::GitHub, "warpdotdev", "warp-server"),
-        ]
-    );
-}
-
-#[test]
-fn merge_repos_keeps_distinct_repositories() {
-    let merged = merge_repos_deduped(
-        vec![repo(CodeForge::GitHub, "a", "widget")],
-        vec![
-            repo(CodeForge::GitHub, "b", "widget-api"),
-            repo(CodeForge::GitLab, "a", "widget-web"),
-        ],
-    )
-    .unwrap();
-
-    assert_eq!(merged.len(), 3);
-}
-#[test]
-fn merge_repos_rejects_clone_directory_collisions() {
-    let error = merge_repos_deduped(
-        vec![repo(CodeForge::GitHub, "a", "widget")],
-        vec![repo(CodeForge::GitLab, "b", "widget")],
-    )
-    .unwrap_err();
-
-    assert!(matches!(
-        error,
-        PrepareEnvironmentError::CloneDirectoryCollision {
-            repo_name,
-            first_owner,
-            second_owner,
-        } if repo_name == "widget" && first_owner == "a" && second_owner == "b"
-    ));
-}
-
-#[test]
-fn merge_repos_supports_additional_only_and_empty_inputs() {
-    let additional = vec![repo(CodeForge::GitHub, "warpdotdev", "warp")];
-    assert_eq!(
-        merge_repos_deduped(Vec::new(), additional.clone()).unwrap(),
-        additional
-    );
-    assert!(
-        merge_repos_deduped(Vec::new(), Vec::new())
-            .unwrap()
-            .is_empty()
-    );
 }
 
 #[test]
@@ -1232,61 +1170,4 @@ fn blobless_clone_walks_path_limited_history_without_network() {
     );
     let commit_count = String::from_utf8(output.stdout).unwrap().lines().count();
     assert_eq!(commit_count, 2, "expected both commits touching notes.md");
-}
-
-#[test]
-fn factory_clone_is_prepended_when_clone_values_are_present() {
-    let mut setup_commands = vec!["make setup".to_string()];
-    super::prepend_factory_definition_clone_for_values(
-        "https://t:token@definitions.example.com/team/factory.git",
-        "acme_factory_repo",
-        &mut setup_commands,
-    );
-    assert_eq!(
-        setup_commands,
-        vec![
-            "git clone \"$WARP_FACTORY_REPO_CLONE_URL\" \"$WARP_FACTORY_REPO_DIR\"".to_string(),
-            "make setup".to_string(),
-        ]
-    );
-}
-
-#[test]
-fn factory_clone_is_skipped_without_clone_values() {
-    let mut setup_commands = vec!["make setup".to_string()];
-    super::prepend_factory_definition_clone_for_values("", "", &mut setup_commands);
-    super::prepend_factory_definition_clone_for_values("url", "  ", &mut setup_commands);
-    super::prepend_factory_definition_clone_for_values("  ", "dir", &mut setup_commands);
-    assert_eq!(setup_commands, vec!["make setup".to_string()]);
-}
-
-#[test]
-fn factory_clone_defers_to_a_persisted_environment_copy() {
-    // Environments provisioned before run-scoped cloning persist their own
-    // copy of the clone command. Detection keys off the URL env var name,
-    // not the command's exact shape, so this must still be recognized and
-    // left alone rather than duplicated.
-    let persisted =
-        "git clone \"$WARP_FACTORY_REPO_CLONE_URL\" \"$WARP_FACTORY_REPO_DIR\"".to_string();
-    let mut setup_commands = vec![persisted.clone(), "make setup".to_string()];
-    super::prepend_factory_definition_clone_for_values(
-        "https://t:token@definitions.example.com/team/factory.git",
-        "acme_factory_repo",
-        &mut setup_commands,
-    );
-    assert_eq!(setup_commands, vec![persisted, "make setup".to_string()]);
-}
-
-#[test]
-fn factory_clone_defers_to_a_persisted_bare_clone_copy() {
-    // A persisted copy in the bare (no target dir) shape must also be
-    // recognized, since detection is shape-independent.
-    let persisted = "git clone \"$WARP_FACTORY_REPO_CLONE_URL\"".to_string();
-    let mut setup_commands = vec![persisted.clone(), "make setup".to_string()];
-    super::prepend_factory_definition_clone_for_values(
-        "https://t:token@definitions.example.com/team/factory.git",
-        "acme_factory_repo",
-        &mut setup_commands,
-    );
-    assert_eq!(setup_commands, vec![persisted, "make setup".to_string()]);
 }

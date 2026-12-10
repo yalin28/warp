@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #[cfg(not(target_family = "wasm"))]
 mod native;
 #[cfg(target_family = "wasm")]
@@ -353,6 +352,7 @@ impl TemplatableMCPServerManager {
 pub enum TemplatableMCPServerManagerEvent {
     StateChanged {
         uuid: Uuid,
+        #[cfg_attr(not(feature = "tui"), allow(dead_code))]
         state: MCPServerState,
     },
     /// A server managed by this shared runtime needs interactive OAuth.

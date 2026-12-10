@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -738,9 +737,11 @@ pub enum FileBasedMCPManagerEvent {
         installation_hashes: Vec<u64>,
     },
     CloudEnvMcpScanComplete {
+        #[cfg_attr(not(test), allow(dead_code))]
         repo_path: PathBuf,
         #[allow(dead_code)]
         detected_servers: Vec<CloudEnvMcpScanServer>,
+        #[cfg_attr(not(test), allow(dead_code))]
         wait_server_uuids: Vec<Uuid>,
     },
 }

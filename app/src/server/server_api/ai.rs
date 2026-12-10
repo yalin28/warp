@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use std::collections::{HashMap, HashSet};
 #[cfg(not(target_family = "wasm"))]
 use std::path::Path;
@@ -81,22 +80,11 @@ use warp_graphql::queries::get_relevant_fragments::{
 use warp_graphql::queries::get_request_limit_info::{
     GetRequestLimitInfo, GetRequestLimitInfoVariables,
 };
-use warp_graphql::queries::get_scheduled_agent_history::{
-    GetScheduledAgentHistory, GetScheduledAgentHistoryVariables, ScheduledAgentHistory,
-    ScheduledAgentHistoryInput, ScheduledAgentHistoryResult,
-};
 use warp_graphql::queries::rerank_fragments::{
     RerankFragments, RerankFragmentsResult, RerankFragmentsVariables,
 };
 use warp_graphql::queries::sync_merkle_tree::{
     SyncMerkleTree, SyncMerkleTreeInput, SyncMerkleTreeResult, SyncMerkleTreeVariables,
-};
-use warp_graphql::queries::task_attachments::{
-    Task as TaskAttachmentsQuery, TaskInput, TaskResult, TaskVariables,
-};
-use warp_graphql::queries::task_git_credentials::{
-    TaskGitCredentials, TaskGitCredentialsInput, TaskGitCredentialsResult,
-    TaskGitCredentialsVariables,
 };
 use warp_multi_agent_api::ConversationData;
 
@@ -113,8 +101,7 @@ use crate::ai::ambient_agents::AmbientAgentTaskId;
 // Re-export ambient agent types for backwards compatibility
 pub use crate::ai::ambient_agents::{
     AgentConfigSnapshot, AgentSource, AmbientAgentTask, AmbientAgentTaskState, ExecutionLocation,
-    TaskStatusMessage,
-    task::{AttachmentInput, TaskAttachment},
+    TaskStatusMessage, task::AttachmentInput,
 };
 use crate::ai::artifacts::Artifact;
 use crate::ai::harness_availability::HarnessAvailability;
@@ -303,26 +290,9 @@ pub struct SendAgentMessageRequest {
     pub sender_run_id: String,
 }
 
-#[derive(Debug, Clone)]
-pub struct ListAgentMessagesRequest {
-    pub unread_only: bool,
-    pub since: Option<String>,
-    pub limit: i32,
-}
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SendAgentMessageResponse {
     pub message_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct AgentMessageHeader {
-    pub message_id: String,
-    pub sender_run_id: String,
-    pub subject: String,
-    pub sent_at: String,
-    pub delivered_at: Option<String>,
-    pub read_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -375,15 +345,6 @@ pub struct AgentRunRepositoryRevision {
 }
 
 impl AgentRunClientEventRequest {
-    pub fn timeline_event(event_name: impl Into<String>, timestamp: DateTime<Utc>) -> Self {
-        Self {
-            event_uuid: uuid::Uuid::new_v4().to_string(),
-            event_name: event_name.into(),
-            timestamp,
-            payload: None,
-        }
-    }
-
     pub fn setup_metric_event(
         event_name: impl Into<String>,
         start_timestamp: DateTime<Utc>,
@@ -458,28 +419,10 @@ impl ArtifactDownloadResponse {
         &self.common().artifact_uid
     }
 
-    pub fn artifact_type(&self) -> &'static str {
-        match self {
-            ArtifactDownloadResponse::Screenshot { .. } => "SCREENSHOT",
-            ArtifactDownloadResponse::File { .. } => "FILE",
-        }
-    }
-
-    pub fn created_at(&self) -> DateTime<Utc> {
-        self.common().created_at
-    }
-
     pub fn download_url(&self) -> &str {
         match self {
             ArtifactDownloadResponse::Screenshot { data, .. } => &data.download_url,
             ArtifactDownloadResponse::File { data, .. } => &data.download_url,
-        }
-    }
-
-    pub fn expires_at(&self) -> DateTime<Utc> {
-        match self {
-            ArtifactDownloadResponse::Screenshot { data, .. } => data.expires_at,
-            ArtifactDownloadResponse::File { data, .. } => data.expires_at,
         }
     }
 
@@ -490,31 +433,10 @@ impl ArtifactDownloadResponse {
         }
     }
 
-    pub fn filepath(&self) -> Option<&str> {
-        match self {
-            ArtifactDownloadResponse::Screenshot { .. } => None,
-            ArtifactDownloadResponse::File { data, .. } => Some(&data.filepath),
-        }
-    }
-
     pub fn filename(&self) -> Option<&str> {
         match self {
             ArtifactDownloadResponse::Screenshot { .. } => None,
             ArtifactDownloadResponse::File { data, .. } => Some(&data.filename),
-        }
-    }
-
-    pub fn description(&self) -> Option<&str> {
-        match self {
-            ArtifactDownloadResponse::Screenshot { data, .. } => data.description.as_deref(),
-            ArtifactDownloadResponse::File { data, .. } => data.description.as_deref(),
-        }
-    }
-
-    pub fn size_bytes(&self) -> Option<i64> {
-        match self {
-            ArtifactDownloadResponse::Screenshot { .. } => None,
-            ArtifactDownloadResponse::File { data, .. } => data.size_bytes,
         }
     }
 }
@@ -574,23 +496,9 @@ pub struct DownloadAttachmentsResponse {
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
-pub struct HandoffSnapshotAttachmentInfo {
-    pub attachment_id: String,
-    pub filename: String,
-    pub download_url: String,
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
-pub struct ListHandoffSnapshotAttachmentsResponse {
-    pub attachments: Vec<HandoffSnapshotAttachmentInfo>,
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
 pub struct AttachmentUploadInfo {
     pub attachment_id: String,
     /// Presigned URL form of [`Self::upload_target`], kept for compatibility.
-    /// It only describes a plain `PUT`, so it cannot express the presigned POST
-    /// form that self-hosted S3 storage requires.
     pub upload_url: String,
     /// Absent when the server predates the upload-target contract.
     #[serde(default)]
@@ -620,7 +528,6 @@ pub struct CreateFileArtifactUploadRequest {
     pub conversation_id: Option<String>,
     pub run_id: Option<String>,
     pub filepath: String,
-    /// Short badge-visible title for the artifact (e.g. a recording title).
     pub title: Option<String>,
     pub description: Option<String>,
     pub mime_type: Option<String>,
@@ -656,19 +563,6 @@ pub struct CreateFileArtifactUploadResponse {
     pub upload_target: FileArtifactUploadTargetInfo,
 }
 
-/// A single git credential entry returned by `taskGitCredentials`.
-#[derive(Clone)]
-pub struct GitCredential {
-    /// The provider's OAuth or installation access token.
-    pub token: String,
-    /// The provider-specific git username, when available.
-    pub username: Option<String>,
-    /// The provider account's email, when available.
-    pub email: Option<String>,
-    /// The managed git host, such as `"github.com"` or `"gitlab.com"`.
-    pub host: String,
-}
-
 /// Filter parameters for listing ambient agent tasks.
 #[derive(Clone, Debug, Default)]
 pub struct TaskListFilter {
@@ -694,57 +588,31 @@ pub struct TaskListFilter {
 
 /// Artifact type filter values accepted by the public API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArtifactType {
-    Plan,
-    PullRequest,
-    Screenshot,
-    File,
-}
+pub enum ArtifactType {}
 
 impl ArtifactType {
-    pub fn as_query_param(&self) -> &'static str {
-        match self {
-            ArtifactType::Plan => "PLAN",
-            ArtifactType::PullRequest => "PULL_REQUEST",
-            ArtifactType::Screenshot => "SCREENSHOT",
-            ArtifactType::File => "FILE",
-        }
+    pub fn as_query_param(self) -> &'static str {
+        match self {}
     }
 }
 
 /// Sort-by values accepted by the public API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunSortBy {
-    UpdatedAt,
-    CreatedAt,
-    Title,
-    Agent,
-}
+pub enum RunSortBy {}
 
 impl RunSortBy {
-    pub fn as_query_param(&self) -> &'static str {
-        match self {
-            RunSortBy::UpdatedAt => "updated_at",
-            RunSortBy::CreatedAt => "created_at",
-            RunSortBy::Title => "title",
-            RunSortBy::Agent => "agent",
-        }
+    pub fn as_query_param(self) -> &'static str {
+        match self {}
     }
 }
 
 /// Sort-order values accepted by the public API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunSortOrder {
-    Asc,
-    Desc,
-}
+pub enum RunSortOrder {}
 
 impl RunSortOrder {
-    pub fn as_query_param(&self) -> &'static str {
-        match self {
-            RunSortOrder::Asc => "asc",
-            RunSortOrder::Desc => "desc",
-        }
+    pub fn as_query_param(self) -> &'static str {
+        match self {}
     }
 }
 
@@ -863,121 +731,6 @@ impl<'de> serde::Deserialize<'de> for ListRunsResponse {
     }
 }
 
-/// Source information for an agent skill.
-#[derive(Clone, serde::Deserialize, Debug, PartialEq)]
-pub struct AgentSkillSource {
-    pub owner: String,
-    pub name: String,
-    pub skill_path: String,
-}
-
-/// Environment information for an agent skill.
-#[derive(Clone, serde::Deserialize, Debug, PartialEq)]
-pub struct AgentSkillEnvironment {
-    pub uid: String,
-    pub name: String,
-}
-
-/// A variant of an agent skill.
-#[derive(Clone, serde::Deserialize, Debug, PartialEq)]
-pub struct AgentSkillVariant {
-    pub id: String,
-    pub description: String,
-    pub base_prompt: String,
-    pub source: AgentSkillSource,
-    pub environments: Vec<AgentSkillEnvironment>,
-}
-
-/// An agent skill item with its variants.
-#[derive(Clone, serde::Deserialize, Debug, PartialEq)]
-pub struct AgentSkillItem {
-    pub name: String,
-    pub variants: Vec<AgentSkillVariant>,
-}
-
-#[derive(serde::Deserialize)]
-struct ListSkillsResponse {
-    agents: Vec<AgentSkillItem>,
-}
-
-/// Reference to a managed secret by name.
-#[derive(Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
-pub struct SecretRef {
-    pub name: String,
-}
-
-/// JSON payload sent to `POST /agent/identities`.
-#[derive(Clone, serde::Serialize, Debug, PartialEq, Eq)]
-pub struct CreateAgentRequest {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// Optional base prompt for this agent.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prompt: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub secrets: Vec<SecretRef>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub skills: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub base_model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<String>,
-}
-
-/// JSON payload sent to `PUT /agent/identities/{uid}`.
-///
-/// Each field uses the public API's PATCH semantics: `None` omits the field
-/// (leave unchanged), while `Some(String::new())` sends an empty value to clear
-/// it. See `CreateAgentRequest`/`UpdateAgentRequest` in
-/// `warp-server/public_api/openapi.yaml`.
-#[derive(Clone, Default, serde::Serialize, Debug, PartialEq, Eq)]
-pub struct UpdateAgentRequest {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// Replacement prompt. `None` leaves it unchanged; `Some(String::new())`
-    /// clears it via the public API's PATCH clear-via-empty semantics.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prompt: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub secrets: Option<Vec<SecretRef>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub skills: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub base_model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub environment_id: Option<String>,
-}
-
-/// Public API representation of a named agent identity.
-#[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq, Eq)]
-pub struct AgentResponse {
-    pub uid: String,
-    pub name: String,
-    pub description: Option<String>,
-    /// Optional base prompt for this agent.
-    #[serde(default)]
-    pub prompt: Option<String>,
-    pub available: bool,
-    pub created_at: DateTime<Utc>,
-    pub secrets: Vec<SecretRef>,
-    pub skills: Vec<String>,
-    pub base_model: Option<String>,
-    #[serde(default)]
-    pub environment_id: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-struct ListAgentsResponse {
-    agents: Vec<AgentResponse>,
-}
-
-fn build_agent_url(uid: &str) -> String {
-    format!("agent/identities/{}", urlencoding::encode(uid))
-}
-
 #[derive(Clone, serde::Deserialize, Debug, PartialEq, Eq)]
 pub struct ConnectedSelfHostedWorker {
     pub worker_host: String,
@@ -992,108 +745,6 @@ pub struct ListConnectedSelfHostedWorkersResponse {
 }
 
 pub(crate) const CONNECTED_SELF_HOSTED_WORKERS_PATH: &str = "agent/connected-self-hosted-workers";
-
-/// A memory store returned by the public API.
-#[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq)]
-pub struct MemoryStoreItem {
-    pub uid: String,
-    pub owner_type: String,
-    pub owner_uid: String,
-    pub description: Option<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(serde::Deserialize)]
-struct ListMemoryStoresResponse {
-    memory_stores: Vec<MemoryStoreItem>,
-}
-
-/// A memory in a memory store returned by the public API.
-#[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq)]
-pub struct MemoryItem {
-    pub uid: String,
-    pub content: String,
-    pub version_id: String,
-    pub source: String,
-    pub source_id: Option<String>,
-    pub source_run_id: Option<String>,
-    pub is_tombstoned: bool,
-    pub tombstoned_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(serde::Deserialize)]
-struct ListMemoriesResponse {
-    memories: Vec<MemoryItem>,
-}
-
-#[derive(Clone, Copy, serde::Serialize, Debug, PartialEq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum MemorySource {
-    Manual,
-}
-
-#[derive(Clone, serde::Serialize, Debug, PartialEq)]
-pub struct CreateMemoryRequest {
-    pub content: String,
-    pub version: Option<String>,
-    pub source: MemorySource,
-    pub source_id: Option<String>,
-    pub reason: String,
-}
-
-#[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq)]
-pub struct CreateMemoryResponse {
-    pub memory_id: String,
-    pub version_id: String,
-}
-
-#[derive(Clone, serde::Serialize, Debug, PartialEq)]
-pub struct UpdateMemoryStoreRequest {
-    pub description: Option<String>,
-}
-
-#[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq)]
-pub struct MemoryVersionItem {
-    pub uid: String,
-    pub version: String,
-    pub content: String,
-    pub reason: Option<String>,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(serde::Deserialize)]
-struct ListMemoryVersionsResponse {
-    versions: Vec<MemoryVersionItem>,
-}
-
-#[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq)]
-pub struct AgentAttachmentItem {
-    pub uid: String,
-    pub name: String,
-    pub access: String,
-    pub instructions: String,
-}
-
-#[derive(serde::Deserialize)]
-struct ListMemoryStoreAgentsResponse {
-    agents: Vec<AgentAttachmentItem>,
-}
-
-#[derive(Clone, serde::Serialize, Debug, PartialEq)]
-pub struct UpdateMemoryRequest {
-    pub content: String,
-    pub version: Option<String>,
-    pub reason: String,
-}
-
-#[derive(Clone, serde::Deserialize, serde::Serialize, Debug, PartialEq)]
-pub struct UpdateMemoryResponse {
-    pub memory_id: String,
-    pub version_id: String,
-}
 
 #[cfg_attr(test, automock)]
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
@@ -1189,23 +840,10 @@ pub trait AIClient: 'static + Send + Sync {
         filter: TaskListFilter,
     ) -> anyhow::Result<Vec<AmbientAgentTask>, anyhow::Error>;
 
-    /// List agent runs and return the raw server JSON response.
-    async fn list_agent_runs_raw(
-        &self,
-        limit: i32,
-        filter: TaskListFilter,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error>;
-
     async fn get_ambient_agent_task(
         &self,
         task_id: &AmbientAgentTaskId,
     ) -> anyhow::Result<AmbientAgentTask, anyhow::Error>;
-
-    /// Fetch a single agent run and return the raw server JSON response.
-    async fn get_agent_run_raw(
-        &self,
-        task_id: &AmbientAgentTaskId,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error>;
 
     #[cfg(not(target_family = "wasm"))]
     async fn download_run_transcript_to_path(
@@ -1219,11 +857,6 @@ pub trait AIClient: 'static + Send + Sync {
         run_id: &AmbientAgentTaskId,
         request: RunFollowupRequest,
     ) -> anyhow::Result<(), anyhow::Error>;
-
-    async fn get_scheduled_agent_history(
-        &self,
-        schedule_id: &str,
-    ) -> anyhow::Result<ScheduledAgentHistory, anyhow::Error>;
 
     async fn get_ai_conversation(
         &self,
@@ -1245,106 +878,10 @@ pub trait AIClient: 'static + Send + Sync {
         server_conversation_token: String,
     ) -> anyhow::Result<(), anyhow::Error>;
 
-    async fn list_skills(
-        &self,
-        repo: Option<String>,
-    ) -> anyhow::Result<Vec<AgentSkillItem>, anyhow::Error>;
-
-    async fn list_agents(&self) -> anyhow::Result<Vec<AgentResponse>, anyhow::Error>;
-
-    async fn list_agents_raw(&self) -> anyhow::Result<serde_json::Value, anyhow::Error>;
-
-    async fn get_agent(&self, uid: &str) -> anyhow::Result<AgentResponse, anyhow::Error>;
-
-    async fn get_agent_raw(&self, uid: &str) -> anyhow::Result<serde_json::Value, anyhow::Error>;
-
-    async fn create_agent(
-        &self,
-        request: CreateAgentRequest,
-    ) -> anyhow::Result<AgentResponse, anyhow::Error>;
-
-    async fn create_agent_raw(
-        &self,
-        request: CreateAgentRequest,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error>;
-
-    async fn update_agent(
-        &self,
-        uid: &str,
-        request: UpdateAgentRequest,
-    ) -> anyhow::Result<AgentResponse, anyhow::Error>;
-
-    async fn update_agent_raw(
-        &self,
-        uid: &str,
-        request: UpdateAgentRequest,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error>;
-
-    async fn delete_agent(&self, uid: &str) -> anyhow::Result<(), anyhow::Error>;
-
-    async fn list_memory_stores(&self) -> anyhow::Result<Vec<MemoryStoreItem>, anyhow::Error>;
-
-    async fn list_memory_store_memories(
-        &self,
-        store_uid: &str,
-    ) -> anyhow::Result<Vec<MemoryItem>, anyhow::Error>;
-
-    async fn create_memory_store_memory(
-        &self,
-        store_uid: &str,
-        request: CreateMemoryRequest,
-    ) -> anyhow::Result<CreateMemoryResponse, anyhow::Error>;
-
-    async fn update_memory_store_memory(
-        &self,
-        store_uid: &str,
-        memory_uid: &str,
-        request: UpdateMemoryRequest,
-    ) -> anyhow::Result<UpdateMemoryResponse, anyhow::Error>;
-
-    async fn delete_memory_store_memory(
-        &self,
-        store_uid: &str,
-        memory_uid: &str,
-    ) -> anyhow::Result<(), anyhow::Error>;
-
-    async fn get_memory_store(
-        &self,
-        store_uid: &str,
-    ) -> anyhow::Result<MemoryStoreItem, anyhow::Error>;
-
-    async fn update_memory_store(
-        &self,
-        store_uid: &str,
-        request: UpdateMemoryStoreRequest,
-    ) -> anyhow::Result<MemoryStoreItem, anyhow::Error>;
-
-    async fn list_memory_store_agents(
-        &self,
-        store_uid: &str,
-    ) -> anyhow::Result<Vec<AgentAttachmentItem>, anyhow::Error>;
-
-    async fn list_memory_versions(
-        &self,
-        store_uid: &str,
-        memory_uid: &str,
-    ) -> anyhow::Result<Vec<MemoryVersionItem>, anyhow::Error>;
-
     async fn cancel_ambient_agent_task(
         &self,
         task_id: &AmbientAgentTaskId,
     ) -> anyhow::Result<(), anyhow::Error>;
-
-    async fn get_task_git_credentials(
-        &self,
-        task_id: String,
-        workload_token: String,
-    ) -> anyhow::Result<Vec<GitCredential>, anyhow::Error>;
-
-    async fn get_task_attachments(
-        &self,
-        task_id: String,
-    ) -> anyhow::Result<Vec<TaskAttachment>, anyhow::Error>;
 
     async fn create_file_artifact_upload_target(
         &self,
@@ -1374,23 +911,12 @@ pub trait AIClient: 'static + Send + Sync {
         attachment_ids: &[String],
     ) -> anyhow::Result<DownloadAttachmentsResponse, anyhow::Error>;
 
-    async fn get_handoff_snapshot_attachments(
-        &self,
-        task_id: &AmbientAgentTaskId,
-    ) -> anyhow::Result<Vec<TaskAttachment>, anyhow::Error>;
-
     // --- Orchestrations V2 messaging ---
 
     async fn send_agent_message(
         &self,
         request: SendAgentMessageRequest,
     ) -> anyhow::Result<SendAgentMessageResponse, anyhow::Error>;
-
-    async fn list_agent_messages(
-        &self,
-        run_id: &str,
-        request: ListAgentMessagesRequest,
-    ) -> anyhow::Result<Vec<AgentMessageHeader>, anyhow::Error>;
 
     /// Persists the latest observed event sequence number for a run on the
     /// server. Used to keep the server-side cursor in sync with the client so
@@ -1419,18 +945,6 @@ pub trait AIClient: 'static + Send + Sync {
         &self,
         message_id: &str,
     ) -> anyhow::Result<ReadAgentMessageResponse, anyhow::Error>;
-
-    /// Fetch a normalized conversation by conversation ID.
-    async fn get_public_conversation(
-        &self,
-        conversation_id: &str,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error>;
-
-    /// Fetch a normalized conversation by run ID.
-    async fn get_run_conversation(
-        &self,
-        run_id: &str,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error>;
 }
 
 fn into_file_artifact_record(
@@ -1454,29 +968,6 @@ impl ServerApi {
             .post_public_api_response_for_task(task_id, "agent/messages", &request)
             .await?;
         let response = response.json::<SendAgentMessageResponse>().await?;
-        Ok(response)
-    }
-
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    pub(crate) async fn list_agent_messages_for_task(
-        &self,
-        task_id: &AmbientAgentTaskId,
-        run_id: &str,
-        request: ListAgentMessagesRequest,
-    ) -> anyhow::Result<Vec<AgentMessageHeader>, anyhow::Error> {
-        let mut params = vec![format!("limit={}", request.limit)];
-        if request.unread_only {
-            params.push("unread=true".to_string());
-        }
-        if let Some(since) = request.since {
-            params.push(format!("since={}", urlencoding::encode(&since)));
-        }
-
-        let path = format!("agent/messages/{run_id}?{}", params.join("&"));
-        let response = self
-            .get_public_api_response_for_task(task_id, &path)
-            .await?;
-        let response = response.json::<Vec<AgentMessageHeader>>().await?;
         Ok(response)
     }
 
@@ -1979,32 +1470,12 @@ impl AIClient for ServerApi {
         Ok(response.runs)
     }
 
-    async fn list_agent_runs_raw(
-        &self,
-        limit: i32,
-        filter: TaskListFilter,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        let url = build_list_agent_runs_url(limit, &filter);
-        let response: serde_json::Value = self.get_public_api(&url).await?;
-        Ok(response)
-    }
-
     #[tracing::instrument(skip_all, err, fields(tags.cloud_agent = true))]
     async fn get_ambient_agent_task(
         &self,
         task_id: &AmbientAgentTaskId,
     ) -> anyhow::Result<AmbientAgentTask, anyhow::Error> {
         let response: AmbientAgentTask = self
-            .get_public_api(&format!("agent/runs/{task_id}"))
-            .await?;
-        Ok(response)
-    }
-
-    async fn get_agent_run_raw(
-        &self,
-        task_id: &AmbientAgentTaskId,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        let response: serde_json::Value = self
             .get_public_api(&format!("agent/runs/{task_id}"))
             .await?;
         Ok(response)
@@ -2017,31 +1488,6 @@ impl AIClient for ServerApi {
     ) -> anyhow::Result<(), anyhow::Error> {
         self.post_public_api_unit(&build_run_followup_url(run_id), &request)
             .await
-    }
-
-    async fn get_scheduled_agent_history(
-        &self,
-        schedule_id: &str,
-    ) -> anyhow::Result<ScheduledAgentHistory, anyhow::Error> {
-        let variables = GetScheduledAgentHistoryVariables {
-            request_context: get_request_context(),
-            input: ScheduledAgentHistoryInput {
-                schedule_id: schedule_id.to_string().into(),
-            },
-        };
-
-        let operation = GetScheduledAgentHistory::build(variables);
-        let response = self.send_graphql_request(operation, None).await?;
-
-        match response.scheduled_agent_history {
-            ScheduledAgentHistoryResult::ScheduledAgentHistoryOutput(output) => Ok(output.history),
-            ScheduledAgentHistoryResult::UserFacingError(e) => {
-                Err(anyhow!(get_user_facing_error_message(e)))
-            }
-            ScheduledAgentHistoryResult::Unknown => {
-                Err(anyhow!("failed to get scheduled agent history"))
-            }
-        }
     }
 
     #[tracing::instrument(skip_all, err, fields(tags.cloud_agent = true))]
@@ -2175,170 +1621,6 @@ impl AIClient for ServerApi {
         }
     }
 
-    async fn list_skills(
-        &self,
-        repo: Option<String>,
-    ) -> anyhow::Result<Vec<AgentSkillItem>, anyhow::Error> {
-        let path = match repo {
-            Some(repo) => format!("agent?repo={}", urlencoding::encode(&repo)),
-            None => "agent".to_string(),
-        };
-        let response: ListSkillsResponse = self.get_public_api(&path).await?;
-        Ok(response.agents)
-    }
-    async fn list_memory_stores(&self) -> anyhow::Result<Vec<MemoryStoreItem>, anyhow::Error> {
-        let response: ListMemoryStoresResponse = self.get_public_api("memory_stores").await?;
-        Ok(response.memory_stores)
-    }
-
-    async fn list_memory_store_memories(
-        &self,
-        store_uid: &str,
-    ) -> anyhow::Result<Vec<MemoryItem>, anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        let response: ListMemoriesResponse = self
-            .get_public_api(&format!("memory_stores/{encoded_store_uid}/memories"))
-            .await?;
-        Ok(response.memories)
-    }
-
-    async fn create_memory_store_memory(
-        &self,
-        store_uid: &str,
-        request: CreateMemoryRequest,
-    ) -> anyhow::Result<CreateMemoryResponse, anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        self.post_public_api(
-            &format!("memory_stores/{encoded_store_uid}/memories"),
-            &request,
-        )
-        .await
-    }
-
-    async fn update_memory_store_memory(
-        &self,
-        store_uid: &str,
-        memory_uid: &str,
-        request: UpdateMemoryRequest,
-    ) -> anyhow::Result<UpdateMemoryResponse, anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        let encoded_memory_uid = urlencoding::encode(memory_uid);
-        self.put_public_api(
-            &format!("memory_stores/{encoded_store_uid}/memories/{encoded_memory_uid}"),
-            &request,
-        )
-        .await
-    }
-
-    async fn delete_memory_store_memory(
-        &self,
-        store_uid: &str,
-        memory_uid: &str,
-    ) -> anyhow::Result<(), anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        let encoded_memory_uid = urlencoding::encode(memory_uid);
-        self.delete_public_api_unit(&format!(
-            "memory_stores/{encoded_store_uid}/memories/{encoded_memory_uid}",
-        ))
-        .await
-    }
-
-    async fn get_memory_store(
-        &self,
-        store_uid: &str,
-    ) -> anyhow::Result<MemoryStoreItem, anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        self.get_public_api(&format!("memory_stores/{encoded_store_uid}"))
-            .await
-    }
-
-    async fn update_memory_store(
-        &self,
-        store_uid: &str,
-        request: UpdateMemoryStoreRequest,
-    ) -> anyhow::Result<MemoryStoreItem, anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        self.put_public_api(&format!("memory_stores/{encoded_store_uid}"), &request)
-            .await
-    }
-
-    async fn list_memory_store_agents(
-        &self,
-        store_uid: &str,
-    ) -> anyhow::Result<Vec<AgentAttachmentItem>, anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        let response: ListMemoryStoreAgentsResponse = self
-            .get_public_api(&format!("memory_stores/{encoded_store_uid}/agents"))
-            .await?;
-        Ok(response.agents)
-    }
-
-    async fn list_memory_versions(
-        &self,
-        store_uid: &str,
-        memory_uid: &str,
-    ) -> anyhow::Result<Vec<MemoryVersionItem>, anyhow::Error> {
-        let encoded_store_uid = urlencoding::encode(store_uid);
-        let encoded_memory_uid = urlencoding::encode(memory_uid);
-        let response: ListMemoryVersionsResponse = self
-            .get_public_api(&format!(
-                "memory_stores/{encoded_store_uid}/memories/{encoded_memory_uid}/versions"
-            ))
-            .await?;
-        Ok(response.versions)
-    }
-
-    async fn list_agents(&self) -> anyhow::Result<Vec<AgentResponse>, anyhow::Error> {
-        let response: ListAgentsResponse = self.get_public_api("agent/identities").await?;
-        Ok(response.agents)
-    }
-
-    async fn list_agents_raw(&self) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        self.get_public_api("agent/identities").await
-    }
-
-    async fn get_agent(&self, uid: &str) -> anyhow::Result<AgentResponse, anyhow::Error> {
-        self.get_public_api(&build_agent_url(uid)).await
-    }
-
-    async fn get_agent_raw(&self, uid: &str) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        self.get_public_api(&build_agent_url(uid)).await
-    }
-
-    async fn create_agent(
-        &self,
-        request: CreateAgentRequest,
-    ) -> anyhow::Result<AgentResponse, anyhow::Error> {
-        self.post_public_api("agent/identities", &request).await
-    }
-
-    async fn create_agent_raw(
-        &self,
-        request: CreateAgentRequest,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        self.post_public_api("agent/identities", &request).await
-    }
-
-    async fn update_agent(
-        &self,
-        uid: &str,
-        request: UpdateAgentRequest,
-    ) -> anyhow::Result<AgentResponse, anyhow::Error> {
-        self.put_public_api(&build_agent_url(uid), &request).await
-    }
-
-    async fn update_agent_raw(
-        &self,
-        uid: &str,
-        request: UpdateAgentRequest,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        self.put_public_api(&build_agent_url(uid), &request).await
-    }
-
-    async fn delete_agent(&self, uid: &str) -> anyhow::Result<(), anyhow::Error> {
-        self.delete_public_api_unit(&build_agent_url(uid)).await
-    }
-
     async fn cancel_ambient_agent_task(
         &self,
         task_id: &AmbientAgentTaskId,
@@ -2347,79 +1629,6 @@ impl AIClient for ServerApi {
             .post_public_api(&format!("agent/tasks/{task_id}/cancel"), &())
             .await?;
         Ok(())
-    }
-
-    async fn get_task_git_credentials(
-        &self,
-        task_id: String,
-        workload_token: String,
-    ) -> anyhow::Result<Vec<GitCredential>, anyhow::Error> {
-        let variables = TaskGitCredentialsVariables {
-            input: TaskGitCredentialsInput {
-                task_id: cynic::Id::new(task_id),
-                workload_token,
-            },
-            request_context: get_request_context(),
-        };
-        let operation = TaskGitCredentials::build(variables);
-        let response = self.send_graphql_request(operation, None).await?;
-
-        match response.task_git_credentials {
-            TaskGitCredentialsResult::TaskGitCredentialsOutput(output) => {
-                let credentials = output
-                    .credentials
-                    .into_iter()
-                    .map(|c| GitCredential {
-                        token: c.token,
-                        username: c.username,
-                        email: c.email,
-                        host: c.host,
-                    })
-                    .collect();
-                Ok(credentials)
-            }
-            TaskGitCredentialsResult::UserFacingError(error) => {
-                Err(anyhow!(get_user_facing_error_message(error)))
-            }
-            TaskGitCredentialsResult::Unknown => {
-                Err(anyhow!("Failed to fetch task git credentials"))
-            }
-        }
-    }
-
-    #[tracing::instrument(skip_all, err, fields(tags.cloud_agent = true))]
-    async fn get_task_attachments(
-        &self,
-        task_id: String,
-    ) -> anyhow::Result<Vec<TaskAttachment>, anyhow::Error> {
-        let variables = TaskVariables {
-            input: TaskInput {
-                task_id: cynic::Id::new(task_id),
-            },
-            request_context: get_request_context(),
-        };
-        let operation = TaskAttachmentsQuery::build(variables);
-        let response = self.send_graphql_request(operation, None).await?;
-
-        match response.task {
-            TaskResult::TaskOutput(output) => {
-                let attachments = output
-                    .task
-                    .attachments
-                    .into_iter()
-                    .map(|att| TaskAttachment {
-                        file_id: att.file_id.into_inner(),
-                        filename: att.filename,
-                        download_url: att.download_url,
-                    })
-                    .collect();
-                Ok(attachments)
-            }
-            TaskResult::UserFacingError(error) => {
-                Err(anyhow!(get_user_facing_error_message(error)))
-            }
-            TaskResult::Unknown => Err(anyhow!("Failed to fetch task attachments")),
-        }
     }
 
     async fn create_file_artifact_upload_target(
@@ -2549,26 +1758,6 @@ impl AIClient for ServerApi {
         Ok(response)
     }
 
-    #[tracing::instrument(skip_all, err, fields(tags.cloud_agent = true))]
-    async fn get_handoff_snapshot_attachments(
-        &self,
-        task_id: &AmbientAgentTaskId,
-    ) -> anyhow::Result<Vec<TaskAttachment>, anyhow::Error> {
-        let response: ListHandoffSnapshotAttachmentsResponse = self
-            .get_public_api(&format!("agent/runs/{task_id}/handoff/attachments"))
-            .await?;
-
-        Ok(response
-            .attachments
-            .into_iter()
-            .map(|attachment| TaskAttachment {
-                file_id: attachment.attachment_id,
-                filename: attachment.filename,
-                download_url: attachment.download_url,
-            })
-            .collect())
-    }
-
     #[cfg(not(target_family = "wasm"))]
     async fn download_run_transcript_to_path(
         &self,
@@ -2589,24 +1778,6 @@ impl AIClient for ServerApi {
     ) -> anyhow::Result<SendAgentMessageResponse, anyhow::Error> {
         let response: SendAgentMessageResponse =
             self.post_public_api("agent/messages", &request).await?;
-        Ok(response)
-    }
-
-    async fn list_agent_messages(
-        &self,
-        run_id: &str,
-        request: ListAgentMessagesRequest,
-    ) -> anyhow::Result<Vec<AgentMessageHeader>, anyhow::Error> {
-        let mut params = vec![format!("limit={}", request.limit)];
-        if request.unread_only {
-            params.push("unread=true".to_string());
-        }
-        if let Some(since) = request.since {
-            params.push(format!("since={}", urlencoding::encode(&since)));
-        }
-
-        let path = format!("agent/messages/{run_id}?{}", params.join("&"));
-        let response: Vec<AgentMessageHeader> = self.get_public_api(&path).await?;
         Ok(response)
     }
 
@@ -2665,26 +1836,6 @@ impl AIClient for ServerApi {
     ) -> anyhow::Result<ReadAgentMessageResponse, anyhow::Error> {
         let response: ReadAgentMessageResponse = self
             .post_public_api(&format!("agent/messages/{message_id}/read"), &())
-            .await?;
-        Ok(response)
-    }
-
-    async fn get_public_conversation(
-        &self,
-        conversation_id: &str,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        let response: serde_json::Value = self
-            .get_public_api(&format!("agent/conversations/{conversation_id}"))
-            .await?;
-        Ok(response)
-    }
-
-    async fn get_run_conversation(
-        &self,
-        run_id: &str,
-    ) -> anyhow::Result<serde_json::Value, anyhow::Error> {
-        let response: serde_json::Value = self
-            .get_public_api(&format!("agent/runs/{run_id}/conversation"))
             .await?;
         Ok(response)
     }
