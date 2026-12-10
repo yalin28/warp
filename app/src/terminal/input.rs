@@ -2756,9 +2756,6 @@ impl Input {
                 AgentInputFooterEvent::ToggleInlineModelSelector { initial_tab } => {
                     me.toggle_inline_model_selector_from_chip(*initial_tab, ctx);
                 }
-                AgentInputFooterEvent::OpenSettings(section) => {
-                    ctx.emit(Event::OpenSettings(*section));
-                }
                 AgentInputFooterEvent::OpenCodeReview => {
                     ctx.emit(Event::OpenCodeReviewPane);
                 }
@@ -5107,9 +5104,7 @@ impl Input {
                     llm_prefs.remove_llm_override(self.terminal_view_id, ctx);
                 });
             }
-            InlineProfileSelectorEvent::ManageProfiles => {
-                ctx.emit(Event::OpenSettings(SettingsSection::AgentProfiles));
-            }
+            InlineProfileSelectorEvent::ManageProfiles => {}
             InlineProfileSelectorEvent::Dismissed => {
                 if self
                     .suggestions_mode_model
@@ -6696,9 +6691,6 @@ impl Input {
             UniversalDeveloperInputButtonBarEvent::ModelSelectorClosed => {
                 // When the model selector menu closes (model was selected), focus the input field
                 self.focus_input_box(ctx);
-            }
-            UniversalDeveloperInputButtonBarEvent::OpenSettings(section) => {
-                ctx.emit(Event::OpenSettings(*section));
             }
             UniversalDeveloperInputButtonBarEvent::OpenSlashCommandMenu => {
                 self.focus_input_box(ctx);

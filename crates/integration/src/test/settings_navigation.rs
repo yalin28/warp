@@ -16,8 +16,7 @@ use warp::settings_view::{SettingsSection, global_hotkey_widget_id};
 
 use super::{Builder, new_builder};
 
-/// Label of the umbrella that groups the agent subpages.
-const AGENTS_UMBRELLA: &str = "Agents";
+/// Label of the umbrella that groups the cloud environment subpage.
 const CLOUD_UMBRELLA: &str = "Cloud platform";
 
 // ---------------------------------------------------------------------------
@@ -31,26 +30,28 @@ pub fn test_settings_mouse_navigation_through_umbrella() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(open_settings_page(SettingsSection::Appearance))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
         // Expanding the umbrella reveals its subpages but must not move the
         // selection off Appearance.
-        .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
+        .with_step(click_settings_umbrella(CLOUD_UMBRELLA))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
         .with_step(assert_settings_section(SettingsSection::Appearance))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentProfiles,
+            SettingsSection::CloudEnvironments,
             true,
         ))
         // Clicking a subpage selects it.
-        .with_step(click_settings_nav_subpage(SettingsSection::AgentProfiles))
-        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
+        .with_step(click_settings_nav_subpage(
+            SettingsSection::CloudEnvironments,
+        ))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
         // Collapsing while still on a subpage hides the row but keeps the
         // selection, so the content pane does not change out from under us.
-        .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
+        .with_step(click_settings_umbrella(CLOUD_UMBRELLA))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentProfiles,
+            SettingsSection::CloudEnvironments,
             false,
         ))
 }
@@ -65,10 +66,10 @@ pub fn test_settings_keyboard_navigation_down_into_collapsed_umbrella() -> Build
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(open_settings_page(SettingsSection::About))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
         .with_step(press_settings_nav_down())
-        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
 }
 
 /// Arrowing Up into a collapsed umbrella enters it at its *last* subpage,
@@ -76,7 +77,7 @@ pub fn test_settings_keyboard_navigation_down_into_collapsed_umbrella() -> Build
 pub fn test_settings_keyboard_navigation_up_into_collapsed_umbrella() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        // Billing and usage sits directly below the Agents umbrella.
+        // Appearance sits directly below the Cloud platform umbrella.
         .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
         .with_step(press_settings_nav_up())
@@ -90,15 +91,15 @@ pub fn test_settings_keyboard_navigation_up_into_collapsed_umbrella() -> Builder
 pub fn test_settings_keyboard_navigation_after_manual_collapse() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::AgentProfiles))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
+        .with_step(open_settings_page(SettingsSection::CloudEnvironments))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
         // Collapse the umbrella while still viewing one of its subpages.
-        .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
-        // Down should continue to the next umbrella, not restart from the top.
-        .with_step(press_settings_nav_down())
+        .with_step(click_settings_umbrella(CLOUD_UMBRELLA))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
         .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
+        // Down should continue to the next page, not restart from the top.
+        .with_step(press_settings_nav_down())
+        .with_step(assert_settings_section(SettingsSection::Appearance))
 }
 
 // ---------------------------------------------------------------------------
@@ -130,14 +131,14 @@ pub fn test_settings_search_filters_subpages() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(open_settings_page(SettingsSection::Appearance))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(type_settings_search("profiles"))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
+        .with_step(type_settings_search("environments"))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentProfiles,
+            SettingsSection::CloudEnvironments,
             true,
         ))
-        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
 }
 
 /// A search that matches a page must still render that page's content, not an
@@ -168,11 +169,11 @@ pub fn test_settings_search_clear_restores_umbrella_state() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(open_settings_page(SettingsSection::Appearance))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(type_settings_search("profiles"))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
+        .with_step(type_settings_search("environments"))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
         .with_step(clear_settings_search())
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, false))
         .with_step(assert_settings_nav_page_visible(
             SettingsSection::About,
             true,
@@ -185,10 +186,12 @@ pub fn test_settings_search_preserved_on_sidebar_click() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(open_settings_page(SettingsSection::Appearance))
-        .with_step(type_settings_search("agent"))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
-        .with_step(click_settings_nav_subpage(SettingsSection::AgentProfiles))
-        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
+        .with_step(type_settings_search("environments"))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
+        .with_step(click_settings_nav_subpage(
+            SettingsSection::CloudEnvironments,
+        ))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
         // The query survives the click, and so does the filtered sidebar.
         .with_step(assert_settings_nav_page_visible(
             SettingsSection::About,
@@ -197,19 +200,19 @@ pub fn test_settings_search_preserved_on_sidebar_click() -> Builder {
 }
 
 // ---------------------------------------------------------------------------
-// MCP servers
+// Cloud environments
 // ---------------------------------------------------------------------------
 
-/// Profiles lives under the Agents umbrella, so opening it highlights its row
-/// and expands the umbrella.
-pub fn test_settings_agent_profiles_renders_subpage() -> Builder {
+/// Environments lives under the Cloud platform umbrella, so opening it highlights
+/// its row and expands the umbrella.
+pub fn test_settings_cloud_environments_renders_subpage() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::AgentProfiles))
-        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
-        .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
+        .with_step(open_settings_page(SettingsSection::CloudEnvironments))
+        .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
+        .with_step(assert_umbrella_expanded(CLOUD_UMBRELLA, true))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentProfiles,
+            SettingsSection::CloudEnvironments,
             true,
         ))
 }

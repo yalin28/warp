@@ -419,7 +419,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_settings_search_subpage_still_renders_content);
     register_test!(test_settings_search_clear_restores_umbrella_state);
     register_test!(test_settings_search_preserved_on_sidebar_click);
-    register_test!(test_settings_agent_profiles_renders_subpage);
+    register_test!(test_settings_cloud_environments_renders_subpage);
 
     register_test!(test_middle_click_paste);
 

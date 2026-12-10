@@ -69,7 +69,6 @@ use crate::settings::{
     AISettings, AISettingsChangedEvent, CodeSettings, CodeSettingsChangedEvent, PrivacySettings,
     PrivacySettingsChangedEvent,
 };
-use crate::settings_view::SettingsSection;
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::ShellLaunchData;
 #[cfg(not(target_family = "wasm"))]
@@ -1642,9 +1641,6 @@ impl AgentInputFooter {
                     ctx.emit(AgentInputFooterEvent::ModelSelectorClosed);
                 }
             }
-            ProfileModelSelectorEvent::OpenSettings(section) => {
-                ctx.emit(AgentInputFooterEvent::OpenSettings(*section));
-            }
             ProfileModelSelectorEvent::ToggleInlineModelSelector => {
                 let initial_tab = if self
                     .terminal_model
@@ -2316,7 +2312,6 @@ pub enum AgentInputFooterEvent {
     ToggleInlineModelSelector {
         initial_tab: InlineModelSelectorTab,
     },
-    OpenSettings(SettingsSection),
     OpenCodeReview,
     OpenAIDocument {
         document_id: AIDocumentId,

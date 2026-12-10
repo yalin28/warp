@@ -806,6 +806,7 @@ impl AIExecutionProfilesModel {
         }
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn create_profile(&mut self, ctx: &mut ModelContext<Self>) -> Option<ExecutionProfileId> {
         let profile_id = ExecutionProfileId::new();
         if self.settings_migration_state == SettingsMigrationState::PendingLegacyImport {
@@ -963,10 +964,8 @@ impl AIExecutionProfilesModel {
         self.active_profiles_per_session.clear();
     }
 
-    /// Returns the active permissions profile for a specific terminal view.
+    /// Returns the active profile for a specific terminal view.
     /// If no terminal_view is provided, returns the default profile.
-    ///
-    /// If you need to account for enterprise overrides, call `BlocklistAIPermissions::active_permissions_profile` instead.
     pub fn active_profile(
         &self,
         terminal_view_id: Option<EntityId>,
@@ -978,6 +977,7 @@ impl AIExecutionProfilesModel {
             .unwrap_or_else(|| self.default_profile(ctx))
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn default_profile_id(&self) -> ExecutionProfileId {
         if self.settings_are_authoritative() {
             return ExecutionProfileId::default_profile();

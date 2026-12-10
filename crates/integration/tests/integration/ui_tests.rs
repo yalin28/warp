@@ -269,7 +269,7 @@ integration_tests! {
     test_settings_search_subpage_still_renders_content,
     test_settings_search_clear_restores_umbrella_state,
     test_settings_search_preserved_on_sidebar_click,
-    test_settings_agent_profiles_renders_subpage,
+    test_settings_cloud_environments_renders_subpage,
 
     test_copy_selection_within_ai_block,
     #[ignore = "Affected by agent_view feature flag UI changes"]
