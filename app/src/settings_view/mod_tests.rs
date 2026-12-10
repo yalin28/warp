@@ -74,7 +74,6 @@ fn warp_lite_hides_cloud_and_commercial_settings() {
         SettingsSection::WarpAgent,
         SettingsSection::AgentProfiles,
         SettingsSection::AgentMCPServers,
-        SettingsSection::ThirdPartyCLIAgents,
         SettingsSection::Features,
     ];
     for section in hidden {
@@ -123,10 +122,6 @@ fn subpage_display_names_are_correct() {
     assert_eq!(SettingsSection::AgentProfiles.to_string(), "Profiles");
     assert_eq!(SettingsSection::AgentMCPServers.to_string(), "MCP servers");
     assert_eq!(
-        SettingsSection::ThirdPartyCLIAgents.to_string(),
-        "Third party CLI agents"
-    );
-    assert_eq!(
         SettingsSection::CloudEnvironments.to_string(),
         "Environments"
     );
@@ -148,7 +143,6 @@ const ALL_SECTIONS: &[SettingsSection] = &[
     SettingsSection::WarpAgent,
     SettingsSection::AgentProfiles,
     SettingsSection::AgentMCPServers,
-    SettingsSection::ThirdPartyCLIAgents,
     SettingsSection::CloudEnvironments,
 ];
 
@@ -170,7 +164,6 @@ fn all_sections_list_is_exhaustive() {
             | SettingsSection::WarpAgent
             | SettingsSection::AgentProfiles
             | SettingsSection::AgentMCPServers
-            | SettingsSection::ThirdPartyCLIAgents
             | SettingsSection::CloudEnvironments => section,
         };
         ALL_SECTIONS.contains(&known)
@@ -239,10 +232,7 @@ fn from_slug_accepts_legacy_spellings() {
         SettingsSection::from_slug("AgentMCPServers"),
         Some(SettingsSection::AgentMCPServers)
     );
-    assert_eq!(
-        SettingsSection::from_slug("ThirdPartyCLIAgents"),
-        Some(SettingsSection::ThirdPartyCLIAgents)
-    );
+    assert_eq!(SettingsSection::from_slug("ThirdPartyCLIAgents"), None);
     assert_eq!(SettingsSection::from_slug("CodeIndexing"), None);
     assert_eq!(SettingsSection::from_slug("EditorAndCodeReview"), None);
     assert_eq!(
@@ -290,7 +280,6 @@ const AGENT_SUBPAGES: &[SettingsSection] = &[
     SettingsSection::WarpAgent,
     SettingsSection::AgentProfiles,
     SettingsSection::AgentMCPServers,
-    SettingsSection::ThirdPartyCLIAgents,
 ];
 
 /// Builds the nav-items layout used by `SettingsView::new`, matching the real
@@ -332,7 +321,7 @@ fn collapsed_umbrella_is_a_single_nav_stop() {
         NavStop::CollapsedUmbrella {
             nav_index: 1,
             first_subpage: SettingsSection::WarpAgent,
-            last_subpage: SettingsSection::ThirdPartyCLIAgents,
+            last_subpage: SettingsSection::AgentMCPServers,
         }
     ));
     assert!(matches!(
@@ -370,7 +359,6 @@ fn expanded_umbrella_produces_section_stop_per_subpage() {
             "WarpAgent",
             "AgentProfiles",
             "AgentMCPServers",
-            "ThirdPartyCLIAgents",
             "Umbrella@2",
             "Appearance",
         ]
@@ -395,7 +383,7 @@ fn collapsed_umbrella_with_filtered_subpages_uses_first_visible_subpage() {
             ..
         } => {
             assert_eq!(*first_subpage, SettingsSection::AgentProfiles);
-            assert_eq!(*last_subpage, SettingsSection::ThirdPartyCLIAgents);
+            assert_eq!(*last_subpage, SettingsSection::AgentMCPServers);
         }
         _ => unreachable!(),
     }
@@ -528,13 +516,13 @@ fn arrow_up_from_cloud_with_collapsed_agents_lands_on_last_subpage() {
         SettingsSection::CloudEnvironments,
         CycleDirection::Up,
     );
-    assert_eq!(next, SettingsSection::ThirdPartyCLIAgents);
+    assert_eq!(next, SettingsSection::AgentMCPServers);
 }
 
 #[test]
 fn arrow_up_into_collapsed_umbrella_respects_search_filter_for_last_subpage() {
     let nav_items = realistic_nav_items();
-    let is_visible = |section: SettingsSection| section != SettingsSection::ThirdPartyCLIAgents;
+    let is_visible = |section: SettingsSection| section != SettingsSection::AgentMCPServers;
     let stops = build_nav_stops(&nav_items, is_visible);
 
     let next = simulate_cycle(
@@ -543,7 +531,7 @@ fn arrow_up_into_collapsed_umbrella_respects_search_filter_for_last_subpage() {
         SettingsSection::CloudEnvironments,
         CycleDirection::Up,
     );
-    assert_eq!(next, SettingsSection::AgentMCPServers);
+    assert_eq!(next, SettingsSection::AgentProfiles);
 }
 
 #[test]
@@ -555,7 +543,7 @@ fn arrow_down_from_expanded_last_subpage_leaves_umbrella() {
     let next = simulate_cycle(
         &nav_items,
         &stops,
-        SettingsSection::ThirdPartyCLIAgents,
+        SettingsSection::AgentMCPServers,
         CycleDirection::Down,
     );
     assert_eq!(next, SettingsSection::CloudEnvironments);
