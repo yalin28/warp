@@ -23,7 +23,6 @@ use super::model_spec_scores::{
     MODEL_SPECS_TITLE, ModelSpecScoresLayout, REASONING_LEVEL_DESCRIPTION, REASONING_LEVEL_TITLE,
     render_model_spec_header, render_model_spec_scores,
 };
-use crate::ai::custom_model_routers::is_custom_router_id;
 use crate::ai::execution_profiles::model_menu_items::is_auto;
 use crate::ai::llms::{
     ByoKeySource, DisableReason, LLMId, LLMInfo, LLMPreferences, LLMSpec, ModelIconFlags,
@@ -252,16 +251,11 @@ impl ModelSelectorDataSource {
         choices: Vec<&'a LLMInfo>,
     ) -> Vec<&'a LLMInfo> {
         let mut auto_choices = Vec::new();
-        let mut custom_router_choices = Vec::new();
         let mut custom_choices = Vec::new();
         let mut other_choices = Vec::new();
 
         for llm in choices {
-            // Check custom router before is_auto because custom router ids contain
-            // "auto" and would otherwise land in auto_choices.
-            if is_custom_router_id(llm.id.as_str()) {
-                custom_router_choices.push(llm);
-            } else if is_auto(llm) {
+            if is_auto(llm) {
                 auto_choices.push(llm);
             } else if llm_preferences.custom_llm_info_for_id(&llm.id).is_some() {
                 custom_choices.push(llm);
@@ -272,7 +266,6 @@ impl ModelSelectorDataSource {
 
         auto_choices
             .into_iter()
-            .chain(custom_router_choices)
             .chain(custom_choices)
             .chain(other_choices)
             .collect()
@@ -375,7 +368,7 @@ impl ModelSearchItem {
         app: &AppContext,
     ) -> Self {
         let llm = &choice.llm;
-        let is_custom_router = is_custom_router_id(llm.id.as_str());
+        let is_custom_router = llm.id.as_str().starts_with("custom-router:");
         let is_auto = is_auto(llm);
         let is_using_bedrock = should_show_bedrock_icon_for_model(llm, app);
         let is_using_gemini_enterprise_agent_platform =
