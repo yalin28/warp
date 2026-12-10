@@ -18,15 +18,13 @@ use std::path::PathBuf;
 
 use warp::tui_export::{
     AIConversation, AIConversationId, AgentRunDisplayStatus, AmbientAgentTaskId,
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, CloudAgentStartupIssue,
-    CloudConversationData, ConversationStatus, Harness, LoadedSubtreeRollup,
-    OrchestrationEventStreamer, OrchestrationEventStreamerEvent, PreparedRemoteChildLaunch,
-    RemoteChildLaunchConfig, RenderableAIError, ServerApiProvider, StartAgentExecutionMode,
-    StartAgentRequest, aggregated_orchestrator_status, apply_child_agent_model_override,
-    child_conversations_in_pill_order, classify_cloud_agent_startup_error,
-    descendant_conversation_ids_in_spawn_order, descendant_conversations_in_pill_order,
-    inherit_child_agent_settings, loaded_subtree_rollup, orchestration_root_conversation_id,
-    oz_run_url, prepare_local_oz_child_launch, prepare_remote_child_launch,
+    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, CloudConversationData, ConversationStatus,
+    Harness, LoadedSubtreeRollup, OrchestrationEventStreamer, OrchestrationEventStreamerEvent,
+    RenderableAIError, ServerApiProvider, StartAgentExecutionMode, StartAgentRequest,
+    aggregated_orchestrator_status, apply_child_agent_model_override,
+    child_conversations_in_pill_order, descendant_conversation_ids_in_spawn_order,
+    descendant_conversations_in_pill_order, inherit_child_agent_settings, loaded_subtree_rollup,
+    orchestration_root_conversation_id, prepare_local_oz_child_launch,
     register_agent_event_consumer, unregister_agent_event_consumer,
 };
 use warp_core::features::FeatureFlag;
@@ -34,7 +32,7 @@ use warpui::SingletonEntity;
 use warpui_core::{AppContext, Entity, EntityId, ModelContext, ModelHandle, ViewHandle};
 
 use crate::cloud_run::TuiCloudRunState;
-use crate::session_registry::{RemoteChildSession, TuiSessionId, TuiSessions};
+use crate::session_registry::{TuiSessionId, TuiSessions};
 use crate::tab_bar::{TuiTabBarNavigationDirection, TuiTabBarPagingState};
 use crate::terminal_session_view::TuiTerminalSessionView;
 
@@ -118,11 +116,6 @@ pub(crate) enum TuiOrchestrationEvent {
         working_directory: Option<PathBuf>,
         task_id: warp::tui_export::AmbientAgentTaskId,
         conversation_name: String,
-    },
-    CreateRemoteChildSession {
-        parent_session_id: TuiSessionId,
-        request: Box<StartAgentRequest>,
-        prepared: Box<PreparedRemoteChildLaunch>,
     },
     KillLocalChildSession {
         session_id: TuiSessionId,
@@ -520,193 +513,12 @@ impl TuiOrchestrationModel {
                     ctx,
                 );
             }
-            StartAgentExecutionMode::Remote {
-                environment_id,
-                skill_references,
-                model_id,
-                computer_use_enabled,
-                worker_host,
-                harness_type,
-                title,
-                auth_secret_name,
-                runner_id,
-                agent_identity_uid,
-            } => {
-                self.register_event_consumer(
-                    parent_session_id,
-                    request.parent_conversation_id,
+            StartAgentExecutionMode::Remote { .. } => {
+                self.fail_child_request(
+                    &request,
+                    "Remote child agents are not available.".to_string(),
                     ctx,
                 );
-                self.begin_remote_child_launch(
-                    parent_session_id,
-                    request,
-                    RemoteChildLaunchConfig {
-                        environment_id,
-                        skill_references,
-                        working_dir: working_directory.unwrap_or_default(),
-                        model_id,
-                        computer_use_enabled,
-                        worker_host,
-                        harness_type,
-                        title,
-                        auth_secret_name,
-                        runner_id,
-                        agent_identity_uid,
-                    },
-                    ctx,
-                );
-            }
-        }
-    }
-
-    fn begin_remote_child_launch(
-        &mut self,
-        parent_session_id: TuiSessionId,
-        request: StartAgentRequest,
-        config: RemoteChildLaunchConfig,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let prepared = match prepare_remote_child_launch(&request, config, ctx) {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                self.fail_child_request(&request, error.user_message(), ctx);
-                return;
-            }
-        };
-        ctx.emit(TuiOrchestrationEvent::CreateRemoteChildSession {
-            parent_session_id,
-            request: Box::new(request),
-            prepared: Box::new(prepared),
-        });
-    }
-
-    /// Registers the remote child's conversation state, then starts its server-side launch.
-    pub(crate) fn register_remote_child_session(
-        &mut self,
-        child: RemoteChildSession,
-        request: StartAgentRequest,
-        prepared: PreparedRemoteChildLaunch,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let PreparedRemoteChildLaunch {
-            display_name,
-            orchestration_harness,
-            spawn_request,
-        } = prepared;
-        let conversation_id = self.initialize_remote_child_session(
-            &child,
-            &request,
-            display_name,
-            orchestration_harness,
-            ctx,
-        );
-        let RemoteChildSession {
-            session_id,
-            cloud_run_state,
-        } = child;
-        let surface_id = session_id.surface_id();
-        let ai_client = ServerApiProvider::as_ref(ctx).get_ai_client();
-        let cloud_run_state_for_launch = cloud_run_state.clone();
-        ctx.spawn(
-            async move { ai_client.spawn_agent(spawn_request).await },
-            move |me, result, ctx| {
-                let result = result.map_err(|error| classify_cloud_agent_startup_error(&error));
-                me.finish_remote_child_launch(
-                    conversation_id,
-                    surface_id,
-                    cloud_run_state_for_launch,
-                    result,
-                    ctx,
-                );
-            },
-        );
-        ctx.notify();
-    }
-
-    fn initialize_remote_child_session(
-        &mut self,
-        child: &RemoteChildSession,
-        request: &StartAgentRequest,
-        display_name: String,
-        orchestration_harness: Harness,
-        ctx: &mut ModelContext<Self>,
-    ) -> AIConversationId {
-        let surface_id = child.session_id.surface_id();
-        let conversation_id = BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
-            let conversation_id = history.start_new_child_conversation(
-                surface_id,
-                display_name,
-                request.parent_conversation_id,
-                Some(orchestration_harness),
-                true,
-                ctx,
-            );
-            history.set_active_conversation_id(conversation_id, surface_id, ctx);
-            history.record_new_conversation_request_complete(request.id, conversation_id, ctx);
-            conversation_id
-        });
-        child.cloud_run_state.update(ctx, |state, ctx| {
-            state.set_conversation_id(conversation_id, ctx);
-        });
-        self.child_session_by_conversation
-            .insert(conversation_id, child.session_id);
-        conversation_id
-    }
-
-    fn finish_remote_child_launch(
-        &mut self,
-        conversation_id: AIConversationId,
-        child_surface_id: EntityId,
-        cloud_run_state: ModelHandle<TuiCloudRunState>,
-        result: Result<warp::tui_export::SpawnAgentResponse, CloudAgentStartupIssue>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        match result {
-            Ok(response) => {
-                let run_url = oz_run_url(&response.run_id);
-                cloud_run_state.update(ctx, |state, ctx| {
-                    state.set_spawned(response.task_id, response.run_id.clone(), run_url, ctx);
-                });
-                BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
-                    history.assign_run_id_for_conversation(
-                        conversation_id,
-                        response.run_id,
-                        Some(response.task_id),
-                        child_surface_id,
-                        ctx,
-                    );
-                });
-            }
-            Err(CloudAgentStartupIssue::Blocked(blocker)) => {
-                let message = blocker.message().to_string();
-                cloud_run_state.update(ctx, |state, ctx| {
-                    state.set_blocked(blocker, ctx);
-                });
-                BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
-                    history.update_conversation_status(
-                        child_surface_id,
-                        conversation_id,
-                        ConversationStatus::Blocked {
-                            blocked_action: message,
-                        },
-                        ctx,
-                    );
-                });
-            }
-            Err(CloudAgentStartupIssue::Failed(failure)) => {
-                let message = failure.message().to_string();
-                cloud_run_state.update(ctx, |state, ctx| {
-                    state.set_failed(failure, ctx);
-                });
-                BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
-                    history.update_conversation_status_with_error(
-                        child_surface_id,
-                        conversation_id,
-                        ConversationStatus::Error,
-                        Some(RenderableAIError::CloudStartupFailed(message)),
-                        ctx,
-                    );
-                });
             }
         }
     }

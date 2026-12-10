@@ -461,21 +461,6 @@ impl TuiSessions {
                     );
                 });
             }
-            TuiOrchestrationEvent::CreateRemoteChildSession {
-                parent_session_id,
-                request,
-                prepared,
-            } => {
-                let child = Self::create_remote_child_session(&sessions, *parent_session_id, ctx);
-                orchestration_for_events.update(ctx, |orchestration, ctx| {
-                    orchestration.register_remote_child_session(
-                        child,
-                        (**request).clone(),
-                        (**prepared).clone(),
-                        ctx,
-                    );
-                });
-            }
             TuiOrchestrationEvent::KillLocalChildSession {
                 session_id,
                 conversation_id,
