@@ -89,7 +89,6 @@ pub enum SlashCommandKind {
     OpenRules,
     Clear,
     Model,
-    Team,
     Host,
     Harness,
     Environment,
