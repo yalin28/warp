@@ -21,7 +21,6 @@ use crate::ai::blocklist::{
 use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
 use crate::features::FeatureFlag;
 use crate::server::ids::{ServerId, SyncId};
-use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{ForkConversationResponse, MockAIClient, SpawnAgentResponse};
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
@@ -63,8 +62,7 @@ fn exchange_with_working_directory(
 
 #[test]
 fn required_environment_revalidates_after_catalog_refresh() {
-    let mock = Arc::new(MockAIClient::new());
-    let mut pending = pending(mock, None, false, "continue");
+    let mut pending = pending(None, false, "continue");
     let environment_id = SyncId::ServerId(ServerId::from(1));
     pending.environment_required = true;
 
@@ -90,8 +88,7 @@ fn required_environment_revalidates_after_catalog_refresh() {
 fn model_selection_refreshes_cloud_compatibility_in_both_directions() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        let mock = Arc::new(MockAIClient::new());
-        let mut pending = pending(mock, None, false, "continue");
+        let mut pending = pending(None, false, "continue");
         app.update(|ctx| {
             pending.set_model_id("custom-router:local:byok".to_owned(), false, ctx);
         });
@@ -143,17 +140,13 @@ fn prepare_falls_back_to_auto_for_an_implicit_local_model() {
 
         let pending = terminal
             .update(&mut app, |view, ctx| {
-                let provider = ServerApiProvider::as_ref(ctx);
                 prepare_handoff(
                     HandoffPrepareInput::new(
                         view.id(),
                         BlocklistAIHistoryModel::handle(ctx),
                         view.ai_controller().clone(),
                         view.ai_context_model().clone(),
-                        SnapshotUploadTarget::Local {
-                            ai_client: provider.get_ai_client(),
-                            http: provider.get_http_client(),
-                        },
+                        SnapshotUploadTarget::Local,
                         HandoffEntryPoint::Ampersand,
                         HandoffSurface::Gui,
                     )
@@ -181,7 +174,7 @@ fn execute_revalidates_current_model_before_returning_future() {
         let mut mock = MockAIClient::new();
         mock.expect_spawn_agent().times(0);
         let client: Arc<dyn AIClient> = Arc::new(mock);
-        let mut pending = pending(client.clone(), None, false, "continue");
+        let mut pending = pending(None, false, "continue");
         pending.selected_model_id = "custom-router:local:byok".to_owned();
         pending.model_is_cloud_runnable = true;
 
@@ -202,7 +195,7 @@ fn execute_revalidates_current_environment_catalog_before_returning_future() {
         let mut mock = MockAIClient::new();
         mock.expect_spawn_agent().times(0);
         let client: Arc<dyn AIClient> = Arc::new(mock);
-        let mut pending = pending(client.clone(), None, false, "continue");
+        let mut pending = pending(None, false, "continue");
         let environment_id = SyncId::ServerId(ServerId::from(1));
         pending.selected_environment_id = Some(environment_id);
         pending.valid_environment_ids.insert(environment_id);
@@ -225,7 +218,7 @@ fn execute_revalidates_current_handoff_enablement_before_returning_future() {
         let mut mock = MockAIClient::new();
         mock.expect_spawn_agent().times(0);
         let client: Arc<dyn AIClient> = Arc::new(mock);
-        let pending = pending(client.clone(), None, false, "continue");
+        let pending = pending(None, false, "continue");
 
         let future = app.update(|ctx| execute_handoff(pending, client, None, None, ctx));
         let HandoffCommitOutcome::Rejected { error, .. } = future.await else {
@@ -239,7 +232,6 @@ fn snapshot_token() -> InitialSnapshotToken {
 }
 
 fn pending(
-    ai_client: Arc<dyn AIClient>,
     source_token: Option<String>,
     source_conversation_active: bool,
     prompt: &str,
@@ -273,10 +265,7 @@ fn pending(
             computer_use_enabled: Some(true),
             ..Default::default()
         },
-        snapshot_target: SnapshotUploadTarget::Local {
-            ai_client,
-            http: Arc::new(http_client::Client::new_for_test()),
-        },
+        snapshot_target: SnapshotUploadTarget::Local,
         snapshot_disabled: true,
         orchestration_handoff: Some(true),
     }
@@ -328,8 +317,7 @@ fn empty_prompt_substitution_matrix_matches_gui_behavior() {
 
 #[test]
 fn explicit_selection_precedence_and_restoration_are_exactly_once() {
-    let mock = Arc::new(MockAIClient::new());
-    let mut pending = pending(mock, None, false, "continue");
+    let mut pending = pending(None, false, "continue");
     let first = SyncId::ServerId(ServerId::from(1));
     let second = SyncId::ServerId(ServerId::from(2));
     pending.valid_environment_ids.extend([first, second]);
@@ -357,17 +345,13 @@ fn prepare_rejects_an_empty_source_without_a_prompt() {
         initialize_app_for_terminal_view(&mut app);
         let terminal = add_window_with_terminal(&mut app, None);
         let result = terminal.update(&mut app, |view, ctx| {
-            let provider = ServerApiProvider::as_ref(ctx);
             prepare_handoff(
                 HandoffPrepareInput::new(
                     view.id(),
                     BlocklistAIHistoryModel::handle(ctx),
                     view.ai_controller().clone(),
                     view.ai_context_model().clone(),
-                    SnapshotUploadTarget::Local {
-                        ai_client: provider.get_ai_client(),
-                        http: provider.get_http_client(),
-                    },
+                    SnapshotUploadTarget::Local,
                     HandoffEntryPoint::Ampersand,
                     HandoffSurface::Gui,
                 ),
@@ -388,17 +372,13 @@ fn prepare_accepts_a_cwd_snapshot_without_a_source_or_prompt() {
         let terminal = add_window_with_terminal(&mut app, None);
         let pending = terminal
             .update(&mut app, |view, ctx| {
-                let provider = ServerApiProvider::as_ref(ctx);
                 prepare_handoff(
                     HandoffPrepareInput::new(
                         view.id(),
                         BlocklistAIHistoryModel::handle(ctx),
                         view.ai_controller().clone(),
                         view.ai_context_model().clone(),
-                        SnapshotUploadTarget::Local {
-                            ai_client: provider.get_ai_client(),
-                            http: provider.get_http_client(),
-                        },
+                        SnapshotUploadTarget::Local,
                         HandoffEntryPoint::Ampersand,
                         HandoffSurface::Gui,
                     )
@@ -436,17 +416,13 @@ fn prepare_preserves_untransferred_source_attachments() {
 
         terminal
             .update(&mut app, |view, ctx| {
-                let provider = ServerApiProvider::as_ref(ctx);
                 prepare_handoff(
                     HandoffPrepareInput::new(
                         view.id(),
                         BlocklistAIHistoryModel::handle(ctx),
                         view.ai_controller().clone(),
                         view.ai_context_model().clone(),
-                        SnapshotUploadTarget::Local {
-                            ai_client: provider.get_ai_client(),
-                            http: provider.get_http_client(),
-                        },
+                        SnapshotUploadTarget::Local,
                         HandoffEntryPoint::Ampersand,
                         HandoffSurface::Gui,
                     )
@@ -534,17 +510,13 @@ fn prepare_collects_completed_descendant_paths() {
 
         let pending = terminal
             .update(&mut app, |view, ctx| {
-                let provider = ServerApiProvider::as_ref(ctx);
                 prepare_handoff(
                     HandoffPrepareInput::new(
                         view.id(),
                         BlocklistAIHistoryModel::handle(ctx),
                         view.ai_controller().clone(),
                         view.ai_context_model().clone(),
-                        SnapshotUploadTarget::Local {
-                            ai_client: provider.get_ai_client(),
-                            http: provider.get_http_client(),
-                        },
+                        SnapshotUploadTarget::Local,
                         HandoffEntryPoint::Ampersand,
                         HandoffSurface::Gui,
                     )
@@ -630,17 +602,13 @@ fn prepare_orders_guards_cancellation_token_check_and_attachment_transfer() {
         });
 
         let guarded = terminal.update(&mut app, |view, ctx| {
-            let provider = ServerApiProvider::as_ref(ctx);
             prepare_handoff(
                 HandoffPrepareInput::new(
                     view.id(),
                     BlocklistAIHistoryModel::handle(ctx),
                     view.ai_controller().clone(),
                     view.ai_context_model().clone(),
-                    SnapshotUploadTarget::Local {
-                        ai_client: provider.get_ai_client(),
-                        http: provider.get_http_client(),
-                    },
+                    SnapshotUploadTarget::Local,
                     HandoffEntryPoint::Ampersand,
                     HandoffSurface::Gui,
                 )
@@ -672,17 +640,13 @@ fn prepare_orders_guards_cancellation_token_check_and_attachment_transfer() {
         });
 
         let missing_token = terminal.update(&mut app, |view, ctx| {
-            let provider = ServerApiProvider::as_ref(ctx);
             prepare_handoff(
                 HandoffPrepareInput::new(
                     view.id(),
                     BlocklistAIHistoryModel::handle(ctx),
                     view.ai_controller().clone(),
                     view.ai_context_model().clone(),
-                    SnapshotUploadTarget::Local {
-                        ai_client: provider.get_ai_client(),
-                        http: provider.get_http_client(),
-                    },
+                    SnapshotUploadTarget::Local,
                     HandoffEntryPoint::Ampersand,
                     HandoffSurface::Gui,
                 )
@@ -719,17 +683,13 @@ fn prepare_orders_guards_cancellation_token_check_and_attachment_transfer() {
             );
         });
         let mut pending = terminal.update(&mut app, |view, ctx| {
-            let provider = ServerApiProvider::as_ref(ctx);
             prepare_handoff(
                 HandoffPrepareInput::new(
                     view.id(),
                     BlocklistAIHistoryModel::handle(ctx),
                     view.ai_controller().clone(),
                     view.ai_context_model().clone(),
-                    SnapshotUploadTarget::Local {
-                        ai_client: provider.get_ai_client(),
-                        http: provider.get_http_client(),
-                    },
+                    SnapshotUploadTarget::Local,
                     HandoffEntryPoint::Ampersand,
                     HandoffSurface::Gui,
                 )
@@ -808,12 +768,7 @@ async fn fork_materialization_precedes_exactly_one_spawn() {
     });
 
     let outcome = execute_validated_handoff(
-        pending(
-            client.clone(),
-            Some("source-conversation".to_owned()),
-            true,
-            "",
-        ),
+        pending(Some("source-conversation".to_owned()), true, ""),
         client,
         None,
         Some(materialize),
@@ -881,7 +836,7 @@ async fn fresh_launch_skips_fork_and_materializes_before_spawn() {
     });
 
     let outcome = execute_validated_handoff(
-        pending(client.clone(), None, false, "new task"),
+        pending(None, false, "new task"),
         client,
         None,
         Some(materialize),
@@ -911,7 +866,7 @@ async fn cancellation_after_materialization_stops_before_spawn() {
     });
 
     let outcome = execute_validated_handoff(
-        pending(client.clone(), None, false, "new task"),
+        pending(None, false, "new task"),
         client,
         None,
         Some(materialize),
@@ -957,7 +912,7 @@ async fn cancellation_during_spawn_cancels_the_created_task() {
     });
 
     let outcome = execute_validated_handoff(
-        pending(client.clone(), None, false, "new task"),
+        pending(None, false, "new task"),
         client,
         None,
         Some(materialize),
@@ -968,7 +923,7 @@ async fn cancellation_during_spawn_cancels_the_created_task() {
 }
 
 #[tokio::test]
-async fn snapshot_failure_degrades_to_spawn_without_token() {
+async fn handoff_spawn_omits_snapshot_token() {
     let mut file = NamedTempFile::new().expect("temporary snapshot file");
     file.write_all(b"snapshot contents")
         .expect("write temporary snapshot file");
@@ -981,9 +936,6 @@ async fn snapshot_failure_degrades_to_spawn_without_token() {
 
     let mut mock = MockAIClient::new();
     mock.expect_fork_conversation().times(0);
-    mock.expect_upload_local_handoff_snapshot()
-        .times(1)
-        .returning(|_| Err(anyhow::anyhow!("snapshot unavailable")));
     mock.expect_spawn_agent().times(1).returning(|request| {
         assert!(request.initial_snapshot_token.is_none());
         Ok(SpawnAgentResponse {
@@ -993,14 +945,14 @@ async fn snapshot_failure_degrades_to_spawn_without_token() {
         })
     });
     let client: Arc<dyn AIClient> = Arc::new(mock);
-    let mut pending = pending(client.clone(), None, false, "continue");
+    let mut pending = pending(None, false, "continue");
     pending.source_paths = vec![path];
 
     let outcome = execute_validated_handoff(pending, client, None, None).await;
     let HandoffCommitOutcome::Created(created) = outcome else {
-        panic!("snapshot failure should not fail the handoff");
+        panic!("missing snapshot upload should not fail the handoff");
     };
-    assert!(created.snapshot_failed);
+    assert!(!created.snapshot_failed);
     assert!(created.derived_workspace_had_content);
     assert!(created.request.initial_snapshot_token.is_none());
 }
@@ -1015,7 +967,7 @@ async fn caller_cancellation_stops_before_spawn() {
     cancel.send(()).expect("handoff cancellation receiver");
 
     let outcome = execute_validated_handoff(
-        pending(client.clone(), None, false, "new task"),
+        pending(None, false, "new task"),
         client,
         Some(cancellation),
         None,

@@ -16,11 +16,9 @@ pub(crate) mod cache_setup;
 pub(crate) mod environment;
 mod error_classification;
 pub(crate) mod harness;
-mod snapshot;
 pub(crate) mod terminal;
 
 use environment::PrepareEnvironmentError;
-pub(crate) use snapshot::upload_snapshot_for_handoff;
 
 pub(crate) const WARP_DRIVE_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 /// Maximum time to wait for an automatic error resume before propagating the error.

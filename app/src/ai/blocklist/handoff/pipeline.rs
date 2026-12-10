@@ -10,13 +10,12 @@
 //! environment selection. Passing it to [`execute_handoff`] ends that editing
 //! phase. Execution revalidates mutable global state, then returns an owned
 //! future that performs the server conversation fork, invokes the frontend's
-//! destination-materialization callback, uploads the workspace snapshot, and
-//! spawns exactly one cloud run. No app or view context is held across awaits.
+//! destination-materialization callback, and spawns exactly one cloud run. No
+//! app or view context is held across awaits. The spawn does not upload a
+//! workspace snapshot.
 //!
 //! [`HandoffCommitOutcome`] separates pre-execution rejection from failures
-//! after external work begins and from successful run creation. Snapshot upload
-//! errors are recorded in the outcome but deliberately degrade to a spawn
-//! without workspace state.
+//! after external work begins and from successful run creation.
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -31,7 +30,7 @@ use warp_errors::report_error;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 
-use super::snapshot::{HandoffUploadResult, SnapshotUploadTarget, upload_handoff_snapshot};
+use super::snapshot::{SnapshotUploadTarget, derive_handoff_workspace};
 use super::touched_repos::extract_paths_from_conversation;
 use super::{HandoffLaunchAttachments, PendingCloudLaunch};
 use crate::ai::agent::conversation::{AIConversation, AIConversationId};
@@ -255,8 +254,8 @@ pub struct HandoffTargetMaterialization {
 /// One-shot frontend callback that materializes the destination handoff UI.
 ///
 /// Execution invokes it after the optional server conversation fork and before
-/// snapshot upload or cloud-run creation. Returning an error stops execution
-/// before the agent is spawned.
+/// cloud-run creation. Returning an error stops execution before the agent is
+/// spawned.
 pub type MaterializeHandoffTarget = Box<
     dyn FnOnce(
             HandoffTargetMaterialization,
@@ -663,7 +662,7 @@ struct ForkedHandoff {
     forked_conversation_id: Option<String>,
 }
 
-/// State after snapshot upload has settled and spawn inputs are complete.
+/// State after workspace derivation, with spawn inputs complete.
 struct SnapshotSettledHandoff {
     spawn_ready: SpawnReadyHandoff,
     forked_conversation_id: Option<String>,
@@ -876,10 +875,9 @@ async fn fork_source_conversation(
     })
 }
 
-/// Uploads workspace state and converts the fork stage into spawn-ready data.
+/// Derives workspace metadata and converts the fork stage into spawn-ready data.
 ///
-/// Snapshot upload failure is non-fatal: the returned stage records the
-/// failure and omits the token so execution can still create the cloud run.
+/// The spawn never carries a snapshot token.
 async fn prepare_snapshot_for_spawn(forked: ForkedHandoff) -> SnapshotSettledHandoff {
     let PendingHandoff {
         source_conversation: _,
@@ -902,18 +900,11 @@ async fn prepare_snapshot_for_spawn(forked: ForkedHandoff) -> SnapshotSettledHan
         snapshot_disabled,
         orchestration_handoff,
     } = forked.pending;
-    let (workspace, snapshot_result) = upload_handoff_snapshot(source_paths, snapshot_target).await;
+    let workspace = derive_handoff_workspace(source_paths, snapshot_target).await;
     let derived_workspace_had_content =
         !workspace.repos.is_empty() || !workspace.orphan_files.is_empty();
-    let (initial_snapshot_token, snapshot_failed) = match snapshot_result {
-        Ok(HandoffUploadResult::Uploaded(token)) => (Some(token), false),
-        Ok(HandoffUploadResult::EmptyWorkspace) => (None, false),
-        Err(error) => {
-            let _ = error;
-            log::warn!("Handoff snapshot upload failed; continuing without a snapshot");
-            (None, true)
-        }
-    };
+    let initial_snapshot_token = None;
+    let snapshot_failed = false;
     SnapshotSettledHandoff {
         spawn_ready: SpawnReadyHandoff {
             prompt,

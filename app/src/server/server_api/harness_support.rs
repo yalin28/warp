@@ -8,7 +8,6 @@ use anyhow::{Context, Result};
 use super::ServerApi;
 #[cfg(feature = "local_fs")]
 pub use super::presigned_upload::FileUploadBody;
-pub use super::presigned_upload::UploadBody;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::agent_sdk::retry::with_bounded_retry;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
@@ -51,13 +50,6 @@ pub enum UploadFieldValue {
     ContentCrc32C,
     /// Client should use the raw upload bytes as this field's value.
     ContentData,
-}
-
-/// Describes a single file in a snapshot upload request.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct SnapshotFileInfo {
-    pub filename: String,
-    pub mime_type: String,
 }
 
 /// Skill attached to a resolve-prompt request,
@@ -197,14 +189,6 @@ impl ServerApi {
             );
         }
     }
-}
-
-pub async fn upload_to_target(
-    http_client: &http_client::Client,
-    target: &UploadTarget,
-    body: impl UploadBody,
-) -> Result<()> {
-    super::presigned_upload::upload_to_target(http_client, target, body).await
 }
 
 #[cfg(test)]

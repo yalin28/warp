@@ -48,21 +48,17 @@ pub(crate) const MAX_TOOL_CALLS_TO_SCAN: usize = 500;
 const GIT_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The collection of git repos and orphan files the local agent has touched in the
-/// active conversation. Drives both the snapshot upload plan and the modal's env-
-/// overlap status row.
+/// active conversation. Drives the modal's env-overlap status row.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TouchedWorkspace {
     pub repos: Vec<TouchedRepo>,
     /// Files touched outside any `.git` directory.
-    /// They're captured as raw file contents in the snapshot manifest.
     pub orphan_files: Vec<PathBuf>,
 }
 
 /// A single git repo touched by the local agent.
 #[derive(Clone, Debug)]
 pub(crate) struct TouchedRepo {
-    /// Absolute path to the working tree root (the directory containing `.git`).
-    pub git_root: PathBuf,
     /// `<owner>/<repo>` parsed from the `origin` remote URL, when discoverable.
     /// Drives env-overlap matching against `CloudAmbientAgentEnvironment.github_repos`
     /// and the modal's per-repo status row label.
@@ -79,8 +75,7 @@ pub(crate) struct TouchedRepo {
 /// `paths` must already be absolute and must come from
 /// [`extract_paths_from_conversation`], which only emits paths the agent
 /// actually wrote to (plus per-exchange cwds for repo discovery). That gate
-/// is what makes the orphan-file branch safe — we never stage a read-only
-/// path like `~/.ssh/id_rsa` for upload.
+/// keeps a read-only path like `~/.ssh/id_rsa` out of the touched workspace.
 pub(crate) async fn derive_touched_workspace(paths: Vec<PathBuf>) -> TouchedWorkspace {
     if paths.is_empty() {
         return TouchedWorkspace::default();
@@ -110,7 +105,7 @@ pub(crate) async fn derive_touched_workspace(paths: Vec<PathBuf>) -> TouchedWork
             .await
             .as_deref()
             .and_then(parse_github_repo);
-        TouchedRepo { git_root, repo_id }
+        TouchedRepo { repo_id }
     });
     let repos: Vec<TouchedRepo> = join_all(metadata_futures).await;
 
@@ -201,7 +196,7 @@ pub(crate) async fn resolve_repo_for_path(path: &Path) -> Option<TouchedRepo> {
         .await
         .as_deref()
         .and_then(parse_github_repo);
-    Some(TouchedRepo { git_root, repo_id })
+    Some(TouchedRepo { repo_id })
 }
 
 /// Suggests the available environment whose configured repositories overlap
@@ -275,16 +270,13 @@ pub(crate) fn pick_handoff_overlap_env(
 // Walks an [`AIConversation`] and collects the filesystem paths the local agent
 // actually wrote to, plus the per-exchange `working_directory`. The output
 // feeds [`derive_touched_workspace`], which groups paths by enclosing `.git`
-// repo and produces the [`TouchedWorkspace`] the orchestrator uploads from.
+// repo.
 //
 // Read-only actions (`ReadFiles`, `Grep`, `FileGlob*`, `SearchCodebase`,
-// `InsertCodeReviewComments`) are intentionally NOT walked. The handoff
-// snapshot uploads orphan-file contents verbatim, so including a read-only
-// reference like `~/.ssh/id_rsa` would leak unrelated local files into the
-// cloud agent. Limiting the walk to writes (`RequestFileEdits`,
-// `UploadArtifact`) keeps the snapshot to files the user knowingly let the
-// agent author. Repos the agent only browsed are still discoverable through
-// the per-exchange cwd, which is captured below.
+// `InsertCodeReviewComments`) are intentionally NOT walked. Limiting the walk
+// to writes (`RequestFileEdits`, `UploadArtifact`) keeps the workspace to
+// files the user knowingly let the agent author. Repos the agent only browsed
+// are still discoverable through the per-exchange cwd, which is captured below.
 //
 // `Path::is_absolute()` paths pass through unchanged; relative paths are
 // resolved against the exchange's `working_directory` (and dropped when there
@@ -373,9 +365,8 @@ fn extract_action_paths(
         AIAgentActionType::UploadArtifact(req) => {
             push_resolved(Some(req.file_path.as_str()), cwd, paths, seen);
         }
-        // Read / search actions are intentionally NOT walked. See module-level
-        // comment: including read-only references would let `ReadFiles` on
-        // something like `~/.ssh/id_rsa` leak into the snapshot upload.
+        // Read / search actions are intentionally NOT walked. See the comment
+        // above this function.
         AIAgentActionType::ReadFiles(_)
         | AIAgentActionType::Grep { .. }
         | AIAgentActionType::FileGlob { .. }

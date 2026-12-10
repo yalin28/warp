@@ -152,17 +152,13 @@ impl TuiHandoffModel {
             prompt: argument.clone().unwrap_or_default(),
             attachments: Self::collect_attachments(&context, ctx),
         };
-        let provider = ServerApiProvider::as_ref(ctx);
         let pending = prepare_handoff(
             HandoffPrepareInput::new(
                 terminal_surface_id,
                 history,
                 controller,
                 context,
-                SnapshotUploadTarget::Local {
-                    ai_client: provider.get_ai_client(),
-                    http: provider.get_http_client(),
-                },
+                SnapshotUploadTarget::Local,
                 HandoffEntryPoint::SlashCommand,
                 HandoffSurface::Tui,
             )
