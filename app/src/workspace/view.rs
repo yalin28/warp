@@ -280,7 +280,6 @@ use crate::search::command_palette::view::{
 use crate::search::command_search::searcher::{
     AcceptedHistoryItem, AcceptedWorkflow, CommandSearchItemAction,
 };
-use crate::search::command_search::settings::CommandSearchSettings;
 use crate::search::command_search::view::{CommandSearchEvent, CommandSearchView};
 #[cfg(target_family = "wasm")]
 use crate::search::slash_command_menu::static_commands::commands;
@@ -300,9 +299,9 @@ use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::settings::{
     AISettings, AISettingsChangedEvent, AccessibilitySettings, AliasExpansionSettings,
     AppEditorSettings, BlockVisibilitySettings, CodeSettings, CodeSettingsChangedEvent,
-    CtrlTabBehavior, CursorBlink, DebugSettings, DefaultSessionMode, FontSettings, GPUSettings,
-    InputModeSettings, InputSettings, MonospaceFontSize, PaneSettings, PrivacySettings,
-    SelectionSettings, SshSettings, ThemeSettings, active_theme_kind, respect_system_theme,
+    CtrlTabBehavior, CursorBlink, DebugSettings, FontSettings, GPUSettings, InputModeSettings,
+    InputSettings, MonospaceFontSize, PaneSettings, PrivacySettings, SelectionSettings,
+    SshSettings, ThemeSettings, active_theme_kind, respect_system_theme,
 };
 use crate::settings_view::handoff_environment_creation_modal::{
     HandoffEnvironmentCreationModal, HandoffEnvironmentCreationModalEvent,
@@ -1979,25 +1978,6 @@ impl Workspace {
     ) {
         match event {
             RemoveTabConfigConfirmationEvent::Confirm { path } => {
-                // If the removed config was the default, revert to Terminal.
-                let ai_settings = AISettings::as_ref(ctx);
-                let is_removed_default = ai_settings.default_session_mode(ctx)
-                    == DefaultSessionMode::TabConfig
-                    && ai_settings.default_tab_config_path() == path.to_string_lossy();
-                if is_removed_default {
-                    AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                        report_if_error!(
-                            settings
-                                .default_session_mode_internal
-                                .set_value(DefaultSessionMode::Terminal, ctx)
-                        );
-                        report_if_error!(
-                            settings
-                                .default_tab_config_path
-                                .set_value(String::new(), ctx)
-                        );
-                    });
-                }
                 if let Err(e) = std::fs::remove_file(path) {
                     log::warn!("Failed to remove tab config file: {e:?}");
                     self.toast_stack.update(ctx, |toast_stack, ctx| {
@@ -2083,9 +2063,6 @@ impl Workspace {
         let old_pane_group_id = self.active_tab_pane_group().id();
         let has_params = !config.params.is_empty();
 
-        // Save and open the tab config. The user's `default_session_mode`
-        // is intentionally left untouched: creating a tab config should not
-        // change the global default for new tabs.
         // Agent view entry for Oz is handled by PaneMode::Agent in the tab config,
         // so no manual enter_agent_view call is needed.
         let dir = crate::user_config::tab_configs_dir();
@@ -5363,9 +5340,6 @@ impl Workspace {
     ) -> Vec<MenuItem<WorkspaceAction>> {
         let mut menu_items = vec![];
 
-        let ai_settings = AISettings::as_ref(ctx);
-        let effective_default = ai_settings.default_session_mode(ctx);
-        let default_tab_config_path = ai_settings.default_tab_config_path().to_string();
         let shortcut_label = keybinding_name_to_display_string(NEW_TAB_BINDING_NAME, ctx);
         let reopen_closed_session_shortcut_label =
             keybinding_name_to_display_string("app:reopen_closed_session", ctx);
@@ -5376,15 +5350,12 @@ impl Workspace {
             // individual top-level items (no submenu) so each gets a sidecar.
             #[cfg(target_os = "windows")]
             {
-                let is_terminal_default = effective_default == DefaultSessionMode::Terminal;
-                let mut terminal_item = MenuItemFields::new("Terminal")
+                let terminal_item = MenuItemFields::new("Terminal")
                     .with_on_select_action(WorkspaceAction::AddTerminalTab {
                         hide_homepage: false,
                     })
-                    .with_icon(icons::Icon::LayoutAlt01);
-                if is_terminal_default {
-                    terminal_item = terminal_item.with_key_shortcut_label(shortcut_label.clone());
-                }
+                    .with_icon(icons::Icon::LayoutAlt01)
+                    .with_key_shortcut_label(shortcut_label.clone());
                 menu_items.push(terminal_item.into_item());
 
                 #[cfg(feature = "local_tty")]
@@ -5414,26 +5385,21 @@ impl Workspace {
             // On other platforms, Terminal is a regular item.
             #[cfg(not(target_os = "windows"))]
             {
-                let mut terminal_item = MenuItemFields::new("Terminal")
+                let terminal_item = MenuItemFields::new("Terminal")
                     .with_on_select_action(WorkspaceAction::AddTerminalTab {
                         hide_homepage: false,
                     })
-                    .with_icon(icons::Icon::LayoutAlt01);
-                if effective_default == DefaultSessionMode::Terminal {
-                    terminal_item = terminal_item.with_key_shortcut_label(shortcut_label.clone());
-                }
+                    .with_icon(icons::Icon::LayoutAlt01)
+                    .with_key_shortcut_label(shortcut_label.clone());
                 menu_items.push(terminal_item.into_item());
             }
         }
 
         // Local Docker Sandbox
         if FeatureFlag::LocalDockerSandbox.is_enabled() {
-            let mut docker_item = MenuItemFields::new("Local Docker Sandbox")
+            let docker_item = MenuItemFields::new("Local Docker Sandbox")
                 .with_on_select_action(WorkspaceAction::AddDockerSandboxTab)
                 .with_icon(icons::Icon::Docker);
-            if effective_default == DefaultSessionMode::DockerSandbox {
-                docker_item = docker_item.with_key_shortcut_label(shortcut_label.clone());
-            }
             menu_items.push(docker_item.into_item());
         }
 
@@ -5456,12 +5422,6 @@ impl Workspace {
                 } else {
                     icons::Icon::LayoutAlt01
                 };
-                let is_default_config = effective_default == DefaultSessionMode::TabConfig
-                    && tab_config
-                        .source_path
-                        .as_ref()
-                        .is_some_and(|p| p.to_string_lossy() == default_tab_config_path);
-
                 let display_name = if name_totals.get(&tab_config.name).copied().unwrap_or(0) > 1 {
                     let seen = name_seen.entry(tab_config.name.clone()).or_default();
                     *seen += 1;
@@ -5474,12 +5434,9 @@ impl Workspace {
                     tab_config.name.clone()
                 };
 
-                let mut item = MenuItemFields::new(display_name)
+                let item = MenuItemFields::new(display_name)
                     .with_on_select_action(WorkspaceAction::SelectTabConfig(tab_config))
                     .with_icon(icon);
-                if is_default_config {
-                    item = item.with_key_shortcut_label(shortcut_label.clone());
-                }
                 menu_items.push(item.into_item());
             }
         }
@@ -8169,20 +8126,9 @@ impl Workspace {
             Some(WorkspaceAction::SelectTabConfig(config)) => SidecarItemKind::UserTabConfig {
                 config: config.clone(),
             },
-            Some(WorkspaceAction::AddTerminalTab { .. }) => SidecarItemKind::BuiltIn {
-                name: label.to_string(),
-                default_mode: DefaultSessionMode::Terminal,
-                shell: None,
-            },
             Some(WorkspaceAction::AddTabWithShell { shell, .. }) => SidecarItemKind::BuiltIn {
                 name: label.to_string(),
-                default_mode: DefaultSessionMode::Terminal,
-                shell: Some(shell.clone()),
-            },
-            Some(WorkspaceAction::AddDockerSandboxTab) => SidecarItemKind::BuiltIn {
-                name: label.to_string(),
-                default_mode: DefaultSessionMode::DockerSandbox,
-                shell: None,
+                shell: shell.clone(),
             },
             _ => {
                 // Hovered item has no associated sidecar. Clear any stale
@@ -18373,7 +18319,6 @@ impl Workspace {
         let window_settings = WindowSettings::as_ref(app);
         let pane_settings = PaneSettings::as_ref(app);
         let keys_settings = KeysSettings::as_ref(app);
-        let command_search_settings = CommandSearchSettings::as_ref(app);
         let ssh_settings = SshSettings::as_ref(app);
 
         let is_compact_mode =
@@ -18895,15 +18840,6 @@ impl Workspace {
                 .set
                 .insert(flags::OUTLINE_CODEBASE_SYMBOLS_FOR_AT_CONTEXT_MENU_FLAG);
         }
-        if *command_search_settings
-            .show_global_workflows_in_universal_search
-            .value()
-        {
-            context
-                .set
-                .insert(flags::GLOBAL_WORKFLOWS_IN_COMMAND_SEARCH_FLAG);
-        }
-
         if ChannelState::enable_debug_features() {
             let block_visibility_settings = BlockVisibilitySettings::as_ref(app);
             if *block_visibility_settings
@@ -19409,39 +19345,7 @@ impl TypedActionView for Workspace {
                 }
             }
             AddDefaultTab => {
-                let effective_mode = AISettings::as_ref(ctx).default_session_mode(ctx);
-                match effective_mode {
-                    DefaultSessionMode::TabConfig => {
-                        let ai_settings = AISettings::as_ref(ctx);
-                        if let Some(config) = ai_settings.resolved_default_tab_config(ctx) {
-                            self.open_tab_config(config, ctx);
-                        } else {
-                            // Config missing or deleted — clear and fall through to Terminal.
-                            AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                                report_if_error!(
-                                    settings
-                                        .default_session_mode_internal
-                                        .set_value(DefaultSessionMode::Terminal, ctx)
-                                );
-                                report_if_error!(
-                                    settings
-                                        .default_tab_config_path
-                                        .set_value(String::new(), ctx)
-                                );
-                            });
-                            self.add_terminal_tab(false, ctx);
-                        }
-                    }
-                    DefaultSessionMode::DockerSandbox => {
-                        self.add_docker_sandbox_tab(ctx);
-                    }
-                    // Terminal, Agent, and CloudAgent open a local terminal tab.
-                    DefaultSessionMode::Terminal
-                    | DefaultSessionMode::Agent
-                    | DefaultSessionMode::CloudAgent => {
-                        self.add_terminal_tab(false, ctx);
-                    }
-                }
+                self.add_terminal_tab(false, ctx);
             }
             AddTerminalTab { hide_homepage } => {
                 self.add_new_session_tab_with_default_mode(
@@ -19517,28 +19421,17 @@ impl TypedActionView for Workspace {
                 }
                 self.dismiss_older_toasts(toast_object_id, ctx);
             }
-            TabConfigSidecarMakeDefault {
-                mode,
-                tab_config_path,
-                #[cfg_attr(not(feature = "local_tty"), allow(unused_variables))]
-                shell,
-            } => {
-                AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                    report_if_error!(settings.default_session_mode_internal.set_value(*mode, ctx));
-                    if let Some(path) = tab_config_path {
-                        report_if_error!(
-                            settings
-                                .default_tab_config_path
-                                .set_value(path.to_string_lossy().into_owned(), ctx)
-                        );
-                    }
-                });
+            TabConfigSidecarMakeDefault { shell } => {
                 #[cfg(feature = "local_tty")]
-                if let Some(shell) = shell {
+                {
                     use crate::terminal::available_shells::AvailableShells;
                     AvailableShells::handle(ctx).update(ctx, |model, ctx| {
                         let _ = model.set_user_preferred_shell(shell.clone(), ctx);
                     });
+                }
+                #[cfg(not(feature = "local_tty"))]
+                {
+                    let _ = shell;
                 }
                 self.close_new_session_dropdown_menu(ctx);
             }
@@ -21999,33 +21892,9 @@ impl View for Workspace {
                 });
 
                 if let Some(anchor_label) = anchor_label {
-                    let is_already_default = {
-                        let ai_settings = AISettings::as_ref(app);
-                        let current_mode = ai_settings.default_session_mode(app);
-                        let current_path = ai_settings.default_tab_config_path();
-                        match sidecar_item {
-                            SidecarItemKind::BuiltIn {
-                                default_mode,
-                                shell,
-                                ..
-                            } => {
-                                current_mode == *default_mode
-                                    && *default_mode != DefaultSessionMode::TabConfig
-                                    && shell.is_none()
-                            }
-                            SidecarItemKind::UserTabConfig { config } => {
-                                current_mode == DefaultSessionMode::TabConfig
-                                    && config
-                                        .source_path
-                                        .as_ref()
-                                        .is_some_and(|p| p.to_string_lossy() == current_path)
-                            }
-                        }
-                    };
                     let sidecar_content = crate::tab_configs::action_sidecar::render_action_sidecar(
                         sidecar_item,
                         &self.tab_config_action_sidecar_mouse_states,
-                        is_already_default,
                         app,
                     );
                     let sidecar_element =

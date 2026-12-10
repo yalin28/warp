@@ -961,9 +961,6 @@ fn make_launch_config_menu_items(ctx: &mut AppContext) -> Vec<MenuItem> {
 }
 
 fn make_new_elements_menu_items(ctx: &AppContext) -> Vec<MenuItem> {
-    // Dynamically assign the workspace:new_tab keystroke (cmd-t) to whichever item
-    // matches the user's "Default mode for new sessions" setting. The non-default item
-    // shows its dedicated keystroke instead.
     let mut new_elements_menu = vec![
         MenuItem::Custom(CustomMenuItem::new(
             &menu_text("New Window"),

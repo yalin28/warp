@@ -810,11 +810,9 @@ pub enum WorkspaceAction {
         path: PathBuf,
         toast_object_id: String,
     },
-    /// Sidecar action: set the hovered item as the Cmd+T default.
+    /// Sidecar action: set the hovered shell as the preferred local shell.
     TabConfigSidecarMakeDefault {
-        mode: crate::settings::ai::DefaultSessionMode,
-        tab_config_path: Option<PathBuf>,
-        shell: Option<AvailableShell>,
+        shell: AvailableShell,
     },
     /// Sidecar action: open the tab config TOML in the user's editor.
     TabConfigSidecarEditConfig {
