@@ -19,9 +19,7 @@ use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, Entity, SingletonEntity, TypedActionView, View, ViewContext};
 
 use crate::auth::AuthStateProvider;
-use crate::settings_view::SettingsSection;
 use crate::ui_components::blended_colors;
-use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 const MODAL_WIDTH: f32 = 480.;
@@ -318,10 +316,6 @@ impl TypedActionView for FreeAiRemovalModal {
                 );
                 // Deferred so the close-driven refocus below doesn't steal focus from
                 // the settings page this opens.
-                ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowSettingsPageWithSearch {
-                    search_query: "api".to_string(),
-                    section: Some(SettingsSection::WarpAgent),
-                });
                 ctx.emit(FreeAiRemovalModalEvent::Close);
             }
             FreeAiRemovalModalAction::Upgrade => {

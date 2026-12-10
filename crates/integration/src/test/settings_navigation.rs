@@ -67,7 +67,7 @@ pub fn test_settings_keyboard_navigation_down_into_collapsed_umbrella() -> Build
         .with_step(open_settings_page(SettingsSection::About))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
         .with_step(press_settings_nav_down())
-        .with_step(assert_settings_section(SettingsSection::WarpAgent))
+        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
 }
 
@@ -138,7 +138,7 @@ pub fn test_settings_search_filters_subpages() -> Builder {
             true,
         ))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::WarpAgent,
+            SettingsSection::AgentProfiles,
             false,
         ))
         .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
@@ -191,8 +191,8 @@ pub fn test_settings_search_preserved_on_sidebar_click() -> Builder {
         .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(type_settings_search("agent"))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
-        .with_step(click_settings_nav_subpage(SettingsSection::WarpAgent))
-        .with_step(assert_settings_section(SettingsSection::WarpAgent))
+        .with_step(click_settings_nav_subpage(SettingsSection::AgentProfiles))
+        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
         // The query survives the click, and so does the filtered sidebar.
         .with_step(assert_settings_nav_page_visible(
             SettingsSection::About,

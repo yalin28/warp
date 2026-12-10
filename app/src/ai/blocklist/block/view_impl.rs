@@ -70,7 +70,6 @@ use crate::ai::blocklist::model::AIBlockModelHelper;
 use crate::appearance::Appearance;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::settings::{AISettings, InputModeSettings, InputSettings};
-use crate::settings_view::SettingsSection;
 use crate::terminal::TerminalView;
 use crate::terminal::block_list_element::BlockListMenuSource;
 use crate::terminal::grid_renderer::URL_COLOR;
@@ -84,8 +83,6 @@ use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 use crate::util::link_detection::DetectedLinkType;
 use crate::util::truncation::truncate_from_end;
-use crate::workspace::WorkspaceAction;
-
 /// Helper function to create gray strikethrough highlight for secrets
 fn create_secret_gray_highlight() -> Highlight {
     Highlight::new().with_text_style(
@@ -772,14 +769,7 @@ pub fn render_autonomy_checkbox_setting_speedbump_footer(
                         .link(
                             "Manage AI Autonomy permissions".into(),
                             None,
-                            Some(Box::new(move |ctx| {
-                                ctx.dispatch_typed_action(
-                                    WorkspaceAction::ShowSettingsPageWithSearch {
-                                        search_query: "Autonomy".to_string(),
-                                        section: Some(SettingsSection::WarpAgent),
-                                    },
-                                );
-                            })),
+                            Some(Box::new(|_ctx| {})),
                             settings_link_handle,
                         )
                         .build()

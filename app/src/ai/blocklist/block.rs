@@ -168,7 +168,6 @@ use crate::settings::{
     InputModeSettings, InputModeSettingsChangedEvent, InputSettings,
     OrchestrationMessageDisplayMode,
 };
-use crate::settings_view::SettingsSection;
 use crate::terminal::find::TerminalFindModel;
 use crate::terminal::model::BlockId;
 use crate::terminal::model::secrets::RichContentSecretTooltipInfo;
@@ -3811,14 +3810,7 @@ impl AIBlock {
             AwsBedrockCredentialsErrorEvent::RunLoginCommand => {
                 ctx.emit(AIBlockEvent::RunAwsLoginCommand);
             }
-            AwsBedrockCredentialsErrorEvent::ConfigureLoginCommand => {
-                // Defer so Workspace is not opened while AIBlock is still mid-subscription.
-                // Synchronous dispatch here can panic with "Circular view update".
-                ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowSettingsPageWithSearch {
-                    search_query: "aws bedrock".to_string(),
-                    section: Some(SettingsSection::WarpAgent),
-                });
-            }
+            AwsBedrockCredentialsErrorEvent::ConfigureLoginCommand => {}
         });
 
         self.aws_bedrock_credentials_error_view = Some(view);
@@ -3854,12 +3846,8 @@ impl AIBlock {
                 }
             }
             GeminiEnterpriseCredentialsErrorEvent::OpenSettings => {
-                // Defer so Workspace is not opened while AIBlock is still mid-subscription.
-                // Synchronous dispatch here can panic with "Circular view update".
-                ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowSettingsPageWithSearch {
-                    search_query: "gemini enterprise".to_string(),
-                    section: Some(SettingsSection::WarpAgent),
-                });
+                #[cfg(target_family = "wasm")]
+                let _ = ctx;
             }
         });
 
@@ -6411,12 +6399,7 @@ impl TypedActionView for AIBlock {
                     report_if_error!(settings.aws_bedrock_auto_login.set_value(new_value, ctx));
                 });
             }
-            AIBlockAction::ConfigureAwsLoginCommand => {
-                ctx.dispatch_typed_action(&WorkspaceAction::ShowSettingsPageWithSearch {
-                    search_query: "aws bedrock".to_string(),
-                    section: Some(SettingsSection::WarpAgent),
-                });
-            }
+            AIBlockAction::ConfigureAwsLoginCommand => {}
             AIBlockAction::ToggleImportedCommentCollapsed {
                 action_id,
                 comment_index,

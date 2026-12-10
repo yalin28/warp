@@ -65,7 +65,6 @@ use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, SecondaryTheme,
 };
 use crate::view_components::{FeaturePopup, NewFeaturePopupEvent, NewFeaturePopupLabel};
-use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{TeamContext, UserWorkspaces};
 
 const MENU_WIDTH: f32 = 280.;
@@ -532,12 +531,7 @@ impl ProfileModelSelector {
             ActionButton::new("Manage", SecondaryTheme)
                 .with_tooltip("Manage API keys")
                 .with_size(ButtonSize::XSmall)
-                .on_click(|ctx| {
-                    ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                        search_query: "api".to_string(),
-                        section: Some(SettingsSection::WarpAgent),
-                    });
-                })
+                .on_click(|_ctx| {})
         });
 
         let mut me = Self {

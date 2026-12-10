@@ -1012,7 +1012,7 @@ impl AmbientAgentViewModel {
         let selected_harness = self.selected_harness();
         let computer_use_enabled = if selected_harness == Harness::Oz {
             // If the harness is Oz, determine computer use based on workspace AI autonomy settings.
-            let CloudAgentComputerUseState { enabled, .. } =
+            let CloudAgentComputerUseState { enabled } =
                 resolve_cloud_agent_computer_use_state(scope, ctx);
             Some(enabled)
         } else {

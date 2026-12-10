@@ -16,7 +16,6 @@ use crate::appearance::Appearance;
 fn warp_lite_hides_cloud_and_commercial_settings() {
     let hidden = [
         SettingsSection::CloudEnvironments,
-        SettingsSection::WarpAgent,
         SettingsSection::AgentProfiles,
         SettingsSection::AgentMCPServers,
         SettingsSection::Features,
@@ -63,7 +62,6 @@ fn match_data_countable_zero_is_not_truthy() {
 
 #[test]
 fn subpage_display_names_are_correct() {
-    assert_eq!(SettingsSection::WarpAgent.to_string(), "Warp Agent");
     assert_eq!(SettingsSection::AgentProfiles.to_string(), "Profiles");
     assert_eq!(SettingsSection::AgentMCPServers.to_string(), "MCP servers");
     assert_eq!(
@@ -84,7 +82,6 @@ const ALL_SECTIONS: &[SettingsSection] = &[
     SettingsSection::Features,
     SettingsSection::Keybindings,
     SettingsSection::Privacy,
-    SettingsSection::WarpAgent,
     SettingsSection::AgentProfiles,
     SettingsSection::AgentMCPServers,
     SettingsSection::CloudEnvironments,
@@ -104,7 +101,6 @@ fn all_sections_list_is_exhaustive() {
             | SettingsSection::Features
             | SettingsSection::Keybindings
             | SettingsSection::Privacy
-            | SettingsSection::WarpAgent
             | SettingsSection::AgentProfiles
             | SettingsSection::AgentMCPServers
             | SettingsSection::CloudEnvironments => section,
@@ -158,14 +154,8 @@ fn slugs_were_seeded_from_the_display_labels_they_replaced() {
 
 #[test]
 fn from_slug_accepts_legacy_spellings() {
-    // Both the legacy "Oz" name and the current "Warp Agent" slug must resolve
-    // to SettingsSection::WarpAgent so existing deep links, persisted sessions
-    // and external callers keep working after the user-facing rename (see
-    // specs/GH1063/product.md, Behavior #8).
-    assert_eq!(
-        SettingsSection::from_slug("Oz"),
-        Some(SettingsSection::WarpAgent)
-    );
+    assert_eq!(SettingsSection::from_slug("Oz"), None);
+    assert_eq!(SettingsSection::from_slug("Warp Agent"), None);
     assert_eq!(SettingsSection::from_slug("Account"), None);
     assert_eq!(SettingsSection::from_slug("WarpDrive"), None);
     assert_eq!(
@@ -193,10 +183,7 @@ fn from_slug_maps_superseded_page_names_to_the_page_that_replaced_them() {
     // moved. Persisted sessions and warpctrl callers still use them, so they
     // resolve here, at the boundary, rather than existing as sections of their
     // own that every caller would have to remember to normalize.
-    assert_eq!(
-        SettingsSection::from_slug("AI"),
-        Some(SettingsSection::WarpAgent)
-    );
+    assert_eq!(SettingsSection::from_slug("AI"), None);
     assert_eq!(SettingsSection::from_slug("Code"), None);
     assert_eq!(
         SettingsSection::from_slug("MCP Servers"),
@@ -221,7 +208,6 @@ use nav::{SettingsNavItem, SettingsUmbrella};
 /// declares. Duplicated here rather than shared so these tests can assert
 /// fixed nav-stop indices against a deliberately trimmed sidebar.
 const AGENT_SUBPAGES: &[SettingsSection] = &[
-    SettingsSection::WarpAgent,
     SettingsSection::AgentProfiles,
     SettingsSection::AgentMCPServers,
 ];
@@ -259,7 +245,7 @@ fn collapsed_umbrella_is_a_single_nav_stop() {
         stops[0],
         NavStop::CollapsedUmbrella {
             nav_index: 0,
-            first_subpage: SettingsSection::WarpAgent,
+            first_subpage: SettingsSection::AgentProfiles,
             last_subpage: SettingsSection::AgentMCPServers,
         }
     ));
@@ -294,7 +280,6 @@ fn expanded_umbrella_produces_section_stop_per_subpage() {
     assert_eq!(
         sections,
         vec![
-            "WarpAgent",
             "AgentProfiles",
             "AgentMCPServers",
             "Umbrella@1",
@@ -307,7 +292,9 @@ fn expanded_umbrella_produces_section_stop_per_subpage() {
 fn collapsed_umbrella_with_filtered_subpages_uses_first_visible_subpage() {
     let nav_items = realistic_nav_items();
 
-    let stops = build_nav_stops(&nav_items, |section| section != SettingsSection::WarpAgent);
+    let stops = build_nav_stops(&nav_items, |section| {
+        section != SettingsSection::AgentProfiles
+    });
 
     let agents_stop = stops
         .iter()
@@ -320,7 +307,7 @@ fn collapsed_umbrella_with_filtered_subpages_uses_first_visible_subpage() {
             last_subpage,
             ..
         } => {
-            assert_eq!(*first_subpage, SettingsSection::AgentProfiles);
+            assert_eq!(*first_subpage, SettingsSection::AgentMCPServers);
             assert_eq!(*last_subpage, SettingsSection::AgentMCPServers);
         }
         _ => unreachable!(),
@@ -388,7 +375,7 @@ fn current_stop_index_returns_none_when_section_is_not_present() {
     let stops = build_nav_stops(&nav_items, |section| !AGENT_SUBPAGES.contains(&section));
 
     assert_eq!(
-        current_stop_index(&stops, &nav_items, SettingsSection::WarpAgent),
+        current_stop_index(&stops, &nav_items, SettingsSection::AgentProfiles),
         None
     );
 }
@@ -440,7 +427,7 @@ fn arrow_down_from_appearance_wraps_into_collapsed_agents() {
         SettingsSection::Appearance,
         CycleDirection::Down,
     );
-    assert_eq!(next, SettingsSection::WarpAgent);
+    assert_eq!(next, SettingsSection::AgentProfiles);
 }
 
 #[test]
@@ -495,7 +482,7 @@ fn arrow_down_across_adjacent_collapsed_umbrellas() {
     let next_after_agents = simulate_cycle(
         &nav_items,
         &stops,
-        SettingsSection::WarpAgent,
+        SettingsSection::AgentProfiles,
         CycleDirection::Down,
     );
     assert_eq!(next_after_agents, SettingsSection::CloudEnvironments);
@@ -512,12 +499,7 @@ fn arrow_down_across_adjacent_collapsed_umbrellas() {
 #[test]
 fn arrow_down_collapsed_umbrella_respects_search_filter() {
     let nav_items = realistic_nav_items();
-    let is_visible = |section: SettingsSection| {
-        !matches!(
-            section,
-            SettingsSection::WarpAgent | SettingsSection::AgentProfiles
-        )
-    };
+    let is_visible = |section: SettingsSection| !matches!(section, SettingsSection::AgentProfiles);
     let stops = build_nav_stops(&nav_items, is_visible);
 
     let next = simulate_cycle(

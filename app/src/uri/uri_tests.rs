@@ -715,10 +715,7 @@ fn test_settings_widget_deeplink_target() {
         settings_widget_deeplink_target("global_hotkey").map(|(section, _)| section),
         Some(SettingsSection::Features),
     );
-    assert_eq!(
-        settings_widget_deeplink_target("custom_router").map(|(section, _)| section),
-        Some(SettingsSection::WarpAgent),
-    );
+    assert!(settings_widget_deeplink_target("custom_router").is_none());
     assert!(settings_widget_deeplink_target("cli_agents").is_none());
     // Unknown / empty slugs are not linkable (allowlist only).
     assert!(settings_widget_deeplink_target("not_a_widget").is_none());
@@ -736,10 +733,7 @@ fn test_settings_section_for_simple_subpage() {
         None,
     );
     assert_eq!(settings_section_for_simple_subpage("platform"), None);
-    assert_eq!(
-        settings_section_for_simple_subpage("warp_agent"),
-        Some(SettingsSection::WarpAgent),
-    );
+    assert_eq!(settings_section_for_simple_subpage("warp_agent"), None,);
     assert!(settings_section_for_simple_subpage("not_a_subpage").is_none());
 }
 
