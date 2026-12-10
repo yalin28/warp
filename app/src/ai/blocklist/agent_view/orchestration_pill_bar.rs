@@ -1669,10 +1669,7 @@ fn render_hover_card(
 }
 
 /// Renders the colored "Working / Done / Error / Cancelled / Blocked"
-/// status badge that sits in the top-right of the hover card. Mirrors
-/// the visual treatment in `conversation_details_panel::render_status_section`
-/// (icon + label, tinted with the same opacity•10 chip background) so
-/// the card and the side panel can't drift.
+/// status badge that sits in the top-right of the hover card.
 fn render_status_badge(
     status: &ConversationStatus,
     theme: &WarpTheme,

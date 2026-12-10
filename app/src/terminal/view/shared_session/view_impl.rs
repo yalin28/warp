@@ -830,18 +830,6 @@ impl TerminalView {
         self.update_pane_configuration(ctx);
 
         self.update_shared_session_pane_header(ctx);
-        // Shared ambient agent sessions should auto-open the details panel once, except for
-        // local-to-cloud handoff panes where the user stays in the moved conversation by default.
-        let is_local_to_cloud_handoff = self
-            .ambient_agent_view_model
-            .as_ref()
-            .is_some_and(|model| model.as_ref(ctx).is_local_to_cloud_handoff());
-        if FeatureFlag::CloudMode.is_enabled()
-            && matches!(source_type, SessionSourceType::AmbientAgent { .. })
-            && !is_local_to_cloud_handoff
-        {
-            self.maybe_auto_open_conversation_details_panel(ctx);
-        }
 
         send_telemetry_from_ctx!(
             TelemetryEvent::JoinedSharedSession {
@@ -951,7 +939,6 @@ impl TerminalView {
                 model.mark_task_execution_ended(task_id, ctx);
             });
         }
-        self.refresh_conversation_details_panel_if_open(ctx);
         let has_live_shared_session = {
             let status = self.model.lock().shared_session_status().clone();
             status.is_active_viewer() || status.is_active_sharer()

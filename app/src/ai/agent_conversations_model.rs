@@ -53,7 +53,6 @@ use crate::server::retry_strategies::{
 };
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskListFilter;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::settings::AISettings;
 use crate::ui_components::icons::Icon;
 use crate::workspace::{RestoreConversationLayout, WorkspaceAction};
@@ -74,35 +73,6 @@ const TRANSIENT_FETCH_FAILURE_COOLDOWN: Duration = Duration::from_secs(2);
 /// can't cause a flood.
 const PERMANENT_FETCH_FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
 
-/// Error details for a failed ambient-agent task metadata fetch.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct TaskFetchError {
-    message: String,
-    status: Option<u16>,
-}
-
-impl TaskFetchError {
-    fn from_error(e: &anyhow::Error) -> Self {
-        let status = e.chain().find_map(|cause| {
-            cause
-                .downcast_ref::<HttpStatusError>()
-                .map(|http_err| http_err.status)
-        });
-        Self {
-            message: format!("{e}"),
-            status,
-        }
-    }
-
-    pub(crate) fn message(&self) -> &str {
-        &self.message
-    }
-
-    pub(crate) fn is_access_denied(&self) -> bool {
-        matches!(self.status, Some(401 | 403))
-    }
-}
-
 /// Per-task fetch state for `get_or_async_fetch_task_data`. The three variants are mutually
 /// exclusive: a task id is either being fetched right now, in a short cooldown after a
 /// transient failure, or in a longer cooldown after a permanent (non-transient) failure.
@@ -115,12 +85,10 @@ enum TaskFetchState {
     /// The fetch returned a permanent (non-transient) HTTP error such as 401/403/404; remember
     /// when it failed so we can back off for [`PERMANENT_FETCH_FAILURE_COOLDOWN`] before
     /// retrying. We don't refuse forever in case permissions change mid-session.
-    /// The `TaskFetchError` carries structured failure details for display in the UI.
-    PermanentlyFailed { at: Instant, error: TaskFetchError },
+    PermanentlyFailed { at: Instant },
     /// The retry chain just exhausted on a transient error; remember when it failed so we
     /// can back off for [`TRANSIENT_FETCH_FAILURE_COOLDOWN`] before retrying.
-    /// The `TaskFetchError` carries structured failure details for display in the UI.
-    TransientlyFailed { at: Instant, error: TaskFetchError },
+    TransientlyFailed { at: Instant },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1641,19 +1609,6 @@ impl AgentConversationsModel {
         self.tasks.get(task_id).cloned()
     }
 
-    /// Returns the error details when the most recent fetch for `task_id` ended in a
-    /// permanent or transient failure and the cooldown has not yet elapsed. The caller
-    /// can use this to display an error state in the details panel.
-    pub(crate) fn task_fetch_error(&self, task_id: &AmbientAgentTaskId) -> Option<&TaskFetchError> {
-        match self.task_fetch_state.get(task_id) {
-            Some(
-                TaskFetchState::PermanentlyFailed { error, .. }
-                | TaskFetchState::TransientlyFailed { error, .. },
-            ) => Some(error),
-            _ => None,
-        }
-    }
-
     /// Updates a cached task to reflect that execution has started and its
     /// session is now known (from a `run_session_linked` wire event). If the
     /// task is not yet cached, starts a fetch to retrieve it.
@@ -1791,16 +1746,13 @@ impl AgentConversationsModel {
                 }
                 RequestState::RequestFailed(e) => {
                     let now = Instant::now();
-                    let error = TaskFetchError::from_error(&e);
                     let new_state = if is_transient_http_error(&e) {
-                        TaskFetchState::TransientlyFailed { at: now, error }
+                        TaskFetchState::TransientlyFailed { at: now }
                     } else {
-                        TaskFetchState::PermanentlyFailed { at: now, error }
+                        TaskFetchState::PermanentlyFailed { at: now }
                     };
                     model.task_fetch_state.insert(task_id_clone, new_state);
                     report_error!(e);
-
-                    // On failure, this still emits an update event so that the details panel can re-render with the error message.
                     ctx.emit(AgentConversationsModelEvent::TasksUpdated);
                 }
                 RequestState::RequestFailedRetryPending(_) => {

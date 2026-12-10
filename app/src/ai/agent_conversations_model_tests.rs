@@ -18,8 +18,8 @@ use super::{
     AgentConversationsModel, AgentConversationsModelEvent, AgentManagementFilters,
     AgentRunDisplayStatus, ArtifactFilter, ConversationMetadata, ConversationUpdateKind,
     EnvironmentFilter, HarnessFilter, InitialConversationLoadState, OwnerFilter,
-    RtcTaskRefreshThrottleState, StatusFilter, TaskFetchError, TaskFetchState,
-    query_conversation_entries, record_earliest_rtc_task_refresh_timestamp,
+    RtcTaskRefreshThrottleState, StatusFilter, TaskFetchState, query_conversation_entries,
+    record_earliest_rtc_task_refresh_timestamp,
 };
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent::api::ServerConversationToken;
@@ -40,7 +40,6 @@ use crate::ai::conversation_navigation::ConversationNavigationData;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use crate::server::ids::ServerId;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
 use crate::workspace::{WorkspaceAction, WorkspaceRegistry};
 
@@ -2460,35 +2459,6 @@ fn test_harness_filter_matches_only_selected_harness() {
 }
 
 #[test]
-fn test_task_fetch_error_extracts_access_denied_http_status() {
-    for status in [401, 403] {
-        let error = anyhow::Error::new(HttpStatusError {
-            status,
-            body: String::new(),
-        })
-        .context("run metadata unavailable");
-        let fetch_error = TaskFetchError::from_error(&error);
-
-        assert_eq!(fetch_error.message(), "run metadata unavailable");
-        assert!(
-            fetch_error.is_access_denied(),
-            "expected status {status} to be access denied"
-        );
-    }
-
-    for error in [
-        anyhow::Error::new(HttpStatusError {
-            status: 404,
-            body: String::new(),
-        })
-        .context("permission denied text alone should not decide the UI"),
-        anyhow::anyhow!("API error 403: forbidden"),
-    ] {
-        assert!(!TaskFetchError::from_error(&error).is_access_denied());
-    }
-}
-
-#[test]
 fn test_get_or_async_fetch_task_data_returns_cached_task_without_fetching() {
     // If the task is already in `tasks`, return it directly and don't touch the fetch-state
     // map — even if a stale `PermanentlyFailedAt` entry exists (which shouldn't normally happen,
@@ -2504,13 +2474,7 @@ fn test_get_or_async_fetch_task_data_returns_cached_task_without_fetching() {
             // Sentinel: even if a permanent-failure entry is present, the cached task wins.
             model.task_fetch_state.insert(
                 task_id,
-                TaskFetchState::PermanentlyFailed {
-                    at: Instant::now(),
-                    error: TaskFetchError {
-                        message: "test".to_string(),
-                        status: None,
-                    },
-                },
+                TaskFetchState::PermanentlyFailed { at: Instant::now() },
             );
             model
         });
@@ -2542,13 +2506,7 @@ fn test_get_or_async_fetch_task_data_skips_when_permanently_failed() {
             let mut model = create_test_model();
             model.task_fetch_state.insert(
                 task_id,
-                TaskFetchState::PermanentlyFailed {
-                    at: Instant::now(),
-                    error: TaskFetchError {
-                        message: "403 Forbidden".to_string(),
-                        status: Some(403),
-                    },
-                },
+                TaskFetchState::PermanentlyFailed { at: Instant::now() },
             );
             model
         });
@@ -2608,13 +2566,7 @@ fn test_get_or_async_fetch_task_data_skips_within_transient_cooldown() {
             let mut model = create_test_model();
             model.task_fetch_state.insert(
                 task_id,
-                TaskFetchState::TransientlyFailed {
-                    at: Instant::now(),
-                    error: TaskFetchError {
-                        message: "500 Internal Server Error".to_string(),
-                        status: Some(500),
-                    },
-                },
+                TaskFetchState::TransientlyFailed { at: Instant::now() },
             );
             model
         });
