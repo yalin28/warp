@@ -727,13 +727,6 @@ pub fn run() -> Result<()> {
             warp_cli::Command::Completions { shell } => {
                 return warp_cli::completions::generate_to_stdout(*shell);
             }
-            warp_cli::Command::CommandLine(cmd) => {
-                eprintln!(
-                    "error: {} is not available",
-                    cmd.as_ref().as_str_for_tracing()
-                );
-                std::process::exit(1);
-            }
             warp_cli::Command::DumpDebugInfo => {
                 return debug_dump::run();
             }
