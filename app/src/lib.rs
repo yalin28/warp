@@ -1997,7 +1997,6 @@ pub(crate) fn initialize_app(
     if !FeatureFlag::WarpLite.is_enabled() {
         ai::blocklist::block::status_bar::init(ctx);
     }
-    settings_view::update_environment_form::init(ctx);
     env_vars::env_var_collection_block::init(ctx);
     context_chips::display_menu::init(ctx);
     context_chips::node_version_popup::init(ctx);

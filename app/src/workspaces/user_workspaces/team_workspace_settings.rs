@@ -15,9 +15,11 @@
 use std::rc::Rc;
 
 use regex::Regex;
+#[cfg(any(test, feature = "integration_tests"))]
+use warpui::ViewContext;
 #[cfg(test)]
 use warpui::WindowId;
-use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle};
+use warpui::{AppContext, Entity, SingletonEntity, WeakViewHandle};
 
 use super::UserWorkspaces;
 use crate::ai::llms::{LLMId, LLMProvider};
@@ -50,12 +52,15 @@ pub trait TeamScope: sealed::Sealed {
     fn team_uid(&self) -> Option<ServerId>;
 }
 
+#[cfg(any(test, feature = "integration_tests"))]
 pub(crate) struct TeamContextForOperation {
     team_uid: Option<ServerId>,
 }
 
+#[cfg(any(test, feature = "integration_tests"))]
 impl sealed::Sealed for TeamContextForOperation {}
 
+#[cfg(any(test, feature = "integration_tests"))]
 impl TeamScope for TeamContextForOperation {
     fn team_uid(&self) -> Option<ServerId> {
         self.team_uid
@@ -109,6 +114,7 @@ impl UserWorkspaces {
     /// [`TeamContextForOperation`]. This is the only way application code mints one. Always
     /// succeeds -- a window with no team selected still yields a scope, just one whose
     /// `team_uid()` is `None`; see [`TeamScope`]'s contract for what that means to a getter.
+    #[cfg(any(test, feature = "integration_tests"))]
     pub(crate) fn team_context_for_operation<T: Entity>(
         &self,
         ctx: &ViewContext<T>,

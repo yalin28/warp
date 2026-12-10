@@ -34,7 +34,7 @@ use crate::GlobalResourceHandlesProvider;
 use crate::appearance::Appearance;
 use crate::editor::{
     EditorView, Event as EditorEvent, PropagateAndNoOpNavigationKeys, SingleLineEditorOptions,
-    TextColors, TextOptions,
+    TextOptions,
 };
 use crate::menu::{self, Menu, MenuItem, MenuItemFields};
 use crate::pane_group::focus_state::PaneFocusHandle;
@@ -54,14 +54,12 @@ mod billing_format;
 mod directory_color_add_picker;
 mod features;
 mod features_page;
-pub(crate) mod handoff_environment_creation_modal;
 pub mod keybindings;
 pub mod pane_manager;
 mod privacy;
 mod privacy_page;
 mod settings_file_footer;
 pub(crate) mod settings_page;
-pub mod update_environment_form;
 
 pub use billing_format::create_discount_badge;
 #[cfg(feature = "tui")]
@@ -119,15 +117,6 @@ pub const SEARCH_EDITOR_POSITION_ID: &str = "settings_search_editor";
 /// actually drawn instead of re-deriving the filter rules.
 pub fn nav_page_position_id(section: SettingsSection) -> String {
     format!("settings_nav_page:{section:?}")
-}
-
-pub(super) fn editor_text_colors(appearance: &Appearance) -> TextColors {
-    let theme = appearance.theme();
-    TextColors {
-        default_color: theme.active_ui_text_color(),
-        disabled_color: theme.disabled_ui_text_color(),
-        hint_color: theme.disabled_ui_text_color(),
-    }
 }
 
 /// Small inline pill rendered next to a settings label to mark a feature as beta.
