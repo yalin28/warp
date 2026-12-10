@@ -15,7 +15,9 @@
 use std::rc::Rc;
 
 use regex::Regex;
-use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle, WindowId};
+#[cfg(test)]
+use warpui::WindowId;
+use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle};
 
 use super::UserWorkspaces;
 use crate::ai::llms::{LLMId, LLMProvider};
@@ -125,10 +127,6 @@ impl UserWorkspaces {
         TeamContext { team_uid }
     }
 
-    pub(crate) fn team_context_for_view<T: Entity>(&self, ctx: &ViewContext<T>) -> TeamContext<'_> {
-        self.team_context_for_window_id(ctx.window_id())
-    }
-
     /// Captures `view` as a reusable source of [`TeamContext`], for consumers that cannot name
     /// a view at the boundaries where they need one.
     pub fn team_context_resolver<T: Entity>(view: WeakViewHandle<T>) -> TeamContextResolver {
@@ -141,21 +139,16 @@ impl UserWorkspaces {
         Rc::new(|_| TeamContext { team_uid: None })
     }
 
-    fn team_context_for_window_id(&self, window_id: WindowId) -> TeamContext<'_> {
+    /// Builds a scope for a bare test window. Production exchanges a view or a [`ViewContext`]
+    /// for a scope; this is `#[cfg(test)]` precisely so that contract holds.
+    #[cfg(test)]
+    pub(crate) fn team_context_for_window_for_test(&self, window_id: WindowId) -> TeamContext<'_> {
         TeamContext {
             team_uid: self
                 .team_uid_for_window(window_id)
                 .and_then(|team_uid| self.team_from_uid(team_uid))
                 .map(|team| &team.uid),
         }
-    }
-
-    /// [`Self::team_context_for_view`] for tests, which build scopes for bare windows rather
-    /// than standing up a view for each one. Production exchanges a view or a [`ViewContext`]
-    /// for a scope; this is `#[cfg(test)]` precisely so that contract holds.
-    #[cfg(test)]
-    pub(crate) fn team_context_for_window_for_test(&self, window_id: WindowId) -> TeamContext<'_> {
-        self.team_context_for_window_id(window_id)
     }
 
     /// The team a scope names, when it names one that is still in the current workspace.

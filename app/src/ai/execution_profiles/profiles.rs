@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+#[cfg(any(test, feature = "integration_tests"))]
 use std::path::PathBuf;
 
 use anyhow::Context as _;
@@ -6,6 +7,7 @@ use anyhow::Context as _;
 #[cfg(not(feature = "agent_mode_evals"))]
 use indexmap::IndexMap;
 use settings::Setting as _;
+#[cfg(any(test, feature = "integration_tests"))]
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::features::FeatureFlag;
@@ -30,14 +32,14 @@ use crate::cloud_object::{CloudObject as _, GenericStringObjectFormat, JsonObjec
 use crate::drive::CloudObjectTypeAndId;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::{ClientId, SyncId};
+#[cfg(any(test, feature = "integration_tests"))]
+use crate::settings::AgentModeCommandExecutionPredicate;
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncer;
 // The syncer's initial-load trigger for the legacy import is compiled out for eval builds.
 #[cfg(not(feature = "agent_mode_evals"))]
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncerEvent;
-use crate::settings::{
-    AISettings, AISettingsChangedEvent, AgentModeCommandExecutionPredicate, ExecutionProfiles,
-};
+use crate::settings::{AISettings, AISettingsChangedEvent, ExecutionProfiles};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{CloudModel, LaunchMode, TelemetryEvent, send_telemetry_from_ctx};
 
@@ -866,6 +868,7 @@ impl AIExecutionProfilesModel {
         Some(profile_id)
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn delete_profile(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1341,6 +1344,7 @@ impl AIExecutionProfilesModel {
         }
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn set_apply_code_diffs(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1395,6 +1399,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn set_execute_commands(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1448,6 +1453,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn set_mcp_permissions(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1481,159 +1487,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    pub fn set_computer_use(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        permission: &super::ComputerUsePermission,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let current_value = self
-            .get_profile_by_id(profile_id, ctx)
-            .map(|p| p.data().computer_use);
-
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                if profile.computer_use != *permission {
-                    profile.computer_use = *permission;
-                    return true;
-                }
-                false
-            },
-            ctx,
-        );
-
-        if current_value != Some(*permission) {
-            send_telemetry_from_ctx!(
-                TelemetryEvent::AIExecutionProfileSettingUpdated {
-                    setting_type: "computer_use".to_string(),
-                    setting_value: format!("{permission:?}"),
-                },
-                ctx
-            );
-        }
-    }
-
-    pub fn set_ask_user_question(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        permission: super::AskUserQuestionPermission,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let current_value = self
-            .get_profile_by_id(profile_id, ctx)
-            .map(|p| p.data().ask_user_question);
-
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                if profile.ask_user_question != permission {
-                    profile.ask_user_question = permission;
-                    return true;
-                }
-                false
-            },
-            ctx,
-        );
-
-        if current_value != Some(permission) {
-            send_telemetry_from_ctx!(
-                TelemetryEvent::AIExecutionProfileSettingUpdated {
-                    setting_type: "ask_user_question".to_string(),
-                    setting_value: format!("{permission:?}"),
-                },
-                ctx
-            );
-        }
-    }
-
-    pub fn set_run_agents(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        permission: super::RunAgentsPermission,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let current_value = self
-            .get_profile_by_id(&profile_id.clone(), ctx)
-            .map(|p| p.data().run_agents);
-
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                if profile.run_agents != permission {
-                    profile.run_agents = permission;
-                    return true;
-                }
-                false
-            },
-            ctx,
-        );
-
-        if current_value != Some(permission) {
-            send_telemetry_from_ctx!(
-                TelemetryEvent::AIExecutionProfileSettingUpdated {
-                    setting_type: "run_agents".to_string(),
-                    setting_value: format!("{permission:?}"),
-                },
-                ctx
-            );
-        }
-    }
-
-    pub fn set_web_search_enabled(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        enabled: bool,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                if profile.web_search_enabled != enabled {
-                    profile.web_search_enabled = enabled;
-                    return true;
-                }
-                false
-            },
-            ctx,
-        );
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AIExecutionProfileSettingUpdated {
-                setting_type: "web_search_enabled".to_string(),
-                setting_value: format!("{enabled}"),
-            },
-            ctx
-        );
-    }
-
-    pub fn set_autosync_plans_to_warp_drive(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        enabled: bool,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                if profile.autosync_plans_to_warp_drive != enabled {
-                    profile.autosync_plans_to_warp_drive = enabled;
-                    return true;
-                }
-                false
-            },
-            ctx,
-        );
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AIExecutionProfileSettingUpdated {
-                setting_type: "plan_auto_sync".to_string(),
-                setting_value: format!("{enabled}"),
-            },
-            ctx
-        );
-    }
-
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn set_profile_name(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1661,6 +1515,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn add_to_command_allowlist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1688,31 +1543,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    pub fn remove_from_command_allowlist(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        predicate: &AgentModeCommandExecutionPredicate,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                let original_len = profile.command_allowlist.len();
-                profile.command_allowlist.retain(|p| p != predicate);
-                profile.command_allowlist.len() != original_len
-            },
-            ctx,
-        );
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AIExecutionProfileRemovedFromAllowlist {
-                list_type: "command".to_string(),
-                value: predicate.to_string(),
-            },
-            ctx
-        );
-    }
-
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn add_to_directory_allowlist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1740,31 +1571,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    pub fn remove_from_directory_allowlist(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        path: &PathBuf,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                let original_len = profile.directory_allowlist.len();
-                profile.directory_allowlist.retain(|p| p != path);
-                profile.directory_allowlist.len() != original_len
-            },
-            ctx,
-        );
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AIExecutionProfileRemovedFromAllowlist {
-                list_type: "directory".to_string(),
-                value: path.to_string_lossy().to_string(),
-            },
-            ctx
-        );
-    }
-
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn add_to_command_denylist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1792,31 +1599,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    pub fn remove_from_command_denylist(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        predicate: &AgentModeCommandExecutionPredicate,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                let original_len = profile.command_denylist.len();
-                profile.command_denylist.retain(|p| p != predicate);
-                profile.command_denylist.len() != original_len
-            },
-            ctx,
-        );
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AIExecutionProfileRemovedFromDenylist {
-                list_type: "command".to_string(),
-                value: predicate.to_string(),
-            },
-            ctx
-        );
-    }
-
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn add_to_mcp_allowlist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1844,31 +1627,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    pub fn remove_from_mcp_allowlist(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        id: &Uuid,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                let original_len = profile.mcp_allowlist.len();
-                profile.mcp_allowlist.retain(|p| p != id);
-                profile.mcp_allowlist.len() != original_len
-            },
-            ctx,
-        );
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AIExecutionProfileRemovedFromAllowlist {
-                list_type: "mcp".to_string(),
-                value: id.to_string(),
-            },
-            ctx
-        );
-    }
-
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn add_to_mcp_denylist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1889,31 +1648,6 @@ impl AIExecutionProfilesModel {
 
         send_telemetry_from_ctx!(
             TelemetryEvent::AIExecutionProfileAddedToDenylist {
-                list_type: "mcp".to_string(),
-                value: id.to_string(),
-            },
-            ctx
-        );
-    }
-
-    pub fn remove_from_mcp_denylist(
-        &mut self,
-        profile_id: &ExecutionProfileId,
-        id: &Uuid,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.edit_profile_internal(
-            profile_id,
-            |profile| {
-                let original_len = profile.mcp_denylist.len();
-                profile.mcp_denylist.retain(|p| p != id);
-                profile.mcp_denylist.len() != original_len
-            },
-            ctx,
-        );
-
-        send_telemetry_from_ctx!(
-            TelemetryEvent::AIExecutionProfileRemovedFromDenylist {
                 list_type: "mcp".to_string(),
                 value: id.to_string(),
             },

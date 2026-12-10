@@ -2391,10 +2391,7 @@ fn test_restore_closed_pane_restores_hidden_child_when_parent_is_already_fullscr
             let parent_pane_id = get_newly_created_pane_id(panes, &[]);
             panes.add_pane_with_direction(
                 Direction::Right,
-                ExecutionProfileEditorPane::new(
-                    crate::ai::execution_profiles::ExecutionProfileId::default_profile(),
-                    ctx,
-                ),
+                NetworkLogPane::new(ctx),
                 false,
                 ctx,
             );
@@ -2733,10 +2730,7 @@ fn test_active_session_id_reset_on_last_pane_close() {
             // Add a non-terminal pane (Notebook) so the pane group remains alive when terminal is closed.
             panes.add_pane_with_direction(
                 Direction::Right,
-                ExecutionProfileEditorPane::new(
-                    crate::ai::execution_profiles::ExecutionProfileId::default_profile(),
-                    ctx,
-                ),
+                NetworkLogPane::new(ctx),
                 false, /* focus_new_pane */
                 ctx,
             );
@@ -2789,10 +2783,7 @@ fn test_focus_notebook() {
             // Add a notebook to the left.
             panes.add_pane_with_direction(
                 Direction::Left,
-                ExecutionProfileEditorPane::new(
-                    crate::ai::execution_profiles::ExecutionProfileId::default_profile(),
-                    ctx,
-                ),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );
@@ -2873,10 +2864,7 @@ fn test_group_without_terminals() {
             // Add a notebook to the left.
             panes.add_pane_with_direction(
                 Direction::Left,
-                ExecutionProfileEditorPane::new(
-                    crate::ai::execution_profiles::ExecutionProfileId::default_profile(),
-                    ctx,
-                ),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );
@@ -2909,10 +2897,7 @@ fn test_close_active_session() {
             // Add a notebook to the left.
             panes.add_pane_with_direction(
                 Direction::Left,
-                ExecutionProfileEditorPane::new(
-                    crate::ai::execution_profiles::ExecutionProfileId::default_profile(),
-                    ctx,
-                ),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );
@@ -3557,10 +3542,7 @@ fn test_terminal_pane_headers() {
         pane_group.update(&mut app, |pane_group, ctx| {
             pane_group.add_pane_with_direction(
                 Direction::Left,
-                ExecutionProfileEditorPane::new(
-                    crate::ai::execution_profiles::ExecutionProfileId::default_profile(),
-                    ctx,
-                ),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );

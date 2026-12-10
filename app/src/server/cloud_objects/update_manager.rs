@@ -3136,6 +3136,7 @@ impl UpdateManager {
         );
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn delete_ai_execution_profile(
         &mut self,
         ai_execution_profile_id: SyncId,
@@ -4179,6 +4180,7 @@ impl UpdateManager {
         self.spawned_futures.push(future.future_id());
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn delete_object_by_user(
         &mut self,
         id: CloudObjectTypeAndId,

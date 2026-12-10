@@ -576,9 +576,6 @@ pub const MCP_SERVER_PANE_KIND: &str = "mcp_server";
 /// The [`pane_leaves::kind`] value for code review panes.
 pub const CODE_REVIEW_PANE_KIND: &str = "code_review";
 
-/// The [`pane_leaves::kind`] value for execution profile editor panes.
-pub const EXECUTION_PROFILE_EDITOR_PANE_KIND: &str = "execution_profile_editor";
-
 /// The [`pane_leaves::kind`] value for the get-started pane.
 pub const GET_STARTED_PANE_KIND: &str = "get_started";
 

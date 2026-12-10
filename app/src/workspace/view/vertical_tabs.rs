@@ -909,7 +909,6 @@ pub(super) enum SummaryPaneKind {
     EnvVarCollection,
     AIFact,
     AIDocument,
-    ExecutionProfileEditor,
     Other,
 }
 
@@ -3595,7 +3594,6 @@ enum TypedPane<'a> {
     EnvVarCollection,
     AIFact,
     AIDocument,
-    ExecutionProfileEditor,
     Other,
 }
 
@@ -3630,7 +3628,6 @@ impl TypedPane<'_> {
             TypedPane::EnvVarCollection => SummaryPaneKind::EnvVarCollection,
             TypedPane::AIFact => SummaryPaneKind::AIFact,
             TypedPane::AIDocument => SummaryPaneKind::AIDocument,
-            TypedPane::ExecutionProfileEditor => SummaryPaneKind::ExecutionProfileEditor,
             TypedPane::Other => SummaryPaneKind::Other,
         }
     }
@@ -3655,7 +3652,6 @@ impl TypedPane<'_> {
             TypedPane::EnvVarCollection => "Environment Variables",
             TypedPane::AIFact => "Rules",
             TypedPane::AIDocument => "Plan",
-            TypedPane::ExecutionProfileEditor => "Execution Profile",
             TypedPane::Other => "Other",
         }
     }
@@ -3672,7 +3668,6 @@ impl TypedPane<'_> {
             | TypedPane::EnvVarCollection
             | TypedPane::AIFact
             | TypedPane::AIDocument
-            | TypedPane::ExecutionProfileEditor
             | TypedPane::Other => None,
         }
     }
@@ -3693,7 +3688,6 @@ impl TypedPane<'_> {
             TypedPane::EnvVarCollection => WarpIcon::EnvVarCollection,
             TypedPane::AIFact => WarpIcon::BookOpen,
             TypedPane::AIDocument => WarpIcon::Compass,
-            TypedPane::ExecutionProfileEditor => WarpIcon::Lightning,
             TypedPane::Other => WarpIcon::File,
         }
     }
@@ -3838,7 +3832,6 @@ fn build_vertical_tabs_summary_data(
             | TypedPane::EnvVarCollection
             | TypedPane::AIFact
             | TypedPane::AIDocument
-            | TypedPane::ExecutionProfileEditor
             | TypedPane::Other => {
                 push_normalized_unique_summary_label(
                     &mut primary_labels,
@@ -3981,7 +3974,6 @@ impl<'a> PaneProps<'a> {
             | TypedPane::EnvVarCollection
             | TypedPane::AIFact
             | TypedPane::AIDocument
-            | TypedPane::ExecutionProfileEditor
             | TypedPane::Other => {
                 non_terminal_search_text_fragments(self.generated_or_tab_title(), &self.subtitle)
             }
@@ -4306,7 +4298,6 @@ impl PaneGroup {
             IPaneType::EnvVarCollection => TypedPane::EnvVarCollection,
             IPaneType::AIFact => TypedPane::AIFact,
             IPaneType::AIDocument => TypedPane::AIDocument,
-            IPaneType::ExecutionProfileEditor => TypedPane::ExecutionProfileEditor,
             IPaneType::GetStarted | IPaneType::NetworkLog | IPaneType::DeferredPlaceholder => {
                 TypedPane::Other
             }
@@ -5051,7 +5042,6 @@ pub(super) fn render_summary_pane_kind_icon_circle(
         | SummaryPaneKind::EnvVarCollection
         | SummaryPaneKind::AIFact
         | SummaryPaneKind::AIDocument
-        | SummaryPaneKind::ExecutionProfileEditor
         | SummaryPaneKind::Other => {
             let (icon, icon_color) = summary_pane_kind_icon(kind, appearance);
             (
@@ -5149,7 +5139,6 @@ fn summary_pane_kind_icon(
         ),
         SummaryPaneKind::AIFact => (WarpIcon::BookOpen, drive_color(DriveObjectType::AIFact)),
         SummaryPaneKind::AIDocument => (WarpIcon::Compass, sub_text),
-        SummaryPaneKind::ExecutionProfileEditor => (WarpIcon::Lightning, sub_text),
         SummaryPaneKind::Other => (WarpIcon::File, sub_text),
     }
 }
@@ -6980,7 +6969,6 @@ fn typed_pane_warp_drive_object_type(typed: &TypedPane<'_>) -> Option<DriveObjec
         | TypedPane::CodeDiff
         | TypedPane::File
         | TypedPane::Settings
-        | TypedPane::ExecutionProfileEditor
         | TypedPane::Other => None,
     }
 }
@@ -7003,11 +6991,9 @@ fn render_detail_section(
         | TypedPane::EnvVarCollection
         | TypedPane::AIFact
         | TypedPane::AIDocument => render_warp_drive_object_detail_section(props, appearance, app),
-        TypedPane::CodeDiff
-        | TypedPane::File
-        | TypedPane::Settings
-        | TypedPane::ExecutionProfileEditor
-        | TypedPane::Other => Empty::new().finish(),
+        TypedPane::CodeDiff | TypedPane::File | TypedPane::Settings | TypedPane::Other => {
+            Empty::new().finish()
+        }
     }
 }
 pub(super) struct DetailSidecarOverlay {
