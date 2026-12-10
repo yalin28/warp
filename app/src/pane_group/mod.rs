@@ -4402,7 +4402,6 @@ impl PaneGroup {
 
         if let Some(terminal_view) = self.terminal_view_from_pane_id(child_pane_id, ctx) {
             terminal_view.update(ctx, |view, ctx| {
-                view.clear_orchestration_split_off(ctx);
                 view.shutdown_pty(ctx);
             });
         }
@@ -4463,13 +4462,6 @@ impl PaneGroup {
             // sibling could resurrect the just-closed pane.
             self.panes.remove_hidden_pane(pane_id);
 
-            // Clear the split-off marker so the next reveal renders pills
-            // rather than breadcrumbs.
-            if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
-                terminal_view.update(ctx, |view, ctx| {
-                    view.clear_orchestration_split_off(ctx);
-                });
-            }
             self.focus_next_terminal_pane_and_activate_session(
                 pane_id,
                 PaneRemovalReason::Close,
@@ -4614,19 +4606,8 @@ impl PaneGroup {
         }
     }
 
-    /// Revert a temporary-replacement swap and clear the orchestration
-    /// split-off marker on the replacement's view, so a later reveal
-    /// renders pills rather than breadcrumbs.
-    fn revert_swap_clearing_split_off(
-        &mut self,
-        replacement_id: PaneId,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if let Some(terminal_view) = self.terminal_view_from_pane_id(replacement_id, ctx) {
-            terminal_view.update(ctx, |view, ctx| {
-                view.clear_orchestration_split_off(ctx);
-            });
-        }
+    /// Revert a temporary-replacement swap so a later reveal shows the original pane.
+    fn revert_swap(&mut self, replacement_id: PaneId) {
         self.panes.revert_temporary_replacement(replacement_id);
     }
 
@@ -4637,7 +4618,7 @@ impl PaneGroup {
     /// neither in the tree nor swap-hidden.
     pub fn reveal_and_focus_pane(&mut self, pane_id: PaneId, ctx: &mut ViewContext<Self>) {
         if let Some(replacement_id) = self.panes.replacement_pane_for_original(pane_id) {
-            self.revert_swap_clearing_split_off(replacement_id, ctx);
+            self.revert_swap(replacement_id);
             self.handle_pane_count_change(ctx);
             // The visible content of this slot changed; refresh agent-view
             // back-button labels on both sides.
@@ -6779,7 +6760,7 @@ impl PaneGroup {
         // this would put the target in two tree positions and corrupt the
         // layout on a later revert.
         if let Some(replacement_id) = self.panes.replacement_pane_for_original(target_pane_id) {
-            self.revert_swap_clearing_split_off(replacement_id, ctx);
+            self.revert_swap(replacement_id);
             self.handle_pane_count_change(ctx);
             self.focus_pane_preserving_maximized_state(target_pane_id, true, ctx);
             for pane_id in [replacement_id, target_pane_id] {
@@ -6798,7 +6779,7 @@ impl PaneGroup {
         // anchor for the new operation becomes the original pane.
         let anchor =
             if let Some(original) = self.panes.original_pane_for_replacement(focused_pane_id) {
-                self.revert_swap_clearing_split_off(focused_pane_id, ctx);
+                self.revert_swap(focused_pane_id);
                 original
             } else {
                 focused_pane_id
@@ -6875,7 +6856,7 @@ impl PaneGroup {
         // swap first — the child returns to its old slot — so we don't
         // splice it into the tree a second time.
         if let Some(replacement_pane_id) = self.panes.replacement_pane_for_original(child_pane_id) {
-            self.revert_swap_clearing_split_off(replacement_pane_id, ctx);
+            self.revert_swap(replacement_pane_id);
             self.handle_pane_count_change(ctx);
         }
 
@@ -6904,7 +6885,7 @@ impl PaneGroup {
             if let Some(replacement_pane_id) =
                 self.panes.replacement_pane_for_original(parent_pane_id)
             {
-                self.revert_swap_clearing_split_off(replacement_pane_id, ctx);
+                self.revert_swap(replacement_pane_id);
             }
             parent_pane_id
         } else {
@@ -6915,12 +6896,6 @@ impl PaneGroup {
             .split(split_base, child_pane_id, Direction::Right);
         if !split_ok {
             self.panes.split_root(child_pane_id, Direction::Right);
-        }
-
-        if let Some(child_terminal_view) = self.terminal_view_from_pane_id(child_pane_id, ctx) {
-            child_terminal_view.update(ctx, |view, ctx| {
-                view.mark_as_orchestration_split_off(ctx);
-            });
         }
 
         // Refresh the back-button label on the orchestrator pane.
@@ -6984,12 +6959,6 @@ impl PaneGroup {
             }
         });
 
-        if let Some(child_terminal_view) = self.terminal_view_from_pane_id(child_pane_id, ctx) {
-            child_terminal_view.update(ctx, |view, ctx| {
-                view.mark_as_orchestration_split_off(ctx);
-            });
-        }
-
         // Detach so the destination group can re-attach cleanly.
         if let Some(pane_data) = self.pane_contents.get(&child_pane_id) {
             let pane = pane_data.as_pane();
@@ -7036,17 +7005,6 @@ impl PaneGroup {
                 extra: { "pane_id" => ?pane_id }
             );
             return;
-        }
-
-        // Clear the split-off marker so the next reveal via the
-        // orchestration pill bar renders the full pill bar rather than
-        // the parent → child breadcrumb. The pane is once again an
-        // off-tree child agent of the orchestrator, not a top-level
-        // split-off.
-        if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
-            terminal_view.update(ctx, |view, ctx| {
-                view.clear_orchestration_split_off(ctx);
-            });
         }
 
         ctx.notify();

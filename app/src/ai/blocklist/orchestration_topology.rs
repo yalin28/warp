@@ -232,8 +232,8 @@ pub fn descendant_conversations_in_pill_order(
 }
 
 /// Returns only the DIRECT children of `parent_id` in the same canonical pill
-/// order as [`descendant_conversations_in_pill_order`]. Used by the
-/// drill-down pill bar, which renders one level of the tree at a time.
+/// order as [`descendant_conversations_in_pill_order`].
+#[cfg(feature = "tui")]
 pub fn child_conversations_in_pill_order(
     history: &BlocklistAIHistoryModel,
     parent_id: AIConversationId,
@@ -371,6 +371,7 @@ pub fn aggregated_orchestrator_status(
 /// number of loaded descendants plus the aggregated status
 /// ([`aggregated_orchestrator_status`] semantics) across the node and those
 /// descendants.
+#[cfg(feature = "tui")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadedSubtreeRollup {
     pub descendant_count: usize,
@@ -383,6 +384,7 @@ pub struct LoadedSubtreeRollup {
 /// so a badge never advertises nodes the rollup did not account for (ids
 /// can appear in the parent → children index before their conversations
 /// load).
+#[cfg(feature = "tui")]
 pub fn loaded_subtree_rollup(
     history: &BlocklistAIHistoryModel,
     orchestrator_id: AIConversationId,

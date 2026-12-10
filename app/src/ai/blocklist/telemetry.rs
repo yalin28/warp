@@ -17,6 +17,7 @@ use crate::ai::agent::{AIAgentActionResultType, AIAgentActionType};
 pub enum BlocklistOrchestrationTelemetryEvent {
     TeamAgentCommunicationFailed(TeamAgentCommunicationFailedEvent),
     RunAgentsCompleted(RunAgentsCompletedEvent),
+    #[cfg(feature = "tui")]
     PillBarInteraction(PillBarInteractionEvent),
     OrchestrationEntered(OrchestrationEnteredEvent),
 }
@@ -158,6 +159,7 @@ pub struct OrchestrationEnteredEvent {
     pub entry_source: OrchestrationEntrySource,
 }
 
+#[cfg(feature = "tui")]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PillBarPillKind {
@@ -169,6 +171,7 @@ pub enum PillBarPillKind {
 }
 
 /// Concrete user actions against an orchestration pill bar entry.
+#[cfg(feature = "tui")]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PillBarActionKind {
@@ -192,6 +195,7 @@ pub enum PillBarActionKind {
 /// Outcome of a pill-body click. Closed enum so future navigation
 /// outcomes can be added without splitting `Switch` into multiple
 /// action variants again.
+#[cfg(feature = "tui")]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PillSwitchOutcome {
@@ -202,6 +206,7 @@ pub enum PillSwitchOutcome {
     FocusedExistingPane,
 }
 
+#[cfg(feature = "tui")]
 #[derive(Debug, Serialize)]
 pub struct PillBarInteractionEvent {
     pub action: PillBarActionKind,
@@ -322,6 +327,7 @@ impl TelemetryEvent for BlocklistOrchestrationTelemetryEvent {
         match self {
             Self::TeamAgentCommunicationFailed(event) => Some(json!(event)),
             Self::RunAgentsCompleted(event) => Some(json!(event)),
+            #[cfg(feature = "tui")]
             Self::PillBarInteraction(event) => Some(json!(event)),
             Self::OrchestrationEntered(event) => Some(json!(event)),
         }
@@ -351,6 +357,7 @@ impl TelemetryEventDesc for BlocklistOrchestrationTelemetryEventDiscriminants {
                 "AgentMode.Orchestration.TeamAgentCommunicationFailed"
             }
             Self::RunAgentsCompleted => "AgentMode.Orchestration.RunAgentsCompleted",
+            #[cfg(feature = "tui")]
             Self::PillBarInteraction => "AgentMode.Orchestration.PillBarInteraction",
             Self::OrchestrationEntered => "AgentMode.Orchestration.Entered",
         }
@@ -364,6 +371,7 @@ impl TelemetryEventDesc for BlocklistOrchestrationTelemetryEventDiscriminants {
             Self::RunAgentsCompleted => {
                 "A run_agents request completed with actual launched and failed child counts"
             }
+            #[cfg(feature = "tui")]
             Self::PillBarInteraction => {
                 "User interacted with the orchestration pill bar (switch, pin, open in pane/tab, stop, kill, etc.)"
             }
