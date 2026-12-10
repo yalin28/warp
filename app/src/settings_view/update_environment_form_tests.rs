@@ -8,8 +8,8 @@ use warpui::{
 };
 
 use super::{
-    EnvironmentFormInitArgs, EnvironmentFormValues, SuggestImageState,
-    UpdateEnvironmentForm, UpdateEnvironmentFormAction,
+    EnvironmentFormInitArgs, EnvironmentFormValues, SuggestImageState, UpdateEnvironmentForm,
+    UpdateEnvironmentFormAction,
 };
 use crate::ai::ambient_agents::github_auth_notifier::GitHubAuthNotifier;
 use crate::ai::ambient_agents::github_auth_url::{self, AuthSource, GithubAuthRedirectTarget};

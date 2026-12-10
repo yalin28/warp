@@ -3414,7 +3414,6 @@ impl TerminalView {
                 model.clone(),
                 active_session.clone(),
                 &model_events_handle,
-                get_relevant_files_controller.clone(),
                 terminal_view_id,
                 ai_action_team_context_resolver,
                 ctx,

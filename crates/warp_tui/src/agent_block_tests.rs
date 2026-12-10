@@ -15,13 +15,12 @@ use warp::tui_export::{
     AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, AIAgentTodo, AIAgentTodoList,
     AIBlockModel, AIBlockOutputStatus, AIConversationId, AIRequestType, ActiveSession,
     AgentOutputImage, AgentOutputImageLayout, AgentOutputMermaidDiagram, AgentOutputTable,
-    Appearance, AuthStateProvider, BlocklistAIActionModel, FailedOutputPresentation,
-    GetRelevantFilesController, LLMId, MessageId, ModelEventDispatcher, OutputStatusUpdateCallback,
-    ReceivedMessageDisplay, RenderableAIError, RequestCommandOutputResult, ServerOutputId,
-    Sessions, Shared, SummarizationType, TaskId, TerminalModel, TodoOperation, TodoStatus,
-    TuiOnboardingMarker, TuiOnboardingMarkers, UserQueryMode, UserWorkspaces,
-    queue_tui_permission_action, register_tui_session_view_test_singletons,
-    should_show_failed_output_usage_notice,
+    Appearance, AuthStateProvider, BlocklistAIActionModel, FailedOutputPresentation, LLMId,
+    MessageId, ModelEventDispatcher, OutputStatusUpdateCallback, ReceivedMessageDisplay,
+    RenderableAIError, RequestCommandOutputResult, ServerOutputId, Sessions, Shared,
+    SummarizationType, TaskId, TerminalModel, TodoOperation, TodoStatus, TuiOnboardingMarker,
+    TuiOnboardingMarkers, UserQueryMode, UserWorkspaces, queue_tui_permission_action,
+    register_tui_session_view_test_singletons, should_show_failed_output_usage_notice,
 };
 use warp_core::ui::color::blend::Blend;
 use warp_core::ui::theme::Fill as ThemeFill;
@@ -2402,13 +2401,11 @@ fn test_agent_block_with_registered_singletons(
         app.add_model(|ctx| ModelEventDispatcher::new(model_events_rx, sessions.clone(), ctx));
     let active_session =
         app.add_model(|ctx| ActiveSession::new(sessions, model_events.clone(), ctx));
-    let get_relevant_files = app.add_model(|_| GetRelevantFilesController::default());
     let action_model = app.add_model(|ctx| {
         BlocklistAIActionModel::new(
             action_terminal_model,
             active_session,
             &model_events,
-            get_relevant_files,
             EntityId::new(),
             UserWorkspaces::teamless_context_resolver_for_test(),
             ctx,
