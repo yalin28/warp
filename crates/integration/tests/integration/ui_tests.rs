@@ -260,16 +260,8 @@ integration_tests! {
     test_settings_error_banner_on_reload_with_invalid_value,
 
     // Settings sidebar navigation and search.
-    test_settings_mouse_navigation_through_umbrella,
-    test_settings_keyboard_navigation_down_into_collapsed_umbrella,
-    test_settings_keyboard_navigation_up_into_collapsed_umbrella,
-    test_settings_keyboard_navigation_after_manual_collapse,
     test_settings_search_filters_top_level_pages,
-    test_settings_search_filters_subpages,
     test_settings_search_subpage_still_renders_content,
-    test_settings_search_clear_restores_umbrella_state,
-    test_settings_search_preserved_on_sidebar_click,
-    test_settings_cloud_environments_renders_subpage,
 
     test_copy_selection_within_ai_block,
     #[ignore = "Affected by agent_view feature flag UI changes"]

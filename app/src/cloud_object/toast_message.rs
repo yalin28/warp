@@ -33,6 +33,7 @@ impl CloudObjectToastMessage {
             (_, ObjectOperation::Update, OperationSuccessType::Success) => {
                 Some(format!("{object_name} updated"))
             }
+            #[cfg(any(test, feature = "integration_tests"))]
             (_, ObjectOperation::MoveToFolder, OperationSuccessType::Success) | (_, ObjectOperation::MoveToDrive, OperationSuccessType::Success) => {
                 let containing_object_name = object.containing_object_name(app);
                 Some(format!("{object_name} moved to {containing_object_name}"))
@@ -52,6 +53,7 @@ impl CloudObjectToastMessage {
             (_, ObjectOperation::Update, OperationSuccessType::Failure) => {
                 Some(format!("Failed to update {object_name_lowercase}"))
             }
+            #[cfg(any(test, feature = "integration_tests"))]
             (_, ObjectOperation::MoveToFolder, OperationSuccessType::Failure) | (_, ObjectOperation::MoveToDrive, OperationSuccessType::Failure) => {
                 Some(format!("Failed to move {object_name_lowercase}"))
             }

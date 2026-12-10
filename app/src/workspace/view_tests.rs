@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use ai::project_context::model::ProjectContextModel;
-use pane_group::{EnvironmentManagementPane, PaneState, SplitPaneState, TerminalPaneId};
+use pane_group::{ExecutionProfileEditorPane, PaneState, SplitPaneState, TerminalPaneId};
 #[cfg(feature = "local_fs")]
 use repo_metadata::CanonicalizedPath;
 #[cfg(feature = "local_fs")]
@@ -2482,7 +2482,10 @@ fn test_close_active_session() {
             // Add a notebook to the left.
             panes.add_pane_with_direction(
                 Direction::Left,
-                EnvironmentManagementPane::new(ctx),
+                ExecutionProfileEditorPane::new(
+                    crate::ai::execution_profiles::ExecutionProfileId::default_profile(),
+                    ctx,
+                ),
                 true, /* focus_new_pane */
                 ctx,
             );

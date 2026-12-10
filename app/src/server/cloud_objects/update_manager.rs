@@ -44,15 +44,17 @@ use crate::cloud_object::model::generic_string_model::{
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
 use crate::cloud_object::model::view::{CloudViewModel, Editor, EditorState};
 use crate::cloud_object::{
-    CloudLinkSharing, CloudModelType, CloudObject, CloudObjectEventEntrypoint, CloudObjectLocation,
+    CloudLinkSharing, CloudModelType, CloudObject, CloudObjectEventEntrypoint,
     CloudObjectSyncStatus, CreateCloudObjectResult, CreateObjectRequest, GenericCloudObject,
     GenericServerObject, GenericStringObjectFormat, JsonObjectType, NumInFlightRequests,
     ObjectDeleteResult, ObjectIdType, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData,
-    ObjectType, Owner, Revision, RevisionAndLastEditor, ServerAIExecutionProfile, ServerAIFact,
+    Owner, Revision, RevisionAndLastEditor, ServerAIExecutionProfile, ServerAIFact,
     ServerAmbientAgentEnvironment, ServerCloudAgentConfig, ServerCloudObject,
     ServerEnvVarCollection, ServerMCPServer, ServerMetadata, ServerPermissions, ServerPreference,
     ServerScheduledAmbientAgent, ServerTemplatableMCPServer, ServerWorkflowEnum, Space,
 };
+#[cfg(any(test, feature = "integration_tests"))]
+use crate::cloud_object::{CloudObjectLocation, ObjectType};
 use crate::drive::CloudObjectTypeAndId;
 use crate::drive::drive_helpers::{
     is_feature_gated_anonymous_user_past_env_var_limit,
@@ -78,7 +80,9 @@ use crate::server::sync_queue::{
 };
 use crate::settings::cloud_preferences::Preference;
 use crate::workflows::workflow::Workflow;
-use crate::workflows::workflow_enum::{CloudWorkflowEnum, CloudWorkflowEnumModel, WorkflowEnum};
+#[cfg(any(test, feature = "integration_tests"))]
+use crate::workflows::workflow_enum::CloudWorkflowEnum;
+use crate::workflows::workflow_enum::{CloudWorkflowEnumModel, WorkflowEnum};
 use crate::workflows::{CloudWorkflowModel, WorkflowId};
 use crate::workspaces::team_tester::{TeamTesterStatus, TeamTesterStatusEvent};
 use crate::workspaces::update_manager::TeamUpdateManager;
@@ -111,7 +115,9 @@ pub enum ObjectOperation {
         initiated_by: InitiatedBy,
     },
     Update,
+    #[cfg(any(test, feature = "integration_tests"))]
     MoveToFolder,
+    #[cfg(any(test, feature = "integration_tests"))]
     MoveToDrive,
     Trash,
     #[allow(dead_code)]
@@ -1913,21 +1919,6 @@ impl UpdateManager {
         );
     }
 
-    pub fn update_ambient_agent_environment(
-        &mut self,
-        environment: AmbientAgentEnvironment,
-        environment_id: SyncId,
-        revision_ts: Option<Revision>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.update_object(
-            CloudAmbientAgentEnvironmentModel::new(environment),
-            environment_id,
-            revision_ts,
-            ctx,
-        );
-    }
-
     pub fn update_notebook_data(
         &mut self,
         data: Arc<String>,
@@ -1976,6 +1967,7 @@ impl UpdateManager {
     /// the move, we persist the changes in sqlite. Otherwise, we revert
     /// the optimistic in-memory update we made earlier to indicate that the
     /// move failed.
+    #[cfg(any(test, feature = "integration_tests"))]
     #[allow(clippy::too_many_arguments)]
     fn move_object_to_folder(
         &mut self,
@@ -2085,6 +2077,7 @@ impl UpdateManager {
         self.spawned_futures.push(future.future_id());
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     fn move_object_to_drive_failed(
         server_id: ServerId,
         current_folder: Option<SyncId>,
@@ -2141,6 +2134,7 @@ impl UpdateManager {
     /// If the server accepts  the move, we persist the changes in sqlite.
     /// Otherwise, we revert the optimistic in-memory update we made earlier
     /// to indicate that the move failed.
+    #[cfg(any(test, feature = "integration_tests"))]
     #[allow(clippy::too_many_arguments)]
     fn move_object_to_drive(
         &mut self,
@@ -2722,6 +2716,7 @@ impl UpdateManager {
 
     /// Given a workflow_id and a destination drive, make a copy of all referenced workflow enums in the destination drive.
     /// Returns the original workflow object if it was modified (in case a future revert is needed), otherwise returns None.
+    #[cfg(any(test, feature = "integration_tests"))]
     fn copy_workflow_enums_to_drive(
         &mut self,
         server_id: ServerId,
@@ -2782,6 +2777,7 @@ impl UpdateManager {
     }
 
     /// If an ownership transfer fails, revert the workflow to reference the pre-transition workflow enums
+    #[cfg(any(test, feature = "integration_tests"))]
     fn revert_workflow_on_failed_move(
         &mut self,
         server_id: ServerId,
@@ -2799,6 +2795,7 @@ impl UpdateManager {
 
     // This method moves an object from its current location to a new location.
     // Since moving is an online-only operation, this operation does NOT go through the sync queue.
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn move_object_to_location(
         &mut self,
         object_id: CloudObjectTypeAndId,

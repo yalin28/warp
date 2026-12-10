@@ -14,10 +14,7 @@ use crate::appearance::Appearance;
 
 #[test]
 fn warp_lite_hides_cloud_and_commercial_settings() {
-    let hidden = [
-        SettingsSection::CloudEnvironments,
-        SettingsSection::Features,
-    ];
+    let hidden = [SettingsSection::Features];
     for section in hidden {
         assert!(is_warp_lite_hidden_settings_section(section));
     }
@@ -59,10 +56,10 @@ fn match_data_countable_zero_is_not_truthy() {
 // ── Display labels ─────────────────────────────────────────────────
 
 #[test]
-fn subpage_display_names_are_correct() {
+fn keybindings_display_name_is_stable() {
     assert_eq!(
-        SettingsSection::CloudEnvironments.to_string(),
-        "Environments"
+        SettingsSection::Keybindings.to_string(),
+        "Keyboard shortcuts"
     );
 }
 
@@ -78,7 +75,6 @@ const ALL_SECTIONS: &[SettingsSection] = &[
     SettingsSection::Features,
     SettingsSection::Keybindings,
     SettingsSection::Privacy,
-    SettingsSection::CloudEnvironments,
 ];
 
 /// Sections whose user-facing Display label has deliberately diverged from the
@@ -94,8 +90,7 @@ fn all_sections_list_is_exhaustive() {
             | SettingsSection::Appearance
             | SettingsSection::Features
             | SettingsSection::Keybindings
-            | SettingsSection::Privacy
-            | SettingsSection::CloudEnvironments => section,
+            | SettingsSection::Privacy => section,
         };
         ALL_SECTIONS.contains(&known)
     }
@@ -156,10 +151,8 @@ fn from_slug_accepts_legacy_spellings() {
     assert_eq!(SettingsSection::from_slug("ThirdPartyCLIAgents"), None);
     assert_eq!(SettingsSection::from_slug("CodeIndexing"), None);
     assert_eq!(SettingsSection::from_slug("EditorAndCodeReview"), None);
-    assert_eq!(
-        SettingsSection::from_slug("CloudEnvironments"),
-        Some(SettingsSection::CloudEnvironments)
-    );
+    assert_eq!(SettingsSection::from_slug("Environments"), None);
+    assert_eq!(SettingsSection::from_slug("CloudEnvironments"), None);
     assert_eq!(SettingsSection::from_slug("OzCloudAPIKeys"), None);
     assert_eq!(SettingsSection::from_slug("Oz Cloud API Keys"), None);
 }
@@ -178,174 +171,30 @@ fn from_slug_rejects_unknown_input() {
     assert_eq!(SettingsSection::from_slug(""), None);
 }
 
-// ── Collapsed umbrella nav-stop behavior ────────────────────────────────────
-// Verify that arrow-key navigation lands on a collapsed umbrella as a single
-// stop (and activates it by jumping to the first subpage, which auto-expands
-// the umbrella) instead of silently skipping over it.
-
-use nav::{SettingsNavItem, SettingsUmbrella};
-
-/// The Cloud platform umbrella's subpages, mirroring the list `SettingsView::new`
-/// declares. Duplicated here rather than shared so these tests can assert
-/// fixed nav-stop indices against a deliberately trimmed sidebar.
-const CLOUD_SUBPAGES: &[SettingsSection] = &[SettingsSection::CloudEnvironments];
-
-/// Builds the nav-items layout used by `SettingsView::new`, matching the real
-/// sidebar ordering so tests exercise realistic nav orders.
-fn realistic_nav_items() -> Vec<SettingsNavItem> {
-    vec![
-        SettingsNavItem::Umbrella(SettingsUmbrella::new(
-            "Cloud platform",
-            CLOUD_SUBPAGES.to_vec(),
-        )),
-        SettingsNavItem::Page(SettingsSection::Appearance),
-        SettingsNavItem::Page(SettingsSection::Features),
-    ]
-}
-
-/// Mutably flips an umbrella's `expanded` flag at `nav_index`.
-fn set_expanded(nav_items: &mut [SettingsNavItem], nav_index: usize, expanded: bool) {
-    if let Some(SettingsNavItem::Umbrella(u)) = nav_items.get_mut(nav_index) {
-        u.expanded = expanded;
-    } else {
-        panic!("nav_items[{nav_index}] is not an Umbrella");
-    }
-}
-
 #[test]
-fn collapsed_umbrella_is_a_single_nav_stop() {
-    let nav_items = realistic_nav_items();
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    // Collapsed Cloud platform, Appearance, Features.
-    assert_eq!(stops.len(), 3);
-    assert!(matches!(
-        stops[0],
-        NavStop::CollapsedUmbrella {
-            nav_index: 0,
-            first_subpage: SettingsSection::CloudEnvironments,
-            last_subpage: SettingsSection::CloudEnvironments,
-        }
-    ));
-    assert!(matches!(
-        stops[1],
-        NavStop::Section(SettingsSection::Appearance)
-    ));
-    assert!(matches!(
-        stops[2],
-        NavStop::Section(SettingsSection::Features)
-    ));
-}
-
-#[test]
-fn expanded_umbrella_produces_section_stop_per_subpage() {
-    let mut nav_items = realistic_nav_items();
-    set_expanded(&mut nav_items, 0, true);
-
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    let sections: Vec<_> = stops
-        .iter()
-        .map(|s| match s {
-            NavStop::Section(section) => format!("{section:?}"),
-            NavStop::CollapsedUmbrella { nav_index, .. } => format!("Umbrella@{nav_index}"),
-        })
-        .collect();
+fn build_nav_stops_keeps_visible_pages_in_order() {
+    let nav_items = [
+        SettingsSection::Appearance,
+        SettingsSection::Keybindings,
+        SettingsSection::Privacy,
+    ];
+    let stops = build_nav_stops(&nav_items, |section| {
+        section != SettingsSection::Keybindings
+    });
     assert_eq!(
-        sections,
-        vec!["CloudEnvironments", "Appearance", "Features",]
+        stops,
+        vec![SettingsSection::Appearance, SettingsSection::Privacy]
     );
 }
 
 #[test]
-fn collapsed_umbrella_with_filtered_subpages_uses_first_visible_subpage() {
-    let nav_items = vec![SettingsNavItem::Umbrella(SettingsUmbrella::new(
-        "Pair",
-        vec![
-            SettingsSection::Features,
-            SettingsSection::CloudEnvironments,
-        ],
-    ))];
-
-    let stops = build_nav_stops(&nav_items, |section| section != SettingsSection::Features);
-
-    match stops.first() {
-        Some(NavStop::CollapsedUmbrella {
-            first_subpage,
-            last_subpage,
-            ..
-        }) => {
-            assert_eq!(*first_subpage, SettingsSection::CloudEnvironments);
-            assert_eq!(*last_subpage, SettingsSection::CloudEnvironments);
-        }
-        other => panic!("expected a collapsed umbrella, got {other:?}"),
-    }
-}
-
-#[test]
-fn umbrella_with_no_visible_subpages_is_skipped_entirely() {
-    let nav_items = realistic_nav_items();
-
-    let stops = build_nav_stops(&nav_items, |section| !CLOUD_SUBPAGES.contains(&section));
-
-    assert!(
-        stops
-            .iter()
-            .all(|s| !matches!(s, NavStop::CollapsedUmbrella { .. })),
-        "Cloud platform umbrella should not appear when none of its subpages are visible"
-    );
-    assert!(
-        stops
-            .iter()
-            .any(|s| matches!(s, NavStop::Section(SettingsSection::Appearance)))
-    );
-}
-
-#[test]
-fn filtered_out_top_level_page_is_skipped() {
-    let nav_items = realistic_nav_items();
-
-    let stops = build_nav_stops(&nav_items, |section| section != SettingsSection::Appearance);
-
-    assert!(
-        !stops
-            .iter()
-            .any(|s| matches!(s, NavStop::Section(SettingsSection::Appearance))),
-    );
-    assert!(
-        stops
-            .iter()
-            .any(|s| matches!(s, NavStop::CollapsedUmbrella { nav_index: 0, .. }))
-    );
-}
-
-#[test]
-fn current_stop_index_matches_section_stop() {
-    let nav_items = realistic_nav_items();
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    let idx = current_stop_index(&stops, &nav_items, SettingsSection::Appearance);
-    assert_eq!(idx, Some(1));
-}
-
-#[test]
-fn current_stop_index_maps_subpage_to_collapsed_umbrella() {
-    let nav_items = realistic_nav_items();
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    let idx = current_stop_index(&stops, &nav_items, SettingsSection::CloudEnvironments);
-    assert_eq!(idx, Some(0));
-}
-
-#[test]
-fn current_stop_index_returns_none_when_section_is_not_present() {
-    let nav_items = realistic_nav_items();
-    let stops = build_nav_stops(&nav_items, |section| !CLOUD_SUBPAGES.contains(&section));
-
+fn current_stop_index_matches_section() {
+    let stops = [SettingsSection::Appearance, SettingsSection::Keybindings];
     assert_eq!(
-        current_stop_index(&stops, &nav_items, SettingsSection::CloudEnvironments),
-        None
+        current_stop_index(&stops, SettingsSection::Keybindings),
+        Some(1)
     );
+    assert_eq!(current_stop_index(&stops, SettingsSection::Privacy), None);
 }
 
 #[test]
@@ -360,143 +209,6 @@ fn next_stop_index_wraps_at_ends() {
 fn next_stop_index_handles_single_stop() {
     assert_eq!(next_stop_index(0, 1, CycleDirection::Up), 0);
     assert_eq!(next_stop_index(0, 1, CycleDirection::Down), 0);
-}
-
-fn simulate_cycle(
-    nav_items: &[SettingsNavItem],
-    stops: &[NavStop],
-    current: SettingsSection,
-    direction: CycleDirection,
-) -> SettingsSection {
-    let active = current_stop_index(stops, nav_items, current)
-        .expect("current should exist in stops in these tests");
-    let next = next_stop_index(active, stops.len(), direction);
-    match stops[next] {
-        NavStop::Section(section) => section,
-        NavStop::CollapsedUmbrella {
-            first_subpage,
-            last_subpage,
-            ..
-        } => match direction {
-            CycleDirection::Up => last_subpage,
-            CycleDirection::Down => first_subpage,
-        },
-    }
-}
-
-#[test]
-fn arrow_down_from_features_wraps_into_collapsed_cloud() {
-    let nav_items = realistic_nav_items();
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    let next = simulate_cycle(
-        &nav_items,
-        &stops,
-        SettingsSection::Features,
-        CycleDirection::Down,
-    );
-    assert_eq!(next, SettingsSection::CloudEnvironments);
-}
-
-#[test]
-fn arrow_up_from_appearance_lands_on_cloud() {
-    let nav_items = realistic_nav_items();
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    let next = simulate_cycle(
-        &nav_items,
-        &stops,
-        SettingsSection::Appearance,
-        CycleDirection::Up,
-    );
-    assert_eq!(next, SettingsSection::CloudEnvironments);
-}
-
-#[test]
-fn arrow_up_into_collapsed_umbrella_respects_search_filter_for_last_subpage() {
-    let nav_items = vec![
-        SettingsNavItem::Umbrella(SettingsUmbrella::new(
-            "Pair",
-            vec![
-                SettingsSection::Features,
-                SettingsSection::CloudEnvironments,
-            ],
-        )),
-        SettingsNavItem::Page(SettingsSection::Appearance),
-    ];
-    let is_visible = |section: SettingsSection| section != SettingsSection::CloudEnvironments;
-    let stops = build_nav_stops(&nav_items, is_visible);
-
-    let next = simulate_cycle(
-        &nav_items,
-        &stops,
-        SettingsSection::Appearance,
-        CycleDirection::Up,
-    );
-    assert_eq!(next, SettingsSection::Features);
-}
-
-#[test]
-fn arrow_down_from_expanded_last_subpage_leaves_umbrella() {
-    let mut nav_items = realistic_nav_items();
-    set_expanded(&mut nav_items, 0, true);
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    let next = simulate_cycle(
-        &nav_items,
-        &stops,
-        SettingsSection::CloudEnvironments,
-        CycleDirection::Down,
-    );
-    assert_eq!(next, SettingsSection::Appearance);
-}
-
-#[test]
-fn arrow_down_across_adjacent_collapsed_umbrellas() {
-    let nav_items = vec![
-        SettingsNavItem::Umbrella(SettingsUmbrella::new(
-            "Features group",
-            vec![SettingsSection::Features],
-        )),
-        SettingsNavItem::Umbrella(SettingsUmbrella::new(
-            "Cloud platform",
-            vec![SettingsSection::CloudEnvironments],
-        )),
-        SettingsNavItem::Page(SettingsSection::Appearance),
-    ];
-    let stops = build_nav_stops(&nav_items, |_| true);
-
-    let next_after_features = simulate_cycle(
-        &nav_items,
-        &stops,
-        SettingsSection::Features,
-        CycleDirection::Down,
-    );
-    assert_eq!(next_after_features, SettingsSection::CloudEnvironments);
-
-    let next_after_cloud = simulate_cycle(
-        &nav_items,
-        &stops,
-        SettingsSection::CloudEnvironments,
-        CycleDirection::Down,
-    );
-    assert_eq!(next_after_cloud, SettingsSection::Appearance);
-}
-
-#[test]
-fn arrow_down_collapsed_umbrella_respects_search_filter() {
-    let nav_items = realistic_nav_items();
-    let is_visible =
-        |section: SettingsSection| !matches!(section, SettingsSection::CloudEnvironments);
-    let stops = build_nav_stops(&nav_items, is_visible);
-
-    let next = simulate_cycle(
-        &nav_items,
-        &stops,
-        SettingsSection::Features,
-        CycleDirection::Down,
-    );
-    assert_eq!(next, SettingsSection::Appearance);
 }
 
 // ── PageType filter lifecycle across a rebuild (APP-4922) ────────────────────
