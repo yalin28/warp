@@ -43,13 +43,12 @@ use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in
 use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIController, BlocklistAIHistoryModel, PendingAttachment,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
+use crate::ai::cloud_environments::{CloudAmbientAgentEnvironment, CloudEnvironmentCatalog};
 use crate::ai::execution_profiles::resolve_cloud_agent_computer_use_state;
 use crate::ai::llms::{LLMId, LLMPreferences};
 use crate::ai::orchestration::{
     CloudAgentStartupBlocker, CloudAgentStartupFailure, CloudAgentStartupIssue,
-    classify_cloud_agent_startup_error, oz_run_url, resolve_default_environment_id,
-    resolve_default_host_slug, should_disable_snapshot,
+    classify_cloud_agent_startup_error, oz_run_url, should_disable_snapshot,
 };
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::server::ids::{ServerId, SyncId};
@@ -57,8 +56,30 @@ use crate::server::server_api::ai::{
     AIClient, AgentConfigSnapshot, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
 };
 use crate::settings::AISettings;
+use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
+const DEFAULT_HOST_ENV_VAR: &str = "WARP_CLOUD_MODE_DEFAULT_HOST";
 const HANDOFF_CONTINUE_PROMPT: &str = "Continue";
+
+fn resolve_default_host_slug<S: TeamScope + ?Sized>(scope: &S, ctx: &AppContext) -> Option<String> {
+    if let Ok(slug) = std::env::var(DEFAULT_HOST_ENV_VAR) {
+        let trimmed = slug.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    UserWorkspaces::as_ref(ctx)
+        .default_host_slug(scope)
+        .map(str::to_string)
+        .filter(|slug| !slug.trim().is_empty())
+}
+
+fn resolve_default_environment_id(ctx: &AppContext) -> Option<String> {
+    CloudEnvironmentCatalog::as_ref(ctx)
+        .orchestration_default_environment_id(ctx)
+        .map(|id| id.uid())
+}
+
 const HANDOFF_APPLY_SNAPSHOT_PROMPT: &str = "Apply the workspace changes from my previous session.";
 
 /// Frontend-resolved source state consumed by [`prepare_handoff`].

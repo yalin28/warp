@@ -92,8 +92,6 @@ const PILL_HORIZONTAL_PADDING_RIGHT: f32 = 6.;
 const PILL_ICON_BUTTON_SIZE: f32 = 16.;
 const PILL_ICON_SIZE: f32 = 12.;
 const PILL_OVERFLOW_BUTTON_RIGHT_OFFSET: f32 = 4.;
-const STATIC_PILL_LABEL_MAX_WIDTH: f32 = 110.;
-const STATIC_PILL_HORIZONTAL_PADDING_RIGHT: f32 = 10.;
 /// Width of the overlaid horizontal scrollbar; thin hairline by design.
 const PILL_BAR_SCROLLBAR_WIDTH: f32 = 4.;
 /// Desired gap between the pills and the scrollbar thumb.
@@ -753,44 +751,6 @@ fn drill_down_anchor_id(
     } else {
         active_id
     }
-}
-
-/// Renders a non-interactive agent pill using the same deterministic-color
-/// + initial-letter avatar as the live pill bar.
-pub fn render_static_agent_pill(name: &str, app: &AppContext) -> Box<dyn Element> {
-    let appearance = Appearance::as_ref(app);
-    let theme = appearance.theme();
-    let avatar = render_agent_avatar_disc(name, AVATAR_SIZE, theme, appearance);
-    let text_color = theme.ansi_fg_magenta();
-    let bg_color = coloru_with_opacity(text_color, 10);
-    let label_text = Text::new(name.to_string(), appearance.ui_font_family(), 12.)
-        .with_color(text_color)
-        .soft_wrap(false)
-        .with_clip(ClipConfig::ellipsis())
-        .finish();
-
-    let row = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(6.)
-        .with_child(avatar)
-        .with_child(
-            ConstrainedBox::new(label_text)
-                .with_max_width(STATIC_PILL_LABEL_MAX_WIDTH)
-                .finish(),
-        )
-        .finish();
-
-    ConstrainedBox::new(
-        Container::new(row)
-            .with_padding_left(PILL_HORIZONTAL_PADDING_LEFT)
-            .with_padding_right(STATIC_PILL_HORIZONTAL_PADDING_RIGHT)
-            .with_background_color(bg_color)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(PILL_RADIUS)))
-            .finish(),
-    )
-    .with_height(PILL_HEIGHT)
-    .finish()
 }
 
 /// Returns the label to use for the orchestrator pill. Prefers the explicitly

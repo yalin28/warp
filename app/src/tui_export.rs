@@ -96,7 +96,6 @@ pub use crate::ai::blocklist::orchestration_topology::{
 pub use crate::ai::blocklist::telemetry::{
     BlocklistOrchestrationTelemetryEvent, OrchestrationEnteredEvent, OrchestrationEntrySource,
     PillBarActionKind, PillBarInteractionEvent, PillBarPillKind, PillSwitchOutcome,
-    RunAgentsCardDecision, run_agents_card_decision_event,
 };
 pub use crate::ai::blocklist::view_util::{
     FAILED_OUTPUT_USAGE_NOTICE_TEXT, FailedOutputPresentation, OUT_OF_CREDITS_SUBSCRIBE_LABEL,
@@ -108,10 +107,9 @@ pub use crate::ai::blocklist::{
     BlocklistAIController, BlocklistAIInputModel, InputConfig, InputModePolicy,
     InputModePolicyHandle, InputType, InputTypeAutoDetectionSource, NewConversationDecision,
     PendingAttachment, PendingAttachmentSummary, PolicyConfigUpdate, QueuedQueryEvent,
-    QueuedQueryModel, RequestFileEditsExecutor, RunAgentsExecutor, RunAgentsExecutorEvent,
-    RunAgentsSpawningSnapshot, ShellCommandExecutor, ShellCommandExecutorEvent, StartAgentExecutor,
-    StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest, StartAgentRequestId,
-    block_context_from_terminal_model, inherit_child_agent_settings,
+    QueuedQueryModel, RequestFileEditsExecutor, ShellCommandExecutor, ShellCommandExecutorEvent,
+    StartAgentExecutor, StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest,
+    StartAgentRequestId, block_context_from_terminal_model, inherit_child_agent_settings,
     maybe_build_ai_query_upsert_event,
 };
 #[cfg(not(target_family = "wasm"))]
@@ -138,17 +136,10 @@ pub use crate::ai::llms::{
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
 pub use crate::ai::orchestration::{
-    AuthSecretSelection, CloudAgentStartupAuthFlow, CloudAgentStartupBlocker,
-    CloudAgentStartupFailure, CloudAgentStartupIssue, CloudAgentStartupPresentation,
-    ORCHESTRATION_ENV_NONE_LABEL, ORCHESTRATION_WARP_WORKER_HOST, OptionBadge, OptionFooter,
-    OptionRow, OptionSnapshot, OptionSourceStatus, OrchestrationConfigState,
-    OrchestrationEditState, accept_disabled_reason_with_auth, api_key_snapshot,
-    auth_secret_selection_required, classify_cloud_agent_startup_error,
-    empty_env_recommendation_message, environment_snapshot, harness_is_selectable,
-    harness_snapshot, host_snapshot, location_snapshot, model_snapshot, oz_model_snapshot,
-    oz_run_url, persist_environment_selection, persist_host_selection,
-    resolve_auth_secret_selection_for_harness, resolve_default_environment_id,
-    resolve_default_host_slug, should_show_auth_secret_picker,
+    CloudAgentStartupAuthFlow, CloudAgentStartupBlocker, CloudAgentStartupFailure,
+    CloudAgentStartupIssue, CloudAgentStartupPresentation, OptionBadge, OptionFooter, OptionRow,
+    OptionSnapshot, OptionSourceStatus, classify_cloud_agent_startup_error, oz_model_snapshot,
+    oz_run_url,
 };
 pub use crate::ai::request_usage_model::{AIRequestUsageModel, BonusGrantType};
 pub use crate::ai::skills::{SkillManager, SkillManagerEvent, SkillReference};

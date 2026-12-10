@@ -2,7 +2,6 @@ pub mod ai;
 pub mod auth;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod download;
-pub mod factory;
 pub mod harness_support;
 pub mod integrations;
 pub mod managed_secrets;
@@ -25,7 +24,6 @@ use anyhow::{Context, Result, anyhow};
 use auth::AuthClient;
 use channel_versions::ChannelVersions;
 use chrono::{DateTime, FixedOffset};
-use factory::FactoryClient;
 use instant::Instant;
 use object::ObjectClient;
 use parking_lot::Mutex;
@@ -1102,10 +1100,6 @@ impl ServerApiProvider {
     }
 
     pub fn get_managed_secrets_client(&self) -> Arc<dyn ManagedSecretsClient> {
-        self.server_api.clone()
-    }
-
-    pub fn get_factory_client(&self) -> Arc<dyn FactoryClient> {
         self.server_api.clone()
     }
 
