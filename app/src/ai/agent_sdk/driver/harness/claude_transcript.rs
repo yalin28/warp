@@ -94,6 +94,7 @@ pub(super) fn home_dir_for_claude_config() -> Option<PathBuf> {
 /// - `<config_root>/projects/<encoded_cwd>/<uuid>.jsonl` - main transcript
 /// - `<config_root>/projects/<encoded_cwd>/<uuid>/subagents/<stem>.jsonl` - subagents
 /// - `<config_root>/todos/<stem>.json` - per-agent todo lists
+#[cfg(test)]
 pub(crate) fn write_envelope(
     envelope: &ClaudeTranscriptEnvelope,
     config_root: &Path,

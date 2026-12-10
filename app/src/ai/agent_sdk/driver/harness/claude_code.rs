@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
+#[cfg(test)]
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+#[cfg(test)]
 use uuid::Uuid;
 use warp_cli::agent::Harness;
 use warp_core::safe_info;
@@ -14,9 +16,6 @@ use super::ThirdPartyHarness;
 use super::claude_transcript::{claude_config_dir, home_dir_for_claude_config};
 use super::json_utils::{read_json_file_or_default, write_json_file};
 use crate::terminal::CLIAgent;
-
-mod parent_bridge;
-mod wake_driver;
 
 pub(crate) struct ClaudeHarness;
 
@@ -39,6 +38,7 @@ impl ThirdPartyHarness for ClaudeHarness {
     }
 }
 
+#[cfg(test)]
 fn claude_command(
     cli_name: &str,
     session_id: &Uuid,
