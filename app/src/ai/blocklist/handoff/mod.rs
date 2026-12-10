@@ -6,12 +6,8 @@
 //!   the prompt and attachments needed for failure restoration, and executes
 //!   the server fork, frontend materialization, and cloud run spawn in a fixed
 //!   order.
-//! - `snapshot`: derives the touched workspace for a local session. Handoff
-//!   does not upload that workspace.
-//! - `touched_repos`: walks the conversation's action history to collect every
-//!   filesystem path the local agent has touched, groups those paths into git
-//!   roots and orphan files, and exposes the env-overlap pick used by the
-//!   handoff pane bootstrap.
+//! - `touched_repos`: suggests a cloud environment from the git repository that
+//!   contains the session directory.
 //!
 //! A frontend first calls `prepare_handoff` to enforce source guardrails and
 //! obtain a `PendingHandoff`. It may update the pending environment or model
@@ -27,8 +23,6 @@ use crate::server::server_api::ai::AttachmentInput;
 #[cfg(feature = "local_fs")]
 mod pipeline;
 #[cfg(feature = "local_fs")]
-pub(crate) mod snapshot;
-#[cfg(feature = "local_fs")]
 pub(crate) mod touched_repos;
 
 #[cfg(feature = "local_fs")]
@@ -39,9 +33,6 @@ pub use pipeline::{
     HandoffTargetMaterialization, MaterializeHandoffTarget, PendingHandoff, execute_handoff,
     handoff_dispatch_error, prepare_handoff,
 };
-#[cfg(feature = "local_fs")]
-#[cfg_attr(not(feature = "tui"), allow(unused_imports))]
-pub use snapshot::SnapshotUploadTarget;
 #[cfg(feature = "local_fs")]
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use touched_repos::suggest_handoff_environment;

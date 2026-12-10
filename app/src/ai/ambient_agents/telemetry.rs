@@ -129,15 +129,11 @@ pub enum CloudAgentTelemetryEvent {
         /// `HandoffSnapshotPrepared` event reports the actual snapshot result.
         injection_path: HandoffInjectionPath,
     },
-    /// The async snapshot-upload pipeline that backs a handoff has settled.
-    /// Fires once per handoff after `derive_touched_workspace` completes.
-    /// Pair with `HandoffInitiated` on the same run to learn whether the
-    /// `SnapshotRehydration` injection path actually carried snapshot content.
+    /// Fires once per handoff before the cloud run is spawned.
+    /// Pair with `HandoffInitiated` on the same run.
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     HandoffSnapshotPrepared {
-        /// True when the derived `TouchedWorkspace` had at least one repo or
-        /// orphan file. Reports what the snapshot pipeline produced; the upload
-        /// itself may still fail downstream, so the wire prompt is not implied.
+        /// True when derived workspace content was attached to the handoff.
         derived_workspace_had_content: bool,
     },
     /// The auto-handoff sleep discoverability prompt was surfaced on wake.

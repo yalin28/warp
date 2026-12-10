@@ -172,8 +172,6 @@ use crate::ai::ambient_agents::telemetry::{HandoffEntryPoint, HandoffSurface};
 use crate::ai::blocklist::agent_view::agent_input_footer::editor::AgentToolbarEditorMode;
 use crate::ai::blocklist::agent_view::editor::{AgentToolbarEditorEvent, AgentToolbarEditorModal};
 #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-use crate::ai::blocklist::handoff;
-#[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
 use crate::ai::blocklist::handoff::{
     HandoffCommitOutcome, HandoffLaunchAttachments, HandoffPrepareError, HandoffPrepareInput,
     HandoffPresentationSnapshot, HandoffRestoration, HandoffTargetMaterialization,
@@ -12678,11 +12676,6 @@ impl Workspace {
             .as_ref(ctx)
             .active_conversation_id(terminal_surface_id);
         let current_working_directory = source_view.as_ref(ctx).pwd();
-        let session_id = source_view
-            .as_ref(ctx)
-            .active_block_session_id()
-            .unwrap_or_default();
-        let snapshot_target = handoff::snapshot::resolve_upload_target(session_id, ctx);
         let has_long_running_command = source_view.as_ref(ctx).has_active_long_running_command();
         let cancellation_reason = if intent.expected_conversation_id().is_some() {
             CancellationReason::AutomaticCloudHandoff
@@ -12694,7 +12687,6 @@ impl Workspace {
             history,
             controller,
             context,
-            snapshot_target,
             intent.entry_point(),
             HandoffSurface::Gui,
         )

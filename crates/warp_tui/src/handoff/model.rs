@@ -19,9 +19,9 @@ use warp::tui_export::{
     CloudEnvironmentCatalog, HandoffCommitOutcome, HandoffEntryPoint, HandoffLaunchAttachments,
     HandoffPrepareError, HandoffPrepareInput, HandoffRestoration, HandoffSurface, LLMId,
     LLMPreferences, LLMPreferencesEvent, OptionRow, OptionSnapshot, OptionSourceStatus,
-    PendingCloudLaunch, PendingHandoff, ServerApiProvider, SnapshotUploadTarget, TerminalModel,
-    UserWorkspaces, UserWorkspacesEvent, execute_handoff, handoff_dispatch_error,
-    oz_model_snapshot, prepare_handoff, suggest_handoff_environment,
+    PendingCloudLaunch, PendingHandoff, ServerApiProvider, TerminalModel, UserWorkspaces,
+    UserWorkspacesEvent, execute_handoff, handoff_dispatch_error, oz_model_snapshot,
+    prepare_handoff, suggest_handoff_environment,
 };
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity as _};
 
@@ -158,7 +158,6 @@ impl TuiHandoffModel {
                 history,
                 controller,
                 context,
-                SnapshotUploadTarget::Local,
                 HandoffEntryPoint::SlashCommand,
                 HandoffSurface::Tui,
             )
