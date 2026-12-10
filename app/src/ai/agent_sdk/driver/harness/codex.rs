@@ -14,10 +14,6 @@ impl ThirdPartyHarness for CodexHarness {
         CLIAgent::Codex
     }
 
-    fn install_docs_url(&self) -> Option<&'static str> {
-        Some("https://developers.openai.com/codex/cli")
-    }
-
     fn auth_check_command(&self) -> Option<String> {
         let cli = self.cli_agent().command_prefix();
         Some(format!("{cli} login status"))

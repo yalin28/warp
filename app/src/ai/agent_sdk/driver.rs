@@ -24,30 +24,6 @@ pub(crate) const WARP_DRIVE_SYNC_TIMEOUT: Duration = Duration::from_secs(60);
 /// Maximum time to wait for an automatic error resume before propagating the error.
 #[cfg(test)]
 pub(crate) const AUTO_RESUME_TIMEOUT: Duration = Duration::from_secs(120);
-/// Signals to Claude child-harness hooks that Warp already owns the background
-/// message-listener lifecycle, so the plugin should reuse the shared state
-/// files instead of spawning and cleaning up its own listener.
-///
-/// When this variable is absent, the Claude plugin falls back to its legacy
-/// self-managed listener path so older Warp builds and standalone plugin
-/// invocations keep working.
-pub(crate) const OZ_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV: &str =
-    "OZ_MESSAGE_LISTENER_MANAGED_EXTERNALLY";
-/// Warp-branded name for the same signal, injected alongside the `OZ_` one with the same value.
-pub(crate) const WARP_MESSAGE_LISTENER_MANAGED_EXTERNALLY_ENV: &str =
-    "WARP_MESSAGE_LISTENER_MANAGED_EXTERNALLY";
-/// Optional root directory for the per-session Claude message-listener state
-/// that Warp and the Claude hook scripts share.
-pub(crate) const OZ_MESSAGE_LISTENER_STATE_ROOT_ENV: &str = "OZ_MESSAGE_LISTENER_STATE_ROOT";
-/// Warp-branded name for the same state root, injected alongside the `OZ_` one.
-pub(crate) const WARP_MESSAGE_LISTENER_STATE_ROOT_ENV: &str = "WARP_MESSAGE_LISTENER_STATE_ROOT";
-// Keep exporting the legacy `OZ_PARENT_*` names to child hooks until the
-// external Claude plugin has fully migrated to the canonical
-// `OZ_MESSAGE_LISTENER_*` names.
-const LEGACY_OZ_PARENT_LISTENER_MANAGED_EXTERNALLY_ENV: &str =
-    "OZ_PARENT_LISTENER_MANAGED_EXTERNALLY";
-const LEGACY_OZ_PARENT_STATE_ROOT_ENV: &str = "OZ_PARENT_STATE_ROOT";
-
 #[derive(Debug, thiserror::Error)]
 pub enum AgentDriverError {
     #[error("Terminal session is not available.")]
@@ -130,8 +106,6 @@ pub enum AgentDriverError {
         harness: String,
         conversation_id: String,
     },
-    #[error("Harness '{harness}' setup failed: {reason}")]
-    HarnessSetupFailed { harness: String, reason: String },
     #[error("Harness '{harness}' auth preflight failed")]
     #[cfg(test)]
     HarnessAuthCheckFailed {

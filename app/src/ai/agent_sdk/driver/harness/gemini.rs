@@ -13,8 +13,4 @@ impl ThirdPartyHarness for GeminiHarness {
     fn cli_agent(&self) -> CLIAgent {
         CLIAgent::Gemini
     }
-
-    fn install_docs_url(&self) -> Option<&'static str> {
-        Some("https://geminicli.com/")
-    }
 }

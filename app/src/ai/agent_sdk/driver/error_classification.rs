@@ -201,13 +201,6 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::ResourceNotFound,
             ),
         ),
-        AgentDriverError::HarnessSetupFailed { harness, reason } => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Harness '{harness}' validation failed: {reason}"),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
         #[cfg(test)]
         AgentDriverError::HarnessAuthCheckFailed { harness, .. } => {
             let message = format!(

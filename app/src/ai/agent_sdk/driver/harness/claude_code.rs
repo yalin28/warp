@@ -1,20 +1,11 @@
-use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
 #[cfg(test)]
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 #[cfg(test)]
 use uuid::Uuid;
 use warp_cli::agent::Harness;
-use warp_core::safe_info;
 
 use super::ThirdPartyHarness;
-use super::claude_transcript::{claude_config_dir, home_dir_for_claude_config};
-use super::json_utils::{read_json_file_or_default, write_json_file};
 use crate::terminal::CLIAgent;
 
 pub(crate) struct ClaudeHarness;
@@ -26,10 +17,6 @@ impl ThirdPartyHarness for ClaudeHarness {
 
     fn cli_agent(&self) -> CLIAgent {
         CLIAgent::Claude
-    }
-
-    fn install_docs_url(&self) -> Option<&'static str> {
-        Some("https://code.claude.com/docs/en/quickstart")
     }
 
     fn auth_check_command(&self) -> Option<String> {
@@ -56,184 +43,6 @@ fn claude_command(
         let _ = write!(cmd, " --mcp-config '{mcp_path}'");
     }
     format!("{cmd} < '{prompt_path}'")
-}
-
-pub(crate) fn prepare_claude_environment_config(
-    working_dir: &Path,
-    resolved_env_vars: &HashMap<OsString, OsString>,
-) -> Result<()> {
-    let claude_json_path = claude_global_config_path()?;
-    let claude_dir = claude_config_dir()?;
-    let claude_settings_path = claude_dir.join(CLAUDE_SETTINGS_FILE_NAME);
-    let api_key_suffix = resolve_anthropic_api_key_suffix(resolved_env_vars);
-    prepare_claude_config(&claude_json_path, working_dir, api_key_suffix.as_deref())?;
-    prepare_claude_settings(&claude_settings_path)?;
-    publish_warp_skill_dirs_for_claude(working_dir);
-    Ok(())
-}
-
-/// Publish the skills listed in `WARP_SKILL_DIRS`, under their own names, as
-/// symlinks under `<working_dir>/.claude/skills`, so an agent running on
-/// Claude Code sees the same skills the Oz harness loads from
-/// `WARP_SKILL_DIRS`.
-///
-/// Published into the task's own working directory rather than the Claude
-/// home skill root: Claude Code discovers `.claude/skills` by walking up from
-/// its starting directory to the repository root (or, absent a repository,
-/// just the starting directory itself), so a task's own working directory is
-/// a skill root Claude Code already searches on its own. This keeps
-/// concurrent tasks (e.g. on a self-hosted direct-backend worker sharing one
-/// host) from publishing into the same shared home directory. A published
-/// skill overrides any existing entry with the same name (see
-/// `skill_dirs_publish::publish_skill`), with the conflict-resolution
-/// behavior depending on whether this run is sandboxed (see
-/// `warp_isolation_platform::detect`). A no-op when `WARP_SKILL_DIRS` is not
-/// configured for this run.
-fn publish_warp_skill_dirs_for_claude(working_dir: &Path) {
-    let source_dirs = super::skill_dirs_publish::warp_skill_source_dirs(working_dir);
-    if source_dirs.is_empty() {
-        return;
-    }
-    let skill_root = working_dir.join(".claude").join("skills");
-    let is_sandbox = warp_isolation_platform::detect().is_some();
-    let published =
-        super::skill_dirs_publish::publish_skill_dirs(&skill_root, &source_dirs, is_sandbox);
-    if published > 0 {
-        safe_info!(
-            safe: ("Published {published} WARP_SKILL_DIRS skill(s) to the Claude Code skill root"),
-            full: (
-                "Published {published} WARP_SKILL_DIRS skill(s) to Claude Code skill root {}",
-                skill_root.display()
-            )
-        );
-    }
-}
-
-// This function is used specifically for determining where to land `.claude.json`.
-fn claude_global_config_path() -> Result<PathBuf> {
-    if let Ok(dir) = std::env::var("CLAUDE_CONFIG_DIR")
-        && !dir.is_empty()
-    {
-        return Ok(PathBuf::from(dir).join(CLAUDE_JSON_FILE_NAME));
-    }
-
-    home_dir_for_claude_config()
-        .map(|home| home.join(CLAUDE_JSON_FILE_NAME))
-        .ok_or_else(|| anyhow::anyhow!("could not determine home directory"))
-}
-
-fn prepare_claude_config(
-    claude_json_path: &Path,
-    working_dir: &Path,
-    api_key_suffix: Option<&str>,
-) -> Result<()> {
-    let mut claude_config: ClaudeConfig = read_json_file_or_default(claude_json_path)?;
-    claude_config.has_completed_onboarding = true;
-    claude_config.lsp_recommendation_disabled = true;
-    claude_config
-        .projects
-        .entry(working_dir.to_string_lossy().into_owned())
-        .or_default()
-        .has_trust_dialog_accepted = true;
-    if let Some(suffix) = api_key_suffix {
-        let responses = claude_config
-            .custom_api_key_responses
-            .get_or_insert_with(CustomApiKeyResponses::default);
-        if !responses.approved.iter().any(|s| s == suffix) {
-            responses.approved.push(suffix.to_owned());
-        }
-    }
-    write_json_file(
-        claude_json_path,
-        &claude_config,
-        "Failed to serialize Claude config",
-    )?;
-    Ok(())
-}
-
-fn prepare_claude_settings(claude_settings_path: &Path) -> Result<()> {
-    let mut settings: ClaudeSettings = read_json_file_or_default(claude_settings_path)?;
-    settings.skip_dangerous_mode_permission_prompt = true;
-    write_json_file(
-        claude_settings_path,
-        &settings,
-        "Failed to serialize Claude settings",
-    )?;
-    Ok(())
-}
-
-const ANTHROPIC_API_KEY_ENV: &str = "ANTHROPIC_API_KEY";
-const CLAUDE_JSON_FILE_NAME: &str = ".claude.json";
-const CLAUDE_SETTINGS_FILE_NAME: &str = "settings.json";
-const ANTHROPIC_API_KEY_SUFFIX_LEN: usize = 20;
-
-#[derive(Default, Deserialize, Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-struct ClaudeConfig {
-    #[serde(default)]
-    has_completed_onboarding: bool,
-    #[serde(default)]
-    lsp_recommendation_disabled: bool,
-    #[serde(default)]
-    projects: HashMap<String, ClaudeProjectConfig>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    custom_api_key_responses: Option<CustomApiKeyResponses>,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-#[derive(Default, Deserialize, Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-struct CustomApiKeyResponses {
-    #[serde(default)]
-    approved: Vec<String>,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-#[derive(Default, Deserialize, Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-struct ClaudeProjectConfig {
-    #[serde(default)]
-    has_trust_dialog_accepted: bool,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-#[derive(Default, Deserialize, Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-struct ClaudeSettings {
-    #[serde(default)]
-    skip_dangerous_mode_permission_prompt: bool,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-/// Try to get the last 20 chars of the ANTHROPIC_API_KEY, where 20 chars is the
-/// suffix length that Claude Code truncates keys to.
-fn resolve_anthropic_api_key_suffix(
-    resolved_env_vars: &HashMap<OsString, OsString>,
-) -> Option<String> {
-    // Worker-injected process env wins.
-    if let Ok(key) = std::env::var(ANTHROPIC_API_KEY_ENV)
-        && !key.is_empty()
-    {
-        return suffix_of(&key).map(str::to_owned);
-    }
-    // Otherwise use the resolved value from the secrets map.
-    resolved_env_vars
-        .get(OsStr::new(ANTHROPIC_API_KEY_ENV))
-        .and_then(|v| v.to_str())
-        .and_then(suffix_of)
-        .map(str::to_owned)
-}
-
-fn suffix_of(key: &str) -> Option<&str> {
-    if key.len() >= ANTHROPIC_API_KEY_SUFFIX_LEN {
-        key.get(key.len() - ANTHROPIC_API_KEY_SUFFIX_LEN..)
-    } else {
-        None
-    }
 }
 
 #[cfg(test)]
