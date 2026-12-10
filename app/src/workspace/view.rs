@@ -2822,7 +2822,6 @@ impl Workspace {
                     ctx.notify();
                 }
                 SharedObjectsCreationDeniedModalEvent::TeamSettings => {
-                    me.show_settings_with_section(Some(SettingsSection::Teams), ctx);
                     me.current_workspace_state
                         .is_shared_objects_creation_denied_modal_open = false;
                     ctx.notify();
@@ -7606,31 +7605,9 @@ impl Workspace {
         );
 
         if !FeatureFlag::WarpLite.is_enabled() {
-            // Check if the user is on any paid plan to determine whether to show "Billing and Usage" or "Upgrade"
-            let is_on_paid_plan = UserWorkspaces::as_ref(app)
-                .current_workspace()
-                .map(|workspace| workspace.billing_metadata.is_user_on_paid_plan())
-                .unwrap_or(false);
-
-            if is_on_paid_plan {
-                items.push(
-                    MenuItemFields::new("Billing and usage")
-                        .with_on_select_action(WorkspaceAction::ShowSettingsPage(
-                            SettingsSection::BillingAndUsage,
-                        ))
-                        .into_item(),
-                );
-            } else {
-                items.push(
-                    MenuItemFields::new("Upgrade")
-                        .with_on_select_action(WorkspaceAction::ShowUpgrade)
-                        .into_item(),
-                );
-            }
-
             items.push(
-                MenuItemFields::new("Invite a friend")
-                    .with_on_select_action(WorkspaceAction::ShowReferralSettingsPage)
+                MenuItemFields::new("Upgrade")
+                    .with_on_select_action(WorkspaceAction::ShowUpgrade)
                     .into_item(),
             );
         }
@@ -14977,7 +14954,7 @@ impl Workspace {
     }
 
     pub fn show_team_settings_page_with_email_invite(&mut self, ctx: &mut ViewContext<Self>) {
-        self.show_settings_with_section(Some(SettingsSection::Teams), ctx);
+        let _ = ctx;
     }
 
     /// Opens the MCP servers settings page, optionally triggering auto-install of a gallery MCP.
@@ -19887,9 +19864,6 @@ impl TypedActionView for Workspace {
                 ctx.open_url(&upgrade_url);
             }
             ShowUpgrade => {}
-            ShowReferralSettingsPage if !FeatureFlag::WarpLite.is_enabled() => {
-                self.show_settings_with_section(Some(SettingsSection::Referrals), ctx);
-            }
             ShowReferralSettingsPage => {}
             ViewLatestChangelog => {}
             ViewPrivacyPolicy => self.view_privacy_policy(ctx),

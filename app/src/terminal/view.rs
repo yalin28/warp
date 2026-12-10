@@ -189,7 +189,7 @@ use super::model::session::SessionBootstrappedEvent;
 use super::settings::AltScreenPaddingMode;
 use super::ssh::util::{InteractiveSshCommand, SshWarpifyCommand, parse_interactive_ssh_command};
 use super::warpify::WarpificationSource;
-use super::warpify::success_block::{WarpifySuccessBlock, WarpifySuccessBlockEvent};
+use super::warpify::success_block::WarpifySuccessBlock;
 use super::warpify::trigger_state::{SshBlockState, WarpifyState};
 use super::{CLIAgent, GridType, cli_agent, should_right_click_paste};
 #[cfg(any(test, feature = "integration_tests"))]
@@ -9131,10 +9131,6 @@ impl TerminalView {
                 ctx,
             )
         });
-        ctx.subscribe_to_view(&ssh_success_block_handle, move |me, _, event, ctx| {
-            me.handle_ssh_success_block_events(event, ctx);
-        });
-
         self.clear_ssh_blocks(ctx);
         self.insert_rich_content(
             Some(RichContentType::WarpifySuccessBlock),
@@ -9154,18 +9150,6 @@ impl TerminalView {
         let active_session_id = self.active_block_session_id();
         self.warpify_state.on_warpify_start(active_session_id);
         self.refresh_warp_prompt(ctx);
-    }
-
-    fn handle_ssh_success_block_events(
-        &mut self,
-        event: &WarpifySuccessBlockEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        match event {
-            WarpifySuccessBlockEvent::OpenWarpifySettings => {
-                ctx.emit(Event::OpenSettings(SettingsSection::Warpify));
-            }
-        }
     }
 
     fn insert_most_recent_command_correction(&mut self, ctx: &mut ViewContext<Self>) {
@@ -9700,9 +9684,7 @@ impl TerminalView {
                 }
                 ctx.notify();
             }
-            CodebaseIndexSpeedbumpBannerAction::ViewStatus => {
-                ctx.emit(Event::OpenSettings(SettingsSection::CodeIndexing));
-            }
+            CodebaseIndexSpeedbumpBannerAction::ViewStatus => {}
             CodebaseIndexSpeedbumpBannerAction::DismissForever => {
                 AISettings::handle(ctx).update(ctx, |ai_settings, ctx| {
                     if let Err(e) = ai_settings
@@ -11993,9 +11975,7 @@ impl TerminalView {
                 me.remove_ssh_remote_server_choice_block(session_id, ctx);
                 ctx.emit(Event::RemoteServerSkipRequested { session_id });
             }
-            SshRemoteServerChoiceViewEvent::OpenWarpifySettings => {
-                ctx.emit(Event::OpenSettings(SettingsSection::Warpify));
-            }
+            SshRemoteServerChoiceViewEvent::OpenWarpifySettings => {}
         });
 
         self.insert_rich_content(
@@ -13082,9 +13062,7 @@ impl TerminalView {
                     // Clicking this button doesn't mark the step as running, so we don't need to
                     // register anything to mark the step as complete.
                 }
-                InitProjectModelEvent::ViewCodebaseContextStatus => {
-                    ctx.emit(Event::OpenSettings(SettingsSection::CodeIndexing));
-                }
+                InitProjectModelEvent::ViewCodebaseContextStatus => {}
                 InitProjectModelEvent::LanguageServerInstalledAndEnabled => {
                     #[cfg(feature = "local_fs")]
                     me.start_lsp_server_in_active_pwd(ctx);
@@ -25074,9 +25052,7 @@ impl TypedActionView for TerminalView {
                     results_tx: results_tx.clone(),
                 });
             }
-            OpenTeamSettingsPage => {
-                ctx.emit(Event::OpenSettings(SettingsSection::Teams));
-            }
+            OpenTeamSettingsPage => {}
             SetMarkedText {
                 marked_text,
                 selected_range,
@@ -25089,7 +25065,7 @@ impl TypedActionView for TerminalView {
             LoadAgentModeConversation => {
                 self.load_agent_mode_conversation(ctx);
             }
-            ShowWarpifySettings => ctx.emit(Event::OpenSettings(SettingsSection::Warpify)),
+            ShowWarpifySettings => {}
             DeleteAttachment { index } => {
                 self.ai_context_model.update(ctx, |context_model, ctx| {
                     context_model.remove_pending_attachment(*index, ctx);
@@ -25395,9 +25371,7 @@ impl TypedActionView for TerminalView {
                     page: Some(MCPServersSettingsPage::Edit { item_id: None }),
                 });
             }
-            OpenBillingAndUsagePane => {
-                ctx.emit(Event::OpenSettings(SettingsSection::BillingAndUsage));
-            }
+            OpenBillingAndUsagePane => {}
             OpenAddRulePane => {
                 ctx.emit(Event::OpenAddRulePane);
             }

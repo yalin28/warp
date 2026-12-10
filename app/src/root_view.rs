@@ -1888,21 +1888,8 @@ impl RootView {
     }
 
     pub fn open_team_settings_page(&mut self, _: &(), ctx: &mut ViewContext<Self>) -> bool {
-        if FeatureFlag::WarpLite.is_enabled() {
-            return false;
-        }
-
-        let window_id = ctx.window_id();
-        {
-            let handle = &self.workspace;
-            ctx.dispatch_typed_action_for_view(
-                window_id,
-                handle.id(),
-                &WorkspaceAction::ShowSettingsPage(SettingsSection::Teams),
-            );
-            ctx.windows().show_window_and_focus_app(window_id);
-        }
-        true
+        let _ = ctx;
+        false
     }
 
     pub fn open_settings_page_in_existing_window(

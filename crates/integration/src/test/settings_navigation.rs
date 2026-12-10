@@ -37,19 +37,25 @@ pub fn test_settings_mouse_navigation_through_umbrella() -> Builder {
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         .with_step(assert_settings_section(SettingsSection::Account))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::Knowledge,
+            SettingsSection::ThirdPartyCLIAgents,
             true,
         ))
         // Clicking a subpage selects it.
-        .with_step(click_settings_nav_subpage(SettingsSection::Knowledge))
-        .with_step(assert_settings_section(SettingsSection::Knowledge))
+        .with_step(click_settings_nav_subpage(
+            SettingsSection::ThirdPartyCLIAgents,
+        ))
+        .with_step(assert_settings_section(
+            SettingsSection::ThirdPartyCLIAgents,
+        ))
         // Collapsing while still on a subpage hides the row but keeps the
         // selection, so the content pane does not change out from under us.
         .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(assert_settings_section(SettingsSection::Knowledge))
+        .with_step(assert_settings_section(
+            SettingsSection::ThirdPartyCLIAgents,
+        ))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::Knowledge,
+            SettingsSection::ThirdPartyCLIAgents,
             false,
         ))
 }
@@ -76,7 +82,7 @@ pub fn test_settings_keyboard_navigation_up_into_collapsed_umbrella() -> Builder
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         // Billing and usage sits directly below the Agents umbrella.
-        .with_step(open_settings_page(SettingsSection::BillingAndUsage))
+        .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
         .with_step(press_settings_nav_up())
         .with_step(assert_settings_section(
@@ -91,15 +97,17 @@ pub fn test_settings_keyboard_navigation_up_into_collapsed_umbrella() -> Builder
 pub fn test_settings_keyboard_navigation_after_manual_collapse() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::Knowledge))
+        .with_step(open_settings_page(SettingsSection::ThirdPartyCLIAgents))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         // Collapse the umbrella while still viewing one of its subpages.
         .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(assert_settings_section(SettingsSection::Knowledge))
+        .with_step(assert_settings_section(
+            SettingsSection::ThirdPartyCLIAgents,
+        ))
         // Down should continue past the umbrella, not restart from the top.
         .with_step(press_settings_nav_down())
-        .with_step(assert_settings_section(SettingsSection::BillingAndUsage))
+        .with_step(assert_settings_section(SettingsSection::Appearance))
 }
 
 // ---------------------------------------------------------------------------
@@ -139,7 +147,7 @@ pub fn test_settings_search_filters_subpages() -> Builder {
             true,
         ))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::Knowledge,
+            SettingsSection::ThirdPartyCLIAgents,
             false,
         ))
         .with_step(assert_settings_section(
