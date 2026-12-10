@@ -325,28 +325,6 @@ pub struct AgentConversationQueryResult {
     pub title_match: Option<FuzzyMatchResult>,
 }
 
-impl AgentManagementFilters {
-    pub fn reset_all_but_owner(&mut self) {
-        self.status = StatusFilter::default();
-        self.source = SourceFilter::default();
-        self.created_on = CreatedOnFilter::default();
-        self.creator = CreatorFilter::default();
-        self.artifact = ArtifactFilter::default();
-        self.environment = EnvironmentFilter::default();
-        self.harness = HarnessFilter::default();
-    }
-
-    pub fn is_filtering(&self) -> bool {
-        self.status != StatusFilter::default()
-            || self.source != SourceFilter::default()
-            || self.created_on != CreatedOnFilter::default()
-            || self.creator != CreatorFilter::default() && self.owners != OwnerFilter::PersonalOnly
-            || self.artifact != ArtifactFilter::default()
-            || self.environment != EnvironmentFilter::default()
-            || self.harness != HarnessFilter::default()
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentRunDisplayStatus {
     /// Raw task-service lifecycle states. `from_task` only returns `TaskInProgress` while the

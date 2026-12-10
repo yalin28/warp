@@ -2460,23 +2460,6 @@ fn test_harness_filter_matches_only_selected_harness() {
 }
 
 #[test]
-fn test_harness_filter_is_filtering_and_reset() {
-    // Default is All → not filtering, and after toggling reset_all_but_owner returns to default.
-    let mut filters = AgentManagementFilters::default();
-    assert!(!filters.is_filtering());
-
-    filters.harness = HarnessFilter::Specific(Harness::Claude);
-    assert!(
-        filters.is_filtering(),
-        "harness != All should report filtering"
-    );
-
-    filters.reset_all_but_owner();
-    assert_eq!(filters.harness, HarnessFilter::default());
-    assert!(!filters.is_filtering());
-}
-
-#[test]
 fn test_task_fetch_error_extracts_access_denied_http_status() {
     for status in [401, 403] {
         let error = anyhow::Error::new(HttpStatusError {
