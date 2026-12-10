@@ -470,6 +470,7 @@ impl MCPServerExt for MCPServer {
     }
 }
 
+#[cfg(target_family = "wasm")]
 #[derive(Debug, Clone)]
 pub enum Author {
     CurrentUser,
@@ -477,6 +478,7 @@ pub enum Author {
     Unknown,
 }
 
+#[cfg(target_family = "wasm")]
 #[derive(Debug, Clone)]
 pub enum MCPServerUpdate {
     CloudTemplate {

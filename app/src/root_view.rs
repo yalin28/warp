@@ -44,7 +44,6 @@ use crate::server::ids::{ServerId, SyncId};
 use crate::server::server_api::{ServerApi, ServerApiProvider, ServerTime};
 use crate::server::telemetry::{LaunchConfigUiLocation, TelemetryEvent};
 use crate::settings::QuakeModeSettings;
-use crate::settings_view::mcp_servers_page::MCPServersSettingsPage;
 use crate::settings_view::{OpenTeamsSettingsModalArgs, SettingsSection, flags};
 use crate::terminal::available_shells::AvailableShell;
 use crate::terminal::general_settings::GeneralSettings;
@@ -922,21 +921,7 @@ fn open_settings_in_new_window(args: &OpenSettingsArgs, ctx: &mut AppContext) {
 /// MCP servers need to wait for initial load to complete, so we have this action in addition
 /// to the general-purpose [`open_settings_page_in_new_window`].
 fn open_mcp_settings_in_new_window(args: &OpenMCPSettingsArgs, ctx: &mut AppContext) {
-    let autoinstall = args.autoinstall.clone();
-    let root_handle = open_new_window_get_handles(None, ctx).1;
-    root_handle.update(ctx, |root_view, ctx| {
-        let workspace_view_handle = &root_view.workspace;
-        let initial_load_complete = UpdateManager::as_ref(ctx).initial_load_complete();
-        workspace_view_handle.update(ctx, |_, ctx| {
-            let _ = ctx.spawn(initial_load_complete, move |workspace, _, ctx| {
-                workspace.open_mcp_servers_page(
-                    MCPServersSettingsPage::List,
-                    autoinstall.as_deref(),
-                    ctx,
-                )
-            });
-        });
-    });
+    let _ = (args, ctx);
 }
 
 /// Opens a new window and shows the Codex modal.
@@ -1933,23 +1918,8 @@ impl RootView {
         args: &OpenMCPSettingsArgs,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
-        {
-            let handle = &self.workspace;
-            let autoinstall = args.autoinstall.clone();
-            let initial_load_complete = UpdateManager::as_ref(ctx).initial_load_complete();
-            handle.update(ctx, |_, ctx| {
-                let _ = ctx.spawn(initial_load_complete, move |workspace, _, ctx| {
-                    workspace.open_mcp_servers_page(
-                        MCPServersSettingsPage::List,
-                        autoinstall.as_deref(),
-                        ctx,
-                    )
-                });
-            });
-            let window_id = ctx.window_id();
-            ctx.windows().show_window_and_focus_app(window_id);
-        }
-        true
+        let _ = (args, ctx);
+        false
     }
 
     /// Opens the Codex modal in an existing window.

@@ -225,6 +225,7 @@ impl ParsedTemplatableMCPServerResult {
     /// Parses the user json and returns a vector of ParsedTemplatableMCPServerResult
     /// If the json is invalid, returns an error
     /// It's up to the caller to handle cases where there are an unexpected number of servers
+    #[cfg(test)]
     pub fn from_user_json(json: &str) -> serde_json::Result<Vec<Self>> {
         // Some docs don't show curly braces around the json object, so add them if necessary.
         let json = json.trim();
@@ -356,11 +357,6 @@ pub fn resolve_json(installation: &TemplatableMCPServerInstallation) -> String {
         .collect();
 
     render_template(installation.template_json(), &variable_values_strings)
-}
-
-pub fn prettify_json(json: &str) -> String {
-    let value: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
-    serde_json::to_string_pretty(&value).unwrap_or(json.to_string())
 }
 
 #[cfg(test)]

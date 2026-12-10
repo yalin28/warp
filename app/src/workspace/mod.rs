@@ -1411,13 +1411,6 @@ fn add_open_setting_pages_as_editable_binding(app: &mut AppContext) {
         .with_enabled(|| !FeatureFlag::WarpLite.is_enabled())
         .with_context_predicate(id!("Workspace")),
         EditableBinding::new(
-            "workspace:show_mcp_servers_settings_page",
-            BindingDescription::new("Open Settings: MCP Servers"),
-            WorkspaceAction::ShowSettingsPage(SettingsSection::AgentMCPServers),
-        )
-        .with_group(bindings::BindingGroup::Settings.as_str())
-        .with_context_predicate(id!("Workspace")),
-        EditableBinding::new(
             "workspace:open_settings_file",
             "Open settings file",
             WorkspaceAction::OpenSettingsFile,

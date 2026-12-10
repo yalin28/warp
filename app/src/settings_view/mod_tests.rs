@@ -17,7 +17,6 @@ fn warp_lite_hides_cloud_and_commercial_settings() {
     let hidden = [
         SettingsSection::CloudEnvironments,
         SettingsSection::AgentProfiles,
-        SettingsSection::AgentMCPServers,
         SettingsSection::Features,
     ];
     for section in hidden {
@@ -63,7 +62,6 @@ fn match_data_countable_zero_is_not_truthy() {
 #[test]
 fn subpage_display_names_are_correct() {
     assert_eq!(SettingsSection::AgentProfiles.to_string(), "Profiles");
-    assert_eq!(SettingsSection::AgentMCPServers.to_string(), "MCP servers");
     assert_eq!(
         SettingsSection::CloudEnvironments.to_string(),
         "Environments"
@@ -83,7 +81,6 @@ const ALL_SECTIONS: &[SettingsSection] = &[
     SettingsSection::Keybindings,
     SettingsSection::Privacy,
     SettingsSection::AgentProfiles,
-    SettingsSection::AgentMCPServers,
     SettingsSection::CloudEnvironments,
 ];
 
@@ -102,7 +99,6 @@ fn all_sections_list_is_exhaustive() {
             | SettingsSection::Keybindings
             | SettingsSection::Privacy
             | SettingsSection::AgentProfiles
-            | SettingsSection::AgentMCPServers
             | SettingsSection::CloudEnvironments => section,
         };
         ALL_SECTIONS.contains(&known)
@@ -162,10 +158,7 @@ fn from_slug_accepts_legacy_spellings() {
         SettingsSection::from_slug("AgentProfiles"),
         Some(SettingsSection::AgentProfiles)
     );
-    assert_eq!(
-        SettingsSection::from_slug("AgentMCPServers"),
-        Some(SettingsSection::AgentMCPServers)
-    );
+    assert_eq!(SettingsSection::from_slug("AgentMCPServers"), None);
     assert_eq!(SettingsSection::from_slug("ThirdPartyCLIAgents"), None);
     assert_eq!(SettingsSection::from_slug("CodeIndexing"), None);
     assert_eq!(SettingsSection::from_slug("EditorAndCodeReview"), None);
@@ -179,16 +172,10 @@ fn from_slug_accepts_legacy_spellings() {
 
 #[test]
 fn from_slug_maps_superseded_page_names_to_the_page_that_replaced_them() {
-    // `AI`, `Code` and `MCP Servers` named pages that have since been split or
-    // moved. Persisted sessions and warpctrl callers still use them, so they
-    // resolve here, at the boundary, rather than existing as sections of their
-    // own that every caller would have to remember to normalize.
     assert_eq!(SettingsSection::from_slug("AI"), None);
     assert_eq!(SettingsSection::from_slug("Code"), None);
-    assert_eq!(
-        SettingsSection::from_slug("MCP Servers"),
-        Some(SettingsSection::AgentMCPServers)
-    );
+    assert_eq!(SettingsSection::from_slug("MCP Servers"), None);
+    assert_eq!(SettingsSection::from_slug("MCP servers"), None);
 }
 
 #[test]
@@ -207,10 +194,7 @@ use nav::{SettingsNavItem, SettingsUmbrella};
 /// The Agents umbrella's subpages, mirroring the list `SettingsView::new`
 /// declares. Duplicated here rather than shared so these tests can assert
 /// fixed nav-stop indices against a deliberately trimmed sidebar.
-const AGENT_SUBPAGES: &[SettingsSection] = &[
-    SettingsSection::AgentProfiles,
-    SettingsSection::AgentMCPServers,
-];
+const AGENT_SUBPAGES: &[SettingsSection] = &[SettingsSection::AgentProfiles];
 
 /// Builds the nav-items layout used by `SettingsView::new`, matching the real
 /// sidebar ordering so tests exercise realistic nav orders.
@@ -246,7 +230,7 @@ fn collapsed_umbrella_is_a_single_nav_stop() {
         NavStop::CollapsedUmbrella {
             nav_index: 0,
             first_subpage: SettingsSection::AgentProfiles,
-            last_subpage: SettingsSection::AgentMCPServers,
+            last_subpage: SettingsSection::AgentProfiles,
         }
     ));
     assert!(matches!(
@@ -277,40 +261,33 @@ fn expanded_umbrella_produces_section_stop_per_subpage() {
             NavStop::CollapsedUmbrella { nav_index, .. } => format!("Umbrella@{nav_index}"),
         })
         .collect();
-    assert_eq!(
-        sections,
-        vec![
-            "AgentProfiles",
-            "AgentMCPServers",
-            "Umbrella@1",
-            "Appearance",
-        ]
-    );
+    assert_eq!(sections, vec!["AgentProfiles", "Umbrella@1", "Appearance",]);
 }
 
 #[test]
 fn collapsed_umbrella_with_filtered_subpages_uses_first_visible_subpage() {
-    let nav_items = realistic_nav_items();
+    let nav_items = vec![SettingsNavItem::Umbrella(SettingsUmbrella::new(
+        "Pair",
+        vec![
+            SettingsSection::AgentProfiles,
+            SettingsSection::CloudEnvironments,
+        ],
+    ))];
 
     let stops = build_nav_stops(&nav_items, |section| {
         section != SettingsSection::AgentProfiles
     });
 
-    let agents_stop = stops
-        .iter()
-        .find(|s| matches!(s, NavStop::CollapsedUmbrella { nav_index: 0, .. }))
-        .expect("Agents umbrella should still be a collapsed stop");
-
-    match agents_stop {
-        NavStop::CollapsedUmbrella {
+    match stops.first() {
+        Some(NavStop::CollapsedUmbrella {
             first_subpage,
             last_subpage,
             ..
-        } => {
-            assert_eq!(*first_subpage, SettingsSection::AgentMCPServers);
-            assert_eq!(*last_subpage, SettingsSection::AgentMCPServers);
+        }) => {
+            assert_eq!(*first_subpage, SettingsSection::CloudEnvironments);
+            assert_eq!(*last_subpage, SettingsSection::CloudEnvironments);
         }
-        _ => unreachable!(),
+        other => panic!("expected a collapsed umbrella, got {other:?}"),
     }
 }
 
@@ -365,7 +342,7 @@ fn current_stop_index_maps_subpage_to_collapsed_umbrella() {
     let nav_items = realistic_nav_items();
     let stops = build_nav_stops(&nav_items, |_| true);
 
-    let idx = current_stop_index(&stops, &nav_items, SettingsSection::AgentMCPServers);
+    let idx = current_stop_index(&stops, &nav_items, SettingsSection::AgentProfiles);
     assert_eq!(idx, Some(0));
 }
 
@@ -441,19 +418,19 @@ fn arrow_up_from_cloud_with_collapsed_agents_lands_on_last_subpage() {
         SettingsSection::CloudEnvironments,
         CycleDirection::Up,
     );
-    assert_eq!(next, SettingsSection::AgentMCPServers);
+    assert_eq!(next, SettingsSection::AgentProfiles);
 }
 
 #[test]
 fn arrow_up_into_collapsed_umbrella_respects_search_filter_for_last_subpage() {
     let nav_items = realistic_nav_items();
-    let is_visible = |section: SettingsSection| section != SettingsSection::AgentMCPServers;
+    let is_visible = |section: SettingsSection| section != SettingsSection::CloudEnvironments;
     let stops = build_nav_stops(&nav_items, is_visible);
 
     let next = simulate_cycle(
         &nav_items,
         &stops,
-        SettingsSection::CloudEnvironments,
+        SettingsSection::Appearance,
         CycleDirection::Up,
     );
     assert_eq!(next, SettingsSection::AgentProfiles);
@@ -468,7 +445,7 @@ fn arrow_down_from_expanded_last_subpage_leaves_umbrella() {
     let next = simulate_cycle(
         &nav_items,
         &stops,
-        SettingsSection::AgentMCPServers,
+        SettingsSection::AgentProfiles,
         CycleDirection::Down,
     );
     assert_eq!(next, SettingsSection::CloudEnvironments);
@@ -508,7 +485,7 @@ fn arrow_down_collapsed_umbrella_respects_search_filter() {
         SettingsSection::Appearance,
         CycleDirection::Down,
     );
-    assert_eq!(next, SettingsSection::AgentMCPServers);
+    assert_eq!(next, SettingsSection::CloudEnvironments);
 }
 
 // ── PageType filter lifecycle across a rebuild (APP-4922) ────────────────────

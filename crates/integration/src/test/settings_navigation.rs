@@ -38,19 +38,19 @@ pub fn test_settings_mouse_navigation_through_umbrella() -> Builder {
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         .with_step(assert_settings_section(SettingsSection::Appearance))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentMCPServers,
+            SettingsSection::AgentProfiles,
             true,
         ))
         // Clicking a subpage selects it.
-        .with_step(click_settings_nav_subpage(SettingsSection::AgentMCPServers))
-        .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
+        .with_step(click_settings_nav_subpage(SettingsSection::AgentProfiles))
+        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
         // Collapsing while still on a subpage hides the row but keeps the
         // selection, so the content pane does not change out from under us.
         .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
+        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentMCPServers,
+            SettingsSection::AgentProfiles,
             false,
         ))
 }
@@ -90,12 +90,12 @@ pub fn test_settings_keyboard_navigation_up_into_collapsed_umbrella() -> Builder
 pub fn test_settings_keyboard_navigation_after_manual_collapse() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::AgentMCPServers))
+        .with_step(open_settings_page(SettingsSection::AgentProfiles))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         // Collapse the umbrella while still viewing one of its subpages.
         .with_step(click_settings_umbrella(AGENTS_UMBRELLA))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
+        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
         // Down should continue to the next umbrella, not restart from the top.
         .with_step(press_settings_nav_down())
         .with_step(assert_settings_section(SettingsSection::CloudEnvironments))
@@ -131,17 +131,13 @@ pub fn test_settings_search_filters_subpages() -> Builder {
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(type_settings_search("mcp servers"))
+        .with_step(type_settings_search("profiles"))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentMCPServers,
+            SettingsSection::AgentProfiles,
             true,
         ))
-        .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentProfiles,
-            false,
-        ))
-        .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
+        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
 }
 
 /// A search that matches a page must still render that page's content, not an
@@ -173,7 +169,7 @@ pub fn test_settings_search_clear_restores_umbrella_state() -> Builder {
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(open_settings_page(SettingsSection::Appearance))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
-        .with_step(type_settings_search("mcp servers"))
+        .with_step(type_settings_search("profiles"))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         .with_step(clear_settings_search())
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, false))
@@ -204,21 +200,16 @@ pub fn test_settings_search_preserved_on_sidebar_click() -> Builder {
 // MCP servers
 // ---------------------------------------------------------------------------
 
-/// MCP servers lives under the Agents umbrella but renders the standalone MCP
-/// page, so it has to highlight its row and expand its umbrella like any other
-/// subpage.
-///
-/// This previously failed because the command palette dispatched the backing
-/// page key rather than the nav target, so the content rendered with no row
-/// highlighted and the umbrella collapsed.
-pub fn test_settings_agent_mcp_servers_renders_standalone_page() -> Builder {
+/// Profiles lives under the Agents umbrella, so opening it highlights its row
+/// and expands the umbrella.
+pub fn test_settings_agent_profiles_renders_subpage() -> Builder {
     new_builder()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
-        .with_step(open_settings_page(SettingsSection::AgentMCPServers))
-        .with_step(assert_settings_section(SettingsSection::AgentMCPServers))
+        .with_step(open_settings_page(SettingsSection::AgentProfiles))
+        .with_step(assert_settings_section(SettingsSection::AgentProfiles))
         .with_step(assert_umbrella_expanded(AGENTS_UMBRELLA, true))
         .with_step(assert_settings_nav_subpage_visible(
-            SettingsSection::AgentMCPServers,
+            SettingsSection::AgentProfiles,
             true,
         ))
 }
