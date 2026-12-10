@@ -1,4 +1,3 @@
-pub(super) mod ask_user_question;
 pub(super) mod call_mcp_tool;
 pub(super) mod create_documents;
 pub(super) mod edit_documents;
@@ -28,10 +27,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use ai::agent::action_result::{
-    InsertReviewCommentsResult, RequestCommandOutputResult, RunAgentsResult,
+    AskUserQuestionResult, InsertReviewCommentsResult, RequestCommandOutputResult, RunAgentsResult,
     SearchCodebaseFailureReason, SearchCodebaseResult,
 };
-pub use ask_user_question::AskUserQuestionExecutor;
 use call_mcp_tool::CallMCPToolExecutor;
 pub(crate) use call_mcp_tool::coerce_integer_args;
 use create_documents::CreateDocumentsExecutor;
@@ -268,7 +266,6 @@ pub struct BlocklistAIActionExecutor {
     fetch_conversation_executor: ModelHandle<FetchConversationExecutor>,
     start_agent_executor: ModelHandle<StartAgentExecutor>,
     send_message_executor: ModelHandle<SendMessageToAgentExecutor>,
-    ask_user_question_executor: ModelHandle<AskUserQuestionExecutor>,
     wait_for_events_executor: ModelHandle<WaitForEventsExecutor>,
     /// The actions currently executing asynchronously, keyed by action ID.
     /// We track them per action rather than as a single slot so multiple actions from the same
@@ -329,8 +326,6 @@ impl BlocklistAIActionExecutor {
         let fetch_conversation_executor = ctx.add_model(|_| FetchConversationExecutor::new());
         let start_agent_executor = ctx.add_model(StartAgentExecutor::new);
         let send_message_executor = ctx.add_model(|_| SendMessageToAgentExecutor::new());
-        let ask_user_question_executor =
-            ctx.add_model(|_| AskUserQuestionExecutor::new(terminal_view_id));
         let wait_for_events_executor =
             ctx.add_model(|ctx| WaitForEventsExecutor::new(terminal_view_id, ctx));
         Self {
@@ -358,7 +353,6 @@ impl BlocklistAIActionExecutor {
             fetch_conversation_executor,
             start_agent_executor,
             send_message_executor,
-            ask_user_question_executor,
             wait_for_events_executor,
         }
     }
@@ -436,10 +430,6 @@ impl BlocklistAIActionExecutor {
             }
             _ => RunningActionPhase::Serial,
         }
-    }
-
-    pub fn ask_user_question_executor(&self) -> &ModelHandle<AskUserQuestionExecutor> {
-        &self.ask_user_question_executor
     }
 
     pub fn set_ambient_agent_task_id(
@@ -544,9 +534,7 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::SendMessageToAgent { .. } => self
                 .send_message_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
-            AIAgentActionType::AskUserQuestion { .. } => self
-                .ask_user_question_executor
-                .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
+            AIAgentActionType::AskUserQuestion { .. } => futures::future::ready(()).boxed(),
             AIAgentActionType::RunAgents(_) => futures::future::ready(()).boxed(),
             AIAgentActionType::WaitForEvents { .. } => self
                 .wait_for_events_executor
@@ -735,10 +723,11 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::SendMessageToAgent { .. } => self
                 .send_message_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx)),
-            AIAgentActionType::AskUserQuestion { .. } => self
-                .ask_user_question_executor
-                .update(ctx, |executor, ctx| executor.execute(input, ctx))
-                .into(),
+            AIAgentActionType::AskUserQuestion { .. } => AnyActionExecution::Sync(
+                AIAgentActionResultType::AskUserQuestion(AskUserQuestionResult::Error(
+                    "Asking the user questions is not available.".to_string(),
+                )),
+            ),
             AIAgentActionType::RunAgents(_) => AnyActionExecution::Sync(
                 AIAgentActionResultType::RunAgents(RunAgentsResult::Denied {
                     reason: "Running agents is not available.".to_string(),
@@ -1007,9 +996,7 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::SendMessageToAgent { .. } => self
                 .send_message_executor
                 .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),
-            AIAgentActionType::AskUserQuestion { .. } => self
-                .ask_user_question_executor
-                .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),
+            AIAgentActionType::AskUserQuestion { .. } => true,
             AIAgentActionType::RunAgents(_) => true,
             AIAgentActionType::WaitForEvents { .. } => self
                 .wait_for_events_executor

@@ -102,15 +102,14 @@ pub use crate::ai::blocklist::view_util::{
     failed_output_presentation, format_credits, should_show_failed_output_usage_notice,
 };
 pub use crate::ai::blocklist::{
-    AIActionStatus, AskUserQuestionExecutor, AttachmentType, BlocklistAIActionEvent,
-    BlocklistAIActionModel, BlocklistAIContextEvent, BlocklistAIContextModel,
-    BlocklistAIController, BlocklistAIInputModel, InputConfig, InputModePolicy,
-    InputModePolicyHandle, InputType, InputTypeAutoDetectionSource, NewConversationDecision,
-    PendingAttachment, PendingAttachmentSummary, PolicyConfigUpdate, QueuedQueryEvent,
-    QueuedQueryModel, RequestFileEditsExecutor, ShellCommandExecutor, ShellCommandExecutorEvent,
-    StartAgentExecutor, StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest,
-    StartAgentRequestId, block_context_from_terminal_model, inherit_child_agent_settings,
-    maybe_build_ai_query_upsert_event,
+    AIActionStatus, AttachmentType, BlocklistAIActionEvent, BlocklistAIActionModel,
+    BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIController, BlocklistAIInputModel,
+    InputConfig, InputModePolicy, InputModePolicyHandle, InputType, InputTypeAutoDetectionSource,
+    NewConversationDecision, PendingAttachment, PendingAttachmentSummary, PolicyConfigUpdate,
+    QueuedQueryEvent, QueuedQueryModel, RequestFileEditsExecutor, ShellCommandExecutor,
+    ShellCommandExecutorEvent, StartAgentExecutor, StartAgentExecutorEvent, StartAgentOutcome,
+    StartAgentRequest, StartAgentRequestId, block_context_from_terminal_model,
+    inherit_child_agent_settings, maybe_build_ai_query_upsert_event,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use crate::ai::blocklist::{

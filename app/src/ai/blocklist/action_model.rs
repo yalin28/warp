@@ -26,12 +26,11 @@ use std::sync::Arc;
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
 use chrono::Local;
 pub use execute::{
-    AskUserQuestionExecutor, EditAcceptAndContinueClickedEvent, EditAcceptClickedEvent,
-    EditResolvedEvent, EditStats, NewConversationDecision, PromptSuggestionExecutor,
-    ReadFileContextResult, RequestFileEditsExecutor, RequestFileEditsFormatKind,
-    RequestFileEditsTelemetryEvent, ShellCommandExecutor, ShellCommandExecutorEvent,
-    StartAgentExecutor, StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest,
-    StartAgentRequestId, read_local_file_context,
+    EditAcceptAndContinueClickedEvent, EditAcceptClickedEvent, EditResolvedEvent, EditStats,
+    NewConversationDecision, PromptSuggestionExecutor, ReadFileContextResult,
+    RequestFileEditsExecutor, RequestFileEditsFormatKind, RequestFileEditsTelemetryEvent,
+    ShellCommandExecutor, ShellCommandExecutorEvent, StartAgentExecutor, StartAgentExecutorEvent,
+    StartAgentOutcome, StartAgentRequest, StartAgentRequestId, read_local_file_context,
 };
 pub(crate) use execute::{
     FileReadResult, MalformedFinalLineProxyEvent, apply_edits, coerce_integer_args,
@@ -389,16 +388,6 @@ impl BlocklistAIActionModel {
 
     pub fn start_agent_executor(&self, app: &AppContext) -> ModelHandle<StartAgentExecutor> {
         self.executor.as_ref(app).start_agent_executor().clone()
-    }
-
-    pub fn ask_user_question_executor(
-        &self,
-        app: &AppContext,
-    ) -> ModelHandle<AskUserQuestionExecutor> {
-        self.executor
-            .as_ref(app)
-            .ask_user_question_executor()
-            .clone()
     }
 
     pub fn set_ambient_agent_task_id(

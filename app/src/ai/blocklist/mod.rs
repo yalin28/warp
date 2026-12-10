@@ -41,11 +41,6 @@ pub(crate) mod view_util;
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use action_model::AIActionStatus;
 pub(crate) use action_model::recording_controller::RecordingController;
-// Consumed by `tui_export` for the `warp_tui` frontend.
-#[cfg(feature = "tui")]
-pub use action_model::{
-    AskUserQuestionExecutor, NewConversationDecision, RequestFileEditsExecutor,
-};
 pub use action_model::{
     BlocklistAIActionEvent, BlocklistAIActionModel, ShellCommandExecutor, ShellCommandExecutorEvent,
 };
@@ -54,6 +49,9 @@ pub(crate) use action_model::{
     FileReadResult, ReadFileContextResult, RequestFileEditsFormatKind, apply_edits,
     read_local_file_context,
 };
+// Consumed by `tui_export` for the `warp_tui` frontend.
+#[cfg(feature = "tui")]
+pub use action_model::{NewConversationDecision, RequestFileEditsExecutor};
 // Consumed by `tui_export` for the `warp_tui` frontend's child-agent
 // materializer, in addition to the GUI pane-group dispatch.
 #[cfg_attr(
