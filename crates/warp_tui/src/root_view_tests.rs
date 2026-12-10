@@ -93,27 +93,6 @@ fn root_rejects_a_stale_stored_team() {
 }
 
 #[test]
-fn switching_teams_moves_the_window_and_is_remembered() {
-    App::test((), |mut app| async move {
-        register_tui_session_view_test_singletons(&mut app);
-        set_teams(&mut app, &[(123, "Platform"), (456, "Security")]);
-        let (window_id, _) = add_root(&mut app);
-
-        app.update(|ctx| {
-            RootTuiView::switch_window_to_team(window_id, 456.into(), ctx);
-        });
-
-        assert_eq!(window_team_uid(&app, window_id), Some(456.into()));
-        app.read(|ctx| {
-            assert_eq!(RootTuiView::restore_last_team_uid(ctx), Some(456.into()));
-        });
-
-        set_teams(&mut app, &[(123, "Platform"), (456, "Security")]);
-        assert_eq!(window_team_uid(&app, window_id), Some(456.into()));
-    });
-}
-
-#[test]
 fn an_unreadable_stored_team_degrades_to_the_default() {
     App::test((), |mut app| async move {
         register_tui_session_view_test_singletons(&mut app);

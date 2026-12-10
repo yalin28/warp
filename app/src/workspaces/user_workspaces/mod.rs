@@ -360,20 +360,6 @@ impl UserWorkspaces {
         self.window_team_uids.get(&window_id).copied().flatten()
     }
 
-    pub fn switch_window_to_team(
-        &mut self,
-        window_id: WindowId,
-        team_uid: ServerId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        if self.team_uid_for_window(window_id) == Some(team_uid) {
-            return;
-        }
-        self.window_team_uids.insert(window_id, Some(team_uid));
-        ctx.emit(UserWorkspacesEvent::WindowTeamChanged { window_id });
-        ctx.notify();
-    }
-
     pub fn team_for_window(&self, window_id: WindowId) -> Option<&Team> {
         self.team_uid_for_window(window_id)
             .and_then(|team_uid| self.team_from_uid(team_uid))
