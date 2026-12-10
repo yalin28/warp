@@ -171,10 +171,6 @@ pub enum SettingsSection {
     Privacy,
 }
 
-fn is_warp_lite_hidden_settings_section(section: SettingsSection) -> bool {
-    matches!(section, SettingsSection::Features)
-}
-
 use std::fmt::{self, Display};
 
 use crate::util::bindings::custom_tag_to_keystroke;
@@ -936,11 +932,7 @@ impl SettingsView {
             SettingsPage::new(about_page_handle),
         ]);
 
-        if FeatureFlag::WarpLite.is_enabled() {
-            settings_pages.retain(|page| !is_warp_lite_hidden_settings_section(page.section));
-        }
-
-        let mut nav_items = vec![
+        let nav_items = vec![
             SettingsSection::Appearance,
             SettingsSection::Features,
             SettingsSection::Keybindings,
@@ -948,19 +940,7 @@ impl SettingsView {
             SettingsSection::About,
         ];
 
-        if FeatureFlag::WarpLite.is_enabled() {
-            nav_items.retain(|section| !is_warp_lite_hidden_settings_section(*section));
-        }
-
-        let initial_page = match page {
-            Some(section)
-                if FeatureFlag::WarpLite.is_enabled()
-                    && is_warp_lite_hidden_settings_section(section) =>
-            {
-                SettingsSection::Appearance
-            }
-            other => other.unwrap_or_default(),
-        };
+        let initial_page = page.unwrap_or_default();
 
         Self {
             pages_filter: settings_pages

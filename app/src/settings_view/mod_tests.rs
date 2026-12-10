@@ -13,20 +13,16 @@ use super::*;
 use crate::appearance::Appearance;
 
 #[test]
-fn warp_lite_hides_cloud_and_commercial_settings() {
-    let hidden = [SettingsSection::Features];
-    for section in hidden {
-        assert!(is_warp_lite_hidden_settings_section(section));
-    }
-
+fn warp_lite_keeps_local_settings_sections() {
     let preserved = [
         SettingsSection::Appearance,
+        SettingsSection::Features,
         SettingsSection::Keybindings,
         SettingsSection::Privacy,
         SettingsSection::About,
     ];
     for section in preserved {
-        assert!(!is_warp_lite_hidden_settings_section(section));
+        assert_eq!(SettingsSection::from_slug(section.slug()), Some(section));
     }
 }
 
