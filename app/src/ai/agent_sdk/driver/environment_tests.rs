@@ -9,10 +9,8 @@ use warp_core::command::ExitCode;
 
 use super::{
     PrepareEnvironmentError, RepositoryCloneRequest, build_parallel_clone_command,
-    build_remove_repository_origins_command, build_resolved_head_command, checkout_command_for,
-    checkout_result, environment_snapshot, is_valid_git_object_id, parse_resolved_head_sha,
-    parse_resolved_head_shas, repository_clone_requests, single_repo_name,
-    validate_repository_head_overrides,
+    build_remove_repository_origins_command, checkout_command_for, checkout_result,
+    repository_clone_requests, single_repo_name, validate_repository_head_overrides,
 };
 use crate::ai::cloud_environments::{AmbientAgentEnvironment, SourceRepo};
 use crate::terminal::shell::ShellType;
@@ -31,140 +29,6 @@ fn commit_head_override(
     }
 }
 
-#[test]
-fn git_object_id_validation_accepts_lowercase_sha1_and_sha256() {
-    assert!(is_valid_git_object_id(
-        "0123456789abcdef0123456789abcdef01234567"
-    ));
-    assert!(is_valid_git_object_id(
-        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    ));
-    assert!(!is_valid_git_object_id(
-        "0123456789ABCDEF0123456789ABCDEF01234567"
-    ));
-    assert!(!is_valid_git_object_id("0123456789abcdef"));
-    assert!(!is_valid_git_object_id(
-        "g123456789abcdef0123456789abcdef01234567"
-    ));
-}
-
-#[test]
-fn parse_resolved_head_sha_accepts_trimmed_valid_object_ids() {
-    assert_eq!(
-        parse_resolved_head_sha("0123456789abcdef0123456789abcdef01234567").as_deref(),
-        Some("0123456789abcdef0123456789abcdef01234567")
-    );
-    assert_eq!(
-        parse_resolved_head_sha(
-            "  0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  "
-        )
-        .as_deref(),
-        Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-    );
-    assert_eq!(
-        parse_resolved_head_sha("0123456789ABCDEF0123456789ABCDEF01234567"),
-        None
-    );
-    assert_eq!(parse_resolved_head_sha("not-a-sha"), None);
-    assert_eq!(parse_resolved_head_sha(""), None);
-}
-
-#[test]
-fn parse_resolved_head_shas_keeps_one_line_per_repo_including_failures() {
-    let first = "0123456789abcdef0123456789abcdef01234567";
-    let second = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
-    let stdout = format!("{first}\n\n{second}\n");
-
-    assert_eq!(
-        parse_resolved_head_shas(stdout.as_bytes(), 3),
-        vec![Some(first.to_string()), None, Some(second.to_string())]
-    );
-    assert_eq!(
-        parse_resolved_head_shas(first.as_bytes(), 2),
-        vec![Some(first.to_string()), None]
-    );
-    assert_eq!(parse_resolved_head_shas(b"\xff", 1), vec![None]);
-}
-
-#[test]
-fn resolved_head_command_prints_one_line_per_repo() {
-    let workspace = Path::new("/workspace");
-    let command = unwrap_sh_c_script(&build_resolved_head_command(
-        &[
-            clone_request(repo(CodeForge::GitHub, "warpdotdev", "warp"), None),
-            clone_request(repo(CodeForge::GitHub, "warpdotdev", "warp-server"), None),
-        ],
-        workspace,
-    ));
-    let warp_dir = workspace.join("warp");
-    let warp_server_dir = workspace.join("warp-server");
-
-    assert!(command.starts_with("set +e\n"));
-    assert!(command.contains(&format!(
-        "git -C '{}' rev-parse --verify HEAD",
-        warp_dir.to_string_lossy()
-    )));
-    assert!(command.contains(&format!(
-        "git -C '{}' rev-parse --verify HEAD",
-        warp_server_dir.to_string_lossy()
-    )));
-    assert_eq!(command.matches("printf '%s\\n'").count(), 2);
-}
-
-#[test]
-fn environment_snapshot_keeps_resolved_heads_in_request_order() {
-    let requests = vec![
-        clone_request(
-            repo(CodeForge::GitHub, "warpdotdev", "warp"),
-            Some(RepositoryHeadRef::Branch("main".to_string())),
-        ),
-        clone_request(
-            repo(CodeForge::GitLab, "platform/backend", "api"),
-            Some(RepositoryHeadRef::CommitSha(
-                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_string(),
-            )),
-        ),
-    ];
-    let first_sha = "0123456789abcdef0123456789abcdef01234567";
-    let second_sha = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
-
-    let snapshot = environment_snapshot(
-        &requests,
-        Path::new("/workspace"),
-        &[Some(first_sha.to_string()), Some(second_sha.to_string())],
-    );
-
-    assert_eq!(snapshot.repositories.len(), 2);
-    assert_eq!(snapshot.repositories[0].repo_owner, "warpdotdev");
-    assert_eq!(snapshot.repositories[0].checkout_path, "warp");
-    assert_eq!(
-        snapshot.repositories[0].requested_checkout_ref.as_deref(),
-        Some("main")
-    );
-    assert_eq!(snapshot.repositories[0].resolved_head_sha, first_sha);
-    assert_eq!(snapshot.repositories[1].code_forge, CodeForge::GitLab);
-    assert_eq!(snapshot.repositories[1].resolved_head_sha, second_sha);
-}
-
-#[test]
-fn environment_snapshot_omits_unresolved_heads() {
-    let requests = vec![
-        clone_request(repo(CodeForge::GitHub, "one", "first"), None),
-        clone_request(repo(CodeForge::GitHub, "two", "second"), None),
-    ];
-
-    let snapshot = environment_snapshot(
-        &requests,
-        Path::new("/workspace"),
-        &[
-            None,
-            Some("0123456789abcdef0123456789abcdef01234567".to_string()),
-        ],
-    );
-
-    assert_eq!(snapshot.repositories.len(), 1);
-    assert_eq!(snapshot.repositories[0].repo_name, "second");
-}
 fn branch_head_override(
     code_forge: RepositoryForge,
     owner: &str,
@@ -204,10 +68,6 @@ fn single_repo_name_returns_repo_when_exactly_one_repo() {
     )];
     let selected_repo = single_repo_name(&repos);
     assert_eq!(selected_repo, Some("warp-internal".to_string()));
-}
-
-fn repo(forge: CodeForge, owner: &str, name: &str) -> SourceRepo {
-    SourceRepo::new(forge, owner.to_string(), name.to_string())
 }
 
 #[test]

@@ -2,7 +2,6 @@
 
 pub(crate) mod artifact_upload;
 pub(crate) mod driver;
-pub(crate) mod environment_snapshot;
 #[cfg(test)]
 pub(crate) mod retry;
 pub(crate) mod setup_observability;
