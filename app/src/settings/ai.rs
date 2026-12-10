@@ -274,7 +274,7 @@ settings::macros::implement_setting_for_enum!(
     rename_all = "snake_case"
 )]
 pub enum TuiUsageDisplayMode {
-    /// Credits spent — the same number the GUI's usage footer shows (default).
+    /// Credits spent.
     #[default]
     Credits,
     /// Provider dollar cost.

@@ -1,10 +1,7 @@
 //! Shared helpers for walking the orchestration topology of conversations.
 //!
 //! The topology is stored as a parent → children index on
-//! [`BlocklistAIHistoryModel`]. These helpers are factored out of the
-//! orchestration pill bar so other surfaces (e.g. keyboard navigation and
-//! the agent-mode usage footer's credit rollup) can walk and order the same
-//! tree without duplicating the logic.
+//! [`BlocklistAIHistoryModel`].
 use std::collections::HashSet;
 
 use crate::ai::agent::conversation::{AIConversation, AIConversationId, ConversationStatus};

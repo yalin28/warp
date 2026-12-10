@@ -176,9 +176,7 @@ fn footer_model_token_usage(
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ConversationUsageTotals {
     /// Total credits spent (inference + platform), from the server's
-    /// cumulative usage metadata — the same number the GUI's usage footer
-    /// shows as "Credits spent (total)" and the conversation details panel
-    /// shows as "Credits used".
+    /// cumulative usage metadata.
     pub credits_spent: f32,
     /// Total provider cost across all models, in US cents. `None` means the
     /// server did not provide a historical baseline; it must not be rendered
@@ -791,14 +789,6 @@ impl AIConversation {
 
     pub fn platform_credits_spent(&self) -> f32 {
         self.conversation_usage_metadata.platform_credits_spent
-    }
-
-    /// Test-only helper that sets the conversation's credit total directly,
-    /// without wiring up a full `StreamFinished` event.
-    #[cfg(test)]
-    pub(crate) fn set_credits_spent_for_test(&mut self, credits: f32) {
-        self.conversation_usage_metadata.credits_spent = credits;
-        self.conversation_usage_metadata.platform_credits_spent = 0.0;
     }
 
     /// Test-only helper that sets (or clears) the conversation's dollar-cost
