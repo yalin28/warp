@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use std::path::Path;
 #[cfg(feature = "local_fs")]
 use std::path::PathBuf;

@@ -11,6 +11,7 @@
 //! - Applies consistent skill-directory precedence (e.g. `.claude/` vs `.codex/`, etc.).
 //! - Falls back to scanning disk when the manager cache has not warmed yet.
 
+#![allow(dead_code)]
 use std::path::{Path, PathBuf};
 
 use ai::skills::{

@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 // We don't directly run agent harnesses on WASM, so this code is unused.
 #![cfg_attr(target_family = "wasm", expect(dead_code))]
 

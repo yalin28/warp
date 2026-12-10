@@ -67,16 +67,14 @@ impl AIExecutionProfileInfo {
 
 /// Enables file-backed profiles for every TUI build and for flagged GUI builds.
 ///
-/// CLI and remote-server modes retain their dedicated in-memory behavior.
+/// Remote-server modes retain their dedicated in-memory behavior.
 fn file_backed_execution_profiles_enabled(launch_mode: &LaunchMode) -> bool {
     match launch_mode {
         LaunchMode::Tui { .. } => true,
         LaunchMode::App { .. } | LaunchMode::Test { .. } => {
             FeatureFlag::FileBackedExecutionProfiles.is_enabled()
         }
-        LaunchMode::CommandLine { .. }
-        | LaunchMode::RemoteServerProxy
-        | LaunchMode::RemoteServerDaemon { .. } => false,
+        LaunchMode::RemoteServerProxy | LaunchMode::RemoteServerDaemon { .. } => false,
     }
 }
 
@@ -193,13 +191,6 @@ pub enum DefaultProfileState {
     Synced {
         id: ExecutionProfileId,
     },
-    /// Currently, the behavior of the CLI default is that it
-    /// cannot be updated and will never be synced.
-    #[allow(dead_code)]
-    Cli {
-        id: ExecutionProfileId,
-        profile: AIExecutionProfile,
-    },
 }
 
 impl std::fmt::Display for DefaultProfileState {
@@ -207,7 +198,6 @@ impl std::fmt::Display for DefaultProfileState {
         match self {
             DefaultProfileState::Unsynced { .. } => write!(f, "Unsynced"),
             DefaultProfileState::Synced { .. } => write!(f, "Synced"),
-            DefaultProfileState::Cli { .. } => write!(f, "CLI"),
         }
     }
 }
@@ -217,7 +207,6 @@ impl DefaultProfileState {
         match self {
             DefaultProfileState::Unsynced { id, .. } => id.clone(),
             DefaultProfileState::Synced { id } => id.clone(),
-            DefaultProfileState::Cli { id, .. } => id.clone(),
         }
     }
 }
@@ -231,15 +220,14 @@ pub struct AIExecutionProfilesModel {
     preserve_profile_onboarding_overrides: bool,
     /// Previous settings snapshot used only to classify collection change events.
     last_settings_profiles: ExecutionProfilesConfig,
-    /// The default profile can be in one of three states:
+    /// The default profile can be in one of two states:
     /// - Unsynced: No cloud object backing the profile. It's purely local read-only data.
     /// - Synced: A cloud object backs the profile, created either when edited locally or received from cloud.
-    /// - CLI: When running in CLI mode, a more permissive default profile that doesn't sync to cloud.
     ///
     /// Note that the default_profile_state becomes synced either (1) when an edit happens on
     /// this client or (2) when a default profile is received from the cloud model (say, it was
     /// created for the user on another client). Once the profile is synced, it's never unsynced
-    /// again. CLI profiles are currently never synced.
+    /// again.
     default_profile_state: DefaultProfileState,
     /// Maps stable profile IDs to legacy cloud-object IDs for the rollback backend.
     profile_id_to_sync_id: HashMap<ExecutionProfileId, SyncId>,
@@ -358,13 +346,6 @@ impl AIExecutionProfilesModel {
                                     id: source.default_profile_id(),
                                     profile: super::create_default_from_legacy_settings(ctx),
                                 },
-                            }
-                        }
-                        // When running as a CLI, we ignore the GUI default and use a more permissive default.
-                        LaunchMode::CommandLine { is_sandboxed, computer_use_override, .. } => {
-                            DefaultProfileState::Cli {
-                                profile: AIExecutionProfile::create_default_cli_profile(*is_sandboxed, *computer_use_override),
-                                id: ExecutionProfileId::new(),
                             }
                         }
                         // RemoteServerProxy and RemoteServerDaemon don't use AI
@@ -1058,11 +1039,6 @@ impl AIExecutionProfilesModel {
                     data,
                 }
             }
-            DefaultProfileState::Cli { id, profile } => AIExecutionProfileInfo {
-                id: id.clone(),
-                sync_id: None,
-                data: profile.clone(),
-            },
         }
     }
 
@@ -1097,10 +1073,9 @@ impl AIExecutionProfilesModel {
                     data,
                 });
         }
-        // Handle an unsynced default profile (including CLI)
+        // Handle an unsynced default profile
         match &self.default_profile_state {
-            DefaultProfileState::Unsynced { id, profile }
-            | DefaultProfileState::Cli { id, profile } => {
+            DefaultProfileState::Unsynced { id, profile } => {
                 if profile_id == id {
                     return Some(AIExecutionProfileInfo {
                         id: id.clone(),
@@ -1987,13 +1962,6 @@ impl AIExecutionProfilesModel {
             }
             return true;
         }
-        // We don't yet support editing the default profile for the CLI.
-        if let DefaultProfileState::Cli { id, .. } = &self.default_profile_state
-            && id == profile_id
-        {
-            log::warn!("Attempted to edit CLI default profile, which is not yet supported.");
-            return false;
-        }
 
         // Case: this might be an edit to a not-yet-created default profile object. If so, we need to create
         // a cloud object to back the default profile.
@@ -2235,12 +2203,6 @@ impl AIExecutionProfilesModel {
 
         // Check if this is the default profile
         if object.model().string_model.is_default_profile {
-            // Don't add the cloud default profile if we're in CLI mode
-            if matches!(self.default_profile_state, DefaultProfileState::Cli { .. }) {
-                log::info!("Ignoring cloud default profile in CLI mode: {sync_id:?}");
-                return;
-            }
-
             // If we're in an unsynced state, transition to synced
             if let DefaultProfileState::Unsynced { id, .. } = &self.default_profile_state {
                 let id = id.clone();
@@ -2401,16 +2363,12 @@ impl AIExecutionProfilesModel {
                 }
             }
             match &mut self.default_profile_state {
-                DefaultProfileState::Unsynced { id, .. }
-                | DefaultProfileState::Synced { id }
-                | DefaultProfileState::Cli { id, .. }
+                DefaultProfileState::Unsynced { id, .. } | DefaultProfileState::Synced { id }
                     if *id == profile_id =>
                 {
                     id.clone_from(&migrated_profile_id);
                 }
-                DefaultProfileState::Unsynced { .. }
-                | DefaultProfileState::Synced { .. }
-                | DefaultProfileState::Cli { .. } => {}
+                DefaultProfileState::Unsynced { .. } | DefaultProfileState::Synced { .. } => {}
             }
         }
         log::info!("Updated profile id mapping after creating a new execution profile");

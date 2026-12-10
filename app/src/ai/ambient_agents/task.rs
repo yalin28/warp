@@ -1,5 +1,6 @@
 //! Ambient agent task types and utilities.
 
+#![allow(dead_code)]
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 #[cfg(not(target_family = "wasm"))]
 pub use cloud_object_models::HarnessModelConfig;

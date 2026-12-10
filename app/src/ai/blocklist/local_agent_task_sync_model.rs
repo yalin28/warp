@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 mod update_queue;
 
 use std::collections::HashMap;

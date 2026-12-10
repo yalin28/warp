@@ -1,6 +1,6 @@
 //! Stream-based API for spawning and monitoring ambient agents.
 #![cfg_attr(target_family = "wasm", expect(dead_code))]
-
+#![allow(dead_code)]
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;

@@ -1,5 +1,6 @@
 //! Runtime-global state machine for the single per-runtime video recording.
 
+#![allow(dead_code)]
 use std::mem;
 use std::path::Path;
 use std::time::Duration;

@@ -12,6 +12,7 @@
 //! does not manage credentials centrally has no `team_byo` to enforce, so members fall back to the
 //! plan's own BYO entitlement.
 
+#![allow(dead_code)]
 use std::rc::Rc;
 
 use regex::Regex;
