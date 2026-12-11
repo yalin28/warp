@@ -44,12 +44,12 @@ use super::common::{
     render_text_sections,
 };
 use super::imported_comments::render_imported_comments;
-use super::todos::{render_completed_todo_items, render_todos};
 use super::{
     CONTENT_HORIZONTAL_PADDING, CONTENT_ITEM_VERTICAL_MARGIN, WithContentItemSpacing,
     add_highlights_to_rich_text, orchestration, render_autonomy_checkbox_setting_speedbump_footer,
     render_citation_chips,
 };
+use crate::FeatureFlag;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::comment::ReviewComment;
 use crate::ai::agent::conversation::{RecordingSpanInfo, RecordingSpanStatus};
@@ -61,7 +61,7 @@ use crate::ai::agent::{
     AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, CancellationOutcome, MessageId,
     ReadFilesFailedFile, ReadFilesRequest, ReadFilesResult, RequestCommandOutputResult,
     StartRecordingResult, StopRecordingResult, SubagentCall, SubagentType,
-    SuggestNewConversationResult, SummarizationType, TodoOperation, UploadArtifactResult,
+    SuggestNewConversationResult, SummarizationType, UploadArtifactResult,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
@@ -74,7 +74,7 @@ use crate::ai::blocklist::block::view_impl::common::{
 use crate::ai::blocklist::block::{
     AIBlock, AIBlockAction, AIBlockStateHandles, ActionButtons, AutonomySettingSpeedbump,
     CollapsibleElementState, CollapsibleExpansionState, EmbeddedCodeEditorView, FinishReason,
-    ImportedCommentGroup, RequestedEdit, TextLocation, TodoListElementState,
+    ImportedCommentGroup, RequestedEdit, TextLocation,
 };
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::ai::blocklist::inline_action::aws_bedrock_credentials_error::AwsBedrockCredentialsErrorView;
@@ -122,7 +122,6 @@ use crate::view_components::action_button::ActionButton;
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, RenderCompactibleActionButton, SMALL_SIZE_SWITCH_THRESHOLD,
 };
-use crate::{AIAgentTodoList, FeatureFlag};
 
 const BLOCKED_ACTION_MESSAGE_FOR_UPLOADING_ARTIFACT: &str = "Grant access to upload this artifact?";
 
@@ -149,7 +148,6 @@ pub(crate) struct Props<'a> {
     pub(super) requested_edits: &'a IndexMap<AIAgentActionId, RequestedEdit>,
     pub(super) unit_test_suggestions:
         &'a HashMap<AIAgentActionId, ViewHandle<SuggestedUnitTestsView>>,
-    pub(super) todo_list_states: &'a HashMap<MessageId, TodoListElementState>,
     pub(super) collapsible_block_states: &'a HashMap<MessageId, CollapsibleElementState>,
     pub(crate) is_selecting_text: bool,
     pub(super) is_ai_input_enabled: bool,
@@ -163,7 +161,6 @@ pub(crate) struct Props<'a> {
     pub(super) web_fetch_views: &'a HashMap<MessageId, ViewHandle<WebFetchView>>,
     pub(super) review_changes_button: &'a ViewHandle<ActionButton>,
     pub(super) open_all_comments_button: &'a ViewHandle<ActionButton>,
-    pub(super) current_todo_list: Option<&'a AIAgentTodoList>,
     pub(super) has_accepted_edits: bool,
     pub(super) finish_reason: Option<&'a FinishReason>,
     pub(super) shared_session_status: &'a SharedSessionStatus,
@@ -654,32 +651,7 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                     .add_child(render_comment_addressed_header(comment, app));
                             }
                         }
-                        AIAgentOutputMessageType::TodoOperation(todo) => match todo {
-                            TodoOperation::UpdateTodos { todos } if !todos.is_empty() => {
-                                if let Some(conversation) = props.model.conversation(app)
-                                    && let Some(state) =
-                                        props.todo_list_states.get(&output_message.id)
-                                {
-                                    output_items.add_child(render_todos(
-                                        &output_message.id,
-                                        todos,
-                                        conversation,
-                                        state,
-                                        app,
-                                    ));
-                                }
-                            }
-                            TodoOperation::MarkAsCompleted { completed_todos } => {
-                                if let Some(completed_text) = render_completed_todo_items(
-                                    completed_todos,
-                                    props.current_todo_list,
-                                    app,
-                                ) {
-                                    output_items.add_child(completed_text);
-                                }
-                            }
-                            _ => (),
-                        },
+                        AIAgentOutputMessageType::TodoOperation(_) => {}
                         AIAgentOutputMessageType::Action(AIAgentAction {
                             action:
                                 AIAgentActionType::SuggestPrompt(

@@ -94,7 +94,7 @@ use crate::ai::agent::{
     CreateDocumentsRequest, CreateDocumentsResult, DocumentToCreate, EditDocumentsResult,
     MessageId, PassiveSuggestionTrigger, ProgrammingLanguage, RenderableAIError,
     RequestCommandOutputResult, RequestFileEditsResult, ServerOutputId, SubagentCall, SubagentType,
-    SuggestPromptRequest, SuggestPromptResult, SummarizationType, TodoOperation,
+    SuggestPromptRequest, SuggestPromptResult, SummarizationType,
 };
 use crate::ai::agent_conversations_model::{AgentConversationsModel, AgentConversationsModelEvent};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
@@ -186,8 +186,7 @@ use crate::workspace::{ForkAIConversationParams, ForkedConversationDestination, 
 use crate::workspaces::user_profiles::{UserProfileWithUID, UserProfiles};
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{
-    AIAgentTodoList, Appearance, FileEdit, LLMPreferences, PrivacySettings, ToastStack,
-    send_telemetry_from_ctx,
+    Appearance, FileEdit, LLMPreferences, PrivacySettings, ToastStack, send_telemetry_from_ctx,
 };
 
 /// The default display name used for the user if they have no associated display name.
@@ -537,22 +536,6 @@ pub enum AutonomySettingSpeedbump {
         /// Set at render-time.
         shown: Arc<Mutex<bool>>,
     },
-}
-
-/// State for the todo list preview element in the AI block.
-/// Displayed whenever an agent creates a todo list.
-struct TodoListElementState {
-    header_toggle_mouse_state: MouseStateHandle,
-    is_expanded: bool,
-}
-
-impl Default for TodoListElementState {
-    fn default() -> Self {
-        Self {
-            header_toggle_mouse_state: MouseStateHandle::new(Default::default()),
-            is_expanded: true,
-        }
-    }
 }
 
 pub(super) struct ImportedCommentElementState {
@@ -924,9 +907,6 @@ pub struct AIBlock {
 
     /// Map from web fetch message IDs to their view handles.
     web_fetch_views: HashMap<MessageId, ViewHandle<WebFetchView>>,
-
-    /// Map from todo list IDs to their states.
-    todo_list_states: HashMap<MessageId, TodoListElementState>,
 
     comment_states: HashMap<CommentId, CommentElementState>,
 
@@ -1437,7 +1417,6 @@ impl AIBlock {
             requested_commands: Default::default(),
             requested_mcp_tools: Default::default(),
             requested_edits: Default::default(),
-            todo_list_states: Default::default(),
             comment_states,
             collapsible_block_states: Default::default(),
             unit_tests_suggestions: Default::default(),
@@ -1891,15 +1870,6 @@ impl AIBlock {
     }
 
     fn handle_updated_output(&mut self, output: &AIAgentOutput, ctx: &mut ViewContext<Self>) {
-        // Ensure ui state handles are initialized for todo operation output messages.
-        for message in &output.messages {
-            if let AIAgentOutputMessageType::TodoOperation(TodoOperation::UpdateTodos { .. }) =
-                &message.message
-            {
-                self.todo_list_states.entry(message.id.clone()).or_default();
-            }
-        }
-
         let has_recording_related_actions = output.actions().any(|action| {
             matches!(
                 &action.action,
@@ -2928,14 +2898,6 @@ impl AIBlock {
                 });
             }
         }
-    }
-
-    pub fn current_todo_list<'a>(&'a self, app: &'a AppContext) -> Option<&'a AIAgentTodoList> {
-        self.model.conversation_id(app).and_then(|id| {
-            BlocklistAIHistoryModel::as_ref(app)
-                .conversation(&id)
-                .and_then(|conversation| conversation.active_todo_list())
-        })
     }
 
     fn enable_autoexecute_override(&mut self, ctx: &mut ViewContext<Self>) {
@@ -5688,7 +5650,6 @@ pub enum AIBlockAction {
     OpenCodeInWarp {
         source: CodeSource,
     },
-    ToggleTodoListExpanded(MessageId),
     ToggleCollapsibleBlockExpanded(MessageId),
     SetCollapsibleBlockPinnedToBottom {
         message_id: MessageId,
@@ -6191,11 +6152,6 @@ impl TypedActionView for AIBlock {
                         .open_file_layout
                         .value();
                     ctx.emit(open_code_action_event(source, layout));
-                }
-            }
-            AIBlockAction::ToggleTodoListExpanded(id) => {
-                if let Some(state) = self.todo_list_states.get_mut(id) {
-                    state.is_expanded = !state.is_expanded;
                 }
             }
             AIBlockAction::ToggleCollapsibleBlockExpanded(id) => {
