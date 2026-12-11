@@ -11,6 +11,8 @@ use warpui::{
     View, ViewContext, ViewHandle,
 };
 
+#[cfg(feature = "integration_tests")]
+use super::ContextChipKind;
 use super::display_chip::{DisplayChip, DisplayChipConfig, PromptDisplayChipEvent};
 use super::prompt_type::PromptType;
 use super::{ChipResult, git_line_changes_from_chips};

@@ -2060,9 +2060,7 @@ pub(crate) fn initialize_app(
             time_of_next_force_object_refresh,
         )
     });
-    if !FeatureFlag::WarpLite.is_enabled() {
-        ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
-    }
+    ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
 
     let unsynced_actions: Vec<(CloudObjectTypeAndId, ObjectAction)> = object_actions
         .iter()
@@ -2213,10 +2211,8 @@ pub(crate) fn initialize_app(
         // CloudViewModel subscribes to UpdateManager so that it can be notified when objects are
         // created on the server.
         ctx.add_singleton_model(CloudViewModel::new);
-
-        // AIDocumentModel subscribes to UpdateManager so that it can be notified when notebooks are created on the server.
-        ctx.add_singleton_model(AIDocumentModel::new);
     }
+    ctx.add_singleton_model(AIDocumentModel::new);
     // Terminal panes subscribe to this model. Warp Lite constructs an empty
     // model that does not poll or sync conversations.
     ctx.add_singleton_model(AgentConversationsModel::new);

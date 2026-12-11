@@ -1,8 +1,7 @@
 use instant::Instant;
-use warp::tui_export::{
-    BlocklistAIHistoryModel, CloudAgentStartupAuthFlow, CloudAgentStartupPresentation,
-    ConversationStatus, loaded_subtree_rollup,
-};
+use warp::tui_export::{BlocklistAIHistoryModel, ConversationStatus, loaded_subtree_rollup};
+#[cfg(test)]
+use warp::tui_export::{CloudAgentStartupAuthFlow, CloudAgentStartupPresentation};
 use warp_errors::report_error;
 use warpui::SingletonEntity as _;
 use warpui_core::r#async::Timer;
@@ -230,6 +229,7 @@ impl TuiCloudRunView {
     fn display_state(&self, ctx: &AppContext) -> CloudRunDisplayState {
         let state = self.state.as_ref(ctx);
         match state.startup() {
+            #[cfg(test)]
             TuiCloudRunStartup::Dispatching => CloudRunDisplayState {
                 status: ConversationStatus::InProgress,
                 status_label: "Starting cloud run…".to_string(),
@@ -237,6 +237,7 @@ impl TuiCloudRunView {
                 link_instruction: None,
                 link_url: None,
             },
+            #[cfg(test)]
             TuiCloudRunStartup::Blocked(blocker) => {
                 let presentation = CloudAgentStartupPresentation::github_auth(
                     blocker.primary_url(),
@@ -250,16 +251,6 @@ impl TuiCloudRunView {
                     detail: Some(presentation.detail),
                     link_instruction: Some("to authenticate or click the link below"),
                     link_url: presentation.primary_url,
-                }
-            }
-            TuiCloudRunStartup::Failed(failure) => {
-                let presentation = CloudAgentStartupPresentation::failure(failure.message());
-                CloudRunDisplayState {
-                    status: ConversationStatus::Error,
-                    status_label: presentation.title.to_string(),
-                    detail: Some(presentation.detail),
-                    link_instruction: None,
-                    link_url: None,
                 }
             }
             TuiCloudRunStartup::Spawned => {

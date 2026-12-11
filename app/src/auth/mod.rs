@@ -2,7 +2,7 @@ pub mod auth_manager;
 mod user_properties;
 pub use auth_manager::AuthManager;
 pub use auth_state::AuthStateProvider;
-#[cfg(feature = "tui")]
+#[cfg(all(test, feature = "tui"))]
 use url::Url;
 pub use user_uid::UserUid;
 #[cfg(any(test, feature = "tui"))]
@@ -26,7 +26,7 @@ pub fn web_logout_url() -> String {
 /// TUI logout only continues to the same Warp web origin's device page. This
 /// keeps the logout endpoint from becoming an open redirect if an unexpected
 /// device-authorization response reaches the client.
-#[cfg(feature = "tui")]
+#[cfg(all(test, feature = "tui"))]
 pub fn web_logout_url_with_continue(continue_url: &str) -> Option<String> {
     let mut logout_url =
         Url::parse(&web_logout_url()).expect("configured Warp web logout URL must be valid");

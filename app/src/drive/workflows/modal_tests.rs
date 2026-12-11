@@ -39,7 +39,7 @@ fn initialize_app(app: &mut App) {
 
 fn create_modal(app: &mut App) -> ViewHandle<WorkflowModal> {
     initialize_app(app);
-    let (_, modal_view) = app.add_window(WindowStyle::NotStealFocus, |ctx| WorkflowModal::new(ctx));
+    let (_, modal_view) = app.add_window(WindowStyle::NotStealFocus, WorkflowModal::new);
 
     modal_view
 }

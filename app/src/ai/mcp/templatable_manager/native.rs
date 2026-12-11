@@ -38,6 +38,8 @@ use crate::ai::mcp::{
     TemplatableMCPServerInstallation, TransportType, builtin, logs,
 };
 use crate::auth::AuthStateProvider;
+#[cfg(feature = "tui")]
+use crate::auth::UserUid;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::{
@@ -57,6 +59,8 @@ use crate::server::telemetry::{
 use crate::settings::AISettings;
 use crate::view_components::DismissibleToast;
 use crate::workspace::ToastStack;
+#[cfg(feature = "tui")]
+use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::{GlobalResourceHandlesProvider, send_telemetry_from_ctx};
 
@@ -509,6 +513,21 @@ impl TemplatableMCPServerManager {
         uuid: Uuid,
     ) -> Option<&CloudTemplatableMCPServer> {
         self.cloud_templatable_mcp_servers.get(&uuid)
+    }
+
+    #[cfg(feature = "tui")]
+    pub fn is_server_template_shared(&self, template_uuid: Uuid, ctx: &AppContext) -> bool {
+        self.get_cloud_templatable_mcp_server(template_uuid)
+            .is_some_and(|template| {
+                matches!(template.space(ctx), Space::Team { .. } | Space::Shared)
+            })
+    }
+
+    #[cfg(feature = "tui")]
+    pub fn get_creator(&self, template_uuid: Uuid, ctx: &AppContext) -> Option<String> {
+        let template = self.get_cloud_templatable_mcp_server(template_uuid)?;
+        let uid = template.metadata().creator_uid.as_ref()?;
+        UserProfiles::as_ref(ctx).displayable_identifier_for_uid(UserUid::new(uid))
     }
 
     /// Gets a TemplatableMCPServer by its UUID.

@@ -53,7 +53,7 @@ use crate::cloud_object::{
     ServerMetadata, ServerPermissions, ServerPreference, ServerScheduledAmbientAgent,
     ServerTemplatableMCPServer, ServerWorkflowEnum, Space,
 };
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 use crate::cloud_object::{
     CloudObjectLocation, CreateCloudObjectResult, CreateObjectRequest, ObjectType,
 };
@@ -64,7 +64,7 @@ use crate::drive::drive_helpers::{
     is_feature_gated_anonymous_user_past_workflow_limit,
 };
 use crate::drive::folders::CloudFolderModel;
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 use crate::drive::folders::FolderId;
 use crate::drive::sharing::SharingAccessLevel;
 use crate::env_vars::{CloudEnvVarCollectionModel, EnvVarCollection};
@@ -84,7 +84,7 @@ use crate::server::sync_queue::{
 };
 use crate::settings::cloud_preferences::Preference;
 use crate::workflows::workflow::Workflow;
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 use crate::workflows::workflow_enum::CloudWorkflowEnum;
 use crate::workflows::workflow_enum::{CloudWorkflowEnumModel, WorkflowEnum};
 use crate::workflows::{CloudWorkflowModel, WorkflowId};
@@ -119,9 +119,9 @@ pub enum ObjectOperation {
         initiated_by: InitiatedBy,
     },
     Update,
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     MoveToFolder,
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     MoveToDrive,
     Trash,
     #[allow(dead_code)]
@@ -1971,7 +1971,7 @@ impl UpdateManager {
     /// the move, we persist the changes in sqlite. Otherwise, we revert
     /// the optimistic in-memory update we made earlier to indicate that the
     /// move failed.
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn move_object_to_folder(
         &mut self,
@@ -2081,7 +2081,7 @@ impl UpdateManager {
         self.spawned_futures.push(future.future_id());
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     fn move_object_to_drive_failed(
         server_id: ServerId,
         current_folder: Option<SyncId>,
@@ -2138,7 +2138,7 @@ impl UpdateManager {
     /// If the server accepts  the move, we persist the changes in sqlite.
     /// Otherwise, we revert the optimistic in-memory update we made earlier
     /// to indicate that the move failed.
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn move_object_to_drive(
         &mut self,
@@ -2720,7 +2720,7 @@ impl UpdateManager {
 
     /// Given a workflow_id and a destination drive, make a copy of all referenced workflow enums in the destination drive.
     /// Returns the original workflow object if it was modified (in case a future revert is needed), otherwise returns None.
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     fn copy_workflow_enums_to_drive(
         &mut self,
         server_id: ServerId,
@@ -2781,7 +2781,7 @@ impl UpdateManager {
     }
 
     /// If an ownership transfer fails, revert the workflow to reference the pre-transition workflow enums
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     fn revert_workflow_on_failed_move(
         &mut self,
         server_id: ServerId,
@@ -2799,7 +2799,7 @@ impl UpdateManager {
 
     // This method moves an object from its current location to a new location.
     // Since moving is an online-only operation, this operation does NOT go through the sync queue.
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn move_object_to_location(
         &mut self,
         object_id: CloudObjectTypeAndId,
@@ -3100,7 +3100,7 @@ impl UpdateManager {
         );
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn delete_ai_execution_profile(
         &mut self,
         ai_execution_profile_id: SyncId,
@@ -3447,7 +3447,7 @@ impl UpdateManager {
         });
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     /// Create a new cloud object as an online-only operation.
     ///
     /// This is intended for creating objects where the caller will await completion and

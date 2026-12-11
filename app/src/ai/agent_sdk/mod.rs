@@ -5,5 +5,3 @@ pub(crate) mod driver;
 #[cfg(test)]
 pub(crate) mod retry;
 pub(crate) mod setup_observability;
-#[cfg(test)]
-mod test_support;

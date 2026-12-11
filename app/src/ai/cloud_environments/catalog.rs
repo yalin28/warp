@@ -1,6 +1,7 @@
 //! Shared projection of cloud environments for GUI and TUI consumers.
 
 use settings::Setting as _;
+use warp_core::features::FeatureFlag;
 use warp_errors::report_if_error;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity as _};
 
@@ -32,6 +33,13 @@ pub struct CloudEnvironmentCatalog {
 
 impl CloudEnvironmentCatalog {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return Self {
+                environments: Vec::new(),
+                orchestration_default_environment_id: None,
+            };
+        }
+
         ctx.subscribe_to_model(&CloudModel::handle(ctx), |catalog, _, event, ctx| {
             match event {
                 // `CloudModel::create_object` emits before inserting. Defer the

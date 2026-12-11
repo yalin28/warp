@@ -19,7 +19,7 @@ use warp::tui_export::{
     AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentExchangeId,
     AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, AIAgentTodo, AIBlockModel,
     AIBlockModelHelper, AIBlockOutputStatus, AIConversationId, AuthStateProvider, BlockId,
-    BlocklistAIActionEvent, BlocklistAIActionModel, BlocklistAIHistoryModel, CancellationReason,
+    BlocklistAIActionEvent, BlocklistAIActionModel, BlocklistAIHistoryModel,
     FAILED_OUTPUT_USAGE_NOTICE_TEXT, FailedOutputPresentation, MessageId, ModelEvent,
     ModelEventDispatcher, ReceivedMessageDisplay, RenderableAIError, SummarizationType,
     TelemetryEvent, TerminalModel, TodoOperation, TodoStatus, TuiOnboardingMarker,
@@ -865,20 +865,6 @@ impl TuiAIBlock {
             ctx.emit(TuiAIBlockEvent::BlockingStateChanged);
         }
         materialized_active_blocker
-    }
-
-    /// Cancels a pending or running action as manually cancelled — the
-    /// TUI counterpart of the GUI `AIBlock::cancel_action` reject path.
-    fn cancel_action(&self, action_id: &AIAgentActionId, ctx: &mut ViewContext<Self>) {
-        let conversation_id = self.conversation_id;
-        self.action_model.update(ctx, |action_model, ctx| {
-            action_model.cancel_action_with_id(
-                conversation_id,
-                action_id,
-                CancellationReason::ManuallyCancelled,
-                ctx,
-            );
-        });
     }
 
     /// The front-of-queue blocking interaction owned by this block, if any:

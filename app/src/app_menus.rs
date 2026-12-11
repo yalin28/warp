@@ -22,6 +22,7 @@ use warpui::{AppContext, SingletonEntity};
 use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::default_terminal::DefaultTerminal;
 use crate::features::{FeatureFlag, runtime_flags_menu_items};
+use crate::localization;
 use crate::root_view::OpenLaunchConfigArg;
 use crate::server::telemetry::LaunchConfigUiLocation;
 use crate::settings::{BlockVisibilitySettings, DebugSettings, SelectionSettings};
@@ -33,7 +34,6 @@ use crate::user_config::WarpConfig;
 use crate::util::bindings::{self, CustomAction, trigger_to_keystroke};
 use crate::util::links;
 use crate::workspace::sync_inputs::SyncedInputState;
-use crate::{auth, localization};
 
 type CheckmarkStatusGetter = dyn 'static + Fn(&mut AppContext) -> bool;
 
@@ -178,13 +178,6 @@ fn make_new_app_menu(ctx: &AppContext) -> Menu {
         None,
         preferences_menu_items,
     )));
-
-    if FeatureFlag::Changelog.is_enabled() {
-        menu_items.push(updateable_custom_item_without_checkmark(
-            CustomAction::ViewChangelog,
-            ctx,
-        ));
-    }
 
     #[cfg(target_os = "macos")]
     {
@@ -545,16 +538,6 @@ fn make_new_blocks_menu(ctx: &AppContext) -> Menu {
         ctx,
     ));
     items.push(MenuItem::Separator);
-    items.push(updateable_custom_item_without_checkmark(
-        CustomAction::CreateBlockPermalink,
-        ctx,
-    ));
-    if !FeatureFlag::WarpLite.is_enabled() {
-        items.push(non_updateable_custom_item(
-            CustomAction::ViewSharedBlocks,
-            ctx,
-        ));
-    }
     items.extend([
         updateable_custom_item_without_checkmark(CustomAction::ToggleBookmarkBlock, ctx),
         updateable_custom_item_without_checkmark(CustomAction::FindWithinBlock, ctx),
@@ -604,12 +587,6 @@ fn make_new_drive_menu(ctx: &AppContext) -> Menu {
         CustomAction::SearchDrive,
         ctx,
     ));
-    if !FeatureFlag::WarpLite.is_enabled() {
-        items.push(updateable_custom_item_without_checkmark(
-            CustomAction::OpenTeamSettings,
-            ctx,
-        ));
-    }
     items.push(updateable_custom_item_without_checkmark(
         CustomAction::OpenMCPServerCollection,
         ctx,

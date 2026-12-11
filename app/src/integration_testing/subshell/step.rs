@@ -5,7 +5,6 @@ use warpui::async_assert_eq;
 use warpui::integration::{AssertionOutcome, TestStep};
 
 use super::util::{remote_server_ssh_command, remote_server_user_host, ssh_command, user_host};
-use crate::integration_testing::step::assert_no_pending_model_events;
 use crate::integration_testing::terminal::util::ExpectedExitStatus;
 use crate::integration_testing::terminal::{
     assert_long_running_block_executing_for_single_terminal_in_tab,

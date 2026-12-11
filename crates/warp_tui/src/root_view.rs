@@ -106,6 +106,7 @@ impl RootTuiView {
             .and_then(|stored| serde_json::from_str::<ServerId>(&stored).ok())
     }
 
+    #[cfg(test)]
     fn store_last_team_uid(team_uid: ServerId, ctx: &AppContext) {
         let Ok(serialized) = serde_json::to_string(&team_uid) else {
             return;

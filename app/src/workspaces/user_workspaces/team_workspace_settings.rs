@@ -15,7 +15,7 @@
 use std::rc::Rc;
 
 use regex::Regex;
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 use warpui::ViewContext;
 #[cfg(test)]
 use warpui::WindowId;
@@ -33,17 +33,10 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// Reads a [`TeamContextForOperation`] or [`TeamContext`]'s team.
+/// Reads the team associated with a scoped workspace operation.
 ///
-/// Either of [`TeamContextForOperation`] or [`TeamContext`] is the "key" external
-/// modules use to obtain a team-level setting. The only external modules can obtain
-/// this "key" is by exchanging a ViewContext or a ViewHandle for one. Once minted,
-/// both [`TeamContextForOperation`] or [`TeamContext`] cannot be copied, cloned, or
-/// moved. This ensures that the external operations which need TeamScopes (i.e. to
-/// exchange for a team setting) is scoped to the view (and therefore team-scoped
-/// window) that started the operation. External callers shouldn't copy a TeamContext
-/// to a Singleton model for example, risking leaking that TeamContext / team info to
-/// a different window with another team.
+/// A [`TeamContext`] associates a settings read with the view that started it, so team settings
+/// stay scoped to that view's window.
 ///
 /// Sealed: only this module implements [`sealed::Sealed`], so a scope can never be minted
 /// outside [`UserWorkspaces`].
@@ -52,15 +45,15 @@ pub trait TeamScope: sealed::Sealed {
     fn team_uid(&self) -> Option<ServerId>;
 }
 
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 pub(crate) struct TeamContextForOperation {
     team_uid: Option<ServerId>,
 }
 
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 impl sealed::Sealed for TeamContextForOperation {}
 
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 impl TeamScope for TeamContextForOperation {
     fn team_uid(&self) -> Option<ServerId> {
         self.team_uid
@@ -114,7 +107,7 @@ impl UserWorkspaces {
     /// [`TeamContextForOperation`]. This is the only way application code mints one. Always
     /// succeeds -- a window with no team selected still yields a scope, just one whose
     /// `team_uid()` is `None`; see [`TeamScope`]'s contract for what that means to a getter.
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub(crate) fn team_context_for_operation<T: Entity>(
         &self,
         ctx: &ViewContext<T>,

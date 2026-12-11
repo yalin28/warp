@@ -1,7 +1,7 @@
 //! Authenticated terminal-session TUI surface.
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -291,7 +291,6 @@ pub(crate) enum TuiTerminalSessionEvent {
     Resize(SizeUpdate),
     StartAgentConversation {
         request: Box<StartAgentRequest>,
-        working_directory: Option<PathBuf>,
     },
     CleanupFailedChildLaunch {
         conversation_id: AIConversationId,
@@ -1489,11 +1488,10 @@ impl TuiTerminalSessionView {
         });
         let start_agent_executor = action_model.as_ref(ctx).start_agent_executor(ctx);
 
-        ctx.subscribe_to_model(&start_agent_executor, |view, _, event, ctx| match event {
+        ctx.subscribe_to_model(&start_agent_executor, |_, _, event, ctx| match event {
             StartAgentExecutorEvent::CreateAgent(request) => {
                 ctx.emit(TuiTerminalSessionEvent::StartAgentConversation {
                     request: request.clone(),
-                    working_directory: view.current_working_directory(ctx).map(PathBuf::from),
                 });
             }
             StartAgentExecutorEvent::CleanupFailedChildLaunch { conversation_id } => {
@@ -2283,21 +2281,6 @@ impl TuiTerminalSessionView {
         self.cli_agent_osc_event_publisher = Some(publisher);
     }
 
-    /// Starts the first request for a child conversation hosted by this
-    /// background session.
-    pub(crate) fn start_orchestrated_child(
-        &mut self,
-        task_id: warp::tui_export::AmbientAgentTaskId,
-        prompt: String,
-        conversation_id: AIConversationId,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.ai_controller.update(ctx, |controller, ctx| {
-            controller.set_ambient_agent_task_id(Some(task_id), ctx);
-            controller.send_agent_query_in_conversation(prompt, conversation_id, ctx);
-        });
-    }
-
     /// Restores a child conversation's persisted transcript onto this fresh
     /// background child surface.
     ///
@@ -2699,16 +2682,7 @@ impl TuiTerminalSessionView {
                     .finish()
             };
             content = content.child(wrapped_menu);
-        } else {
-            let border_style = if self.api_keys_menu.as_ref(ctx).uses_credential_border(ctx) {
-                builder.credential_entry_accent_style()
-            } else if self.is_shell_mode(ctx) {
-                builder.shell_mode_accent_style()
-            } else {
-                builder.accent_border_style()
-            };
-            bordered_input(&self.input_view, border_style)
-        };
+        }
         let input = {
             let border_style = if self.api_keys_menu.as_ref(ctx).uses_credential_border(ctx) {
                 builder.credential_entry_accent_style()

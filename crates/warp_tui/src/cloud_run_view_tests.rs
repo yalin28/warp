@@ -1,7 +1,5 @@
 use warp::appearance::Appearance;
-use warp::tui_export::{
-    AmbientAgentTaskId, BlocklistAIHistoryModel, CloudAgentStartupBlocker, ConversationStatus,
-};
+use warp::tui_export::{BlocklistAIHistoryModel, CloudAgentStartupBlocker, ConversationStatus};
 use warpui::platform::WindowStyle;
 use warpui::{AddWindowOptions, SingletonEntity as _};
 use warpui_core::elements::tui::{Modifier, TuiBufferExt, TuiRect};
@@ -15,7 +13,6 @@ use crate::test_fixtures::TestHostView;
 use crate::tui_builder::TuiUiBuilder;
 
 const RUN_URL: &str = "https://oz.staging.warp.dev/runs/019f71ef-6285-7480-90f6-3ad84d8e0d1e";
-const TASK_ID: &str = "11111111-1111-1111-1111-111111111111";
 
 #[test]
 fn lightweight_cloud_view_renders_startup_and_blocker_without_terminal_state() {
@@ -124,14 +121,7 @@ fn spawned_cloud_view_matches_figma_in_progress_and_succeeded_states() {
                 });
             state.update(ctx, |state, ctx| {
                 state.set_conversation_id(conversation_id, ctx);
-                state.set_spawned(
-                    TASK_ID
-                        .parse::<AmbientAgentTaskId>()
-                        .expect("hardcoded task id parses"),
-                    "019f71ef-6285-7480-90f6-3ad84d8e0d1e".to_string(),
-                    RUN_URL.to_string(),
-                    ctx,
-                );
+                state.set_spawned(RUN_URL.to_string(), ctx);
             });
             conversation_id
         });
@@ -262,14 +252,7 @@ fn cloud_child_first_interrupt_arms_kill_window_not_exit_window() {
                 });
             state.update(ctx, |state, ctx| {
                 state.set_conversation_id(conversation_id, ctx);
-                state.set_spawned(
-                    TASK_ID
-                        .parse::<AmbientAgentTaskId>()
-                        .expect("hardcoded task id parses"),
-                    "019f71ef-6285-7480-90f6-3ad84d8e0d1e".to_string(),
-                    RUN_URL.to_string(),
-                    ctx,
-                );
+                state.set_spawned(RUN_URL.to_string(), ctx);
             });
             conversation_id
         });

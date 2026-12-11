@@ -118,6 +118,11 @@ impl MCPGalleryManager {
         self.gallery_items.values().cloned().collect()
     }
 
+    #[cfg(feature = "tui")]
+    pub fn get_templatable_mcp_server(&self, gallery_uuid: Uuid) -> Option<&TemplatableMCPServer> {
+        self.templatable_mcp_servers.get(&gallery_uuid)
+    }
+
     /// Update gallery items from the server response
     pub fn update_gallery_items(
         &mut self,

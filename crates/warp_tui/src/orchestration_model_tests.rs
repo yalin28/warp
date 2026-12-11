@@ -118,15 +118,27 @@ fn add_remote_child_session(
     let surface_id = child.session_id.surface_id();
     let cloud_run_state = child.cloud_run_state.clone();
     let conversation_id = app.update(|ctx| {
-        TuiOrchestrationModel::handle(ctx).update(ctx, |model, ctx| {
-            model.initialize_remote_child_session(
-                &child,
-                request,
+        let conversation_id = BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+            let conversation_id = history.start_new_child_conversation(
+                surface_id,
                 display_name,
-                orchestration_harness,
+                request.parent_conversation_id,
+                Some(orchestration_harness),
+                true,
                 ctx,
-            )
-        })
+            );
+            history.set_active_conversation_id(conversation_id, surface_id, ctx);
+            conversation_id
+        });
+        cloud_run_state.update(ctx, |state, ctx| {
+            state.set_conversation_id(conversation_id, ctx)
+        });
+        TuiOrchestrationModel::handle(ctx).update(ctx, |model, _| {
+            model
+                .child_session_by_conversation
+                .insert(conversation_id, child.session_id);
+        });
+        conversation_id
     });
     (conversation_id, surface_id, cloud_run_state)
 }

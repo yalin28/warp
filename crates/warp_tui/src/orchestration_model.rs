@@ -13,27 +13,23 @@
 //! Local and remote child-agent requests resolve with an explicit failure.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 
 use warp::tui_export::{
     AIConversation, AIConversationId, AgentRunDisplayStatus, AmbientAgentTaskId,
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, CloudConversationData, ConversationStatus,
     Harness, LoadedSubtreeRollup, OrchestrationEventStreamer, OrchestrationEventStreamerEvent,
     RenderableAIError, ServerApiProvider, StartAgentExecutionMode, StartAgentRequest,
-    aggregated_orchestrator_status, apply_child_agent_model_override,
-    child_conversations_in_pill_order, descendant_conversation_ids_in_spawn_order,
-    descendant_conversations_in_pill_order, inherit_child_agent_settings, loaded_subtree_rollup,
-    orchestration_root_conversation_id, register_agent_event_consumer,
+    aggregated_orchestrator_status, child_conversations_in_pill_order,
+    descendant_conversation_ids_in_spawn_order, descendant_conversations_in_pill_order,
+    loaded_subtree_rollup, orchestration_root_conversation_id, register_agent_event_consumer,
     unregister_agent_event_consumer,
 };
 use warp_core::features::FeatureFlag;
 use warpui::SingletonEntity;
-use warpui_core::{AppContext, Entity, EntityId, ModelContext, ModelHandle, ViewHandle};
+use warpui_core::{AppContext, Entity, EntityId, ModelContext, ModelHandle};
 
-use crate::cloud_run::TuiCloudRunState;
 use crate::session_registry::{TuiSessionId, TuiSessions};
 use crate::tab_bar::{TuiTabBarNavigationDirection, TuiTabBarPagingState};
-use crate::terminal_session_view::TuiTerminalSessionView;
 
 /// The main-tab label used for the orchestration tree root.
 pub(crate) const ORCHESTRATOR_TAB_LABEL: &str = "orchestrator";
@@ -108,14 +104,6 @@ pub(crate) struct TuiOrchestrationModel {
 }
 #[allow(clippy::enum_variant_names)]
 pub(crate) enum TuiOrchestrationEvent {
-    CreateLocalChildSession {
-        parent_session_id: TuiSessionId,
-        request: Box<StartAgentRequest>,
-        model_id: Option<String>,
-        working_directory: Option<PathBuf>,
-        task_id: warp::tui_export::AmbientAgentTaskId,
-        conversation_name: String,
-    },
     KillLocalChildSession {
         session_id: TuiSessionId,
         conversation_id: AIConversationId,
@@ -138,16 +126,6 @@ pub(crate) enum TuiOrchestrationEvent {
     RestoredRemoteChildStatusUpdated {
         conversation_id: AIConversationId,
     },
-}
-
-pub(crate) struct MaterializedLocalOzChildSession {
-    pub(crate) parent_session_id: TuiSessionId,
-    pub(crate) session_id: TuiSessionId,
-    pub(crate) session_view: ViewHandle<TuiTerminalSessionView>,
-    pub(crate) request: StartAgentRequest,
-    pub(crate) model_id: Option<String>,
-    pub(crate) task_id: warp::tui_export::AmbientAgentTaskId,
-    pub(crate) conversation_name: String,
 }
 
 impl Entity for TuiOrchestrationModel {
@@ -544,60 +522,6 @@ impl TuiOrchestrationModel {
         BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
             history.update_conversation_status(child.1, child.0, status.clone(), ctx);
         });
-    }
-
-    /// Registers a materialized background session and child conversation for
-    /// a prepared task, then sends the child's first prompt.
-    pub(crate) fn register_local_oz_child_session(
-        &mut self,
-        child: MaterializedLocalOzChildSession,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let MaterializedLocalOzChildSession {
-            parent_session_id,
-            session_id,
-            session_view,
-            request,
-            model_id,
-            task_id,
-            conversation_name,
-        } = child;
-        let child_surface_id = session_id.surface_id();
-
-        let parent_surface_id = parent_session_id.surface_id();
-        inherit_child_agent_settings(parent_surface_id, child_surface_id, ctx);
-        apply_child_agent_model_override(child_surface_id, model_id.as_deref(), ctx);
-
-        let conversation_id = BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
-            let conversation_id = history.start_new_child_conversation(
-                child_surface_id,
-                conversation_name,
-                request.parent_conversation_id,
-                Some(Harness::Oz),
-                false,
-                ctx,
-            );
-            // Stamp the task id before completing the request so the
-            // executor and the local task-status sync see it immediately.
-            if let Some(conversation) = history.conversation_mut(&conversation_id) {
-                conversation.set_task_id(task_id);
-            }
-            history.set_active_conversation_id(conversation_id, child_surface_id, ctx);
-            history.record_new_conversation_request_complete(request.id, conversation_id, ctx);
-            conversation_id
-        });
-
-        self.register_event_consumer(parent_session_id, request.parent_conversation_id, ctx);
-        self.register_event_consumer(session_id, conversation_id, ctx);
-
-        let prompt = request.prompt;
-        session_view.update(ctx, |view, ctx| {
-            view.start_orchestrated_child(task_id, prompt, conversation_id, ctx);
-        });
-
-        self.child_session_by_conversation
-            .insert(conversation_id, session_id);
-        ctx.notify();
     }
 
     /// Restores retained TUI sessions for every supported, locally-known

@@ -7,7 +7,7 @@ use anyhow::Context as _;
 #[cfg(not(feature = "agent_mode_evals"))]
 use indexmap::IndexMap;
 use settings::Setting as _;
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 use uuid::Uuid;
 use warp_core::channel::ChannelState;
 use warp_core::features::FeatureFlag;
@@ -32,7 +32,7 @@ use crate::cloud_object::{CloudObject as _, GenericStringObjectFormat, JsonObjec
 use crate::drive::CloudObjectTypeAndId;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::{ClientId, SyncId};
-#[cfg(any(test, feature = "integration_tests"))]
+#[cfg(test)]
 use crate::settings::AgentModeCommandExecutionPredicate;
 use crate::settings::cloud_preferences::CloudPreferencesSettings;
 use crate::settings::cloud_preferences_syncer::CloudPreferencesSyncer;
@@ -868,7 +868,7 @@ impl AIExecutionProfilesModel {
         Some(profile_id)
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn delete_profile(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1344,7 +1344,7 @@ impl AIExecutionProfilesModel {
         }
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn set_apply_code_diffs(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1453,7 +1453,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn set_mcp_permissions(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1515,7 +1515,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn add_to_command_allowlist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1571,7 +1571,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn add_to_command_denylist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1599,7 +1599,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn add_to_mcp_allowlist(
         &mut self,
         profile_id: &ExecutionProfileId,
@@ -1627,7 +1627,7 @@ impl AIExecutionProfilesModel {
         );
     }
 
-    #[cfg(any(test, feature = "integration_tests"))]
+    #[cfg(test)]
     pub fn add_to_mcp_denylist(
         &mut self,
         profile_id: &ExecutionProfileId,
