@@ -30,6 +30,7 @@ use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{AIExecutionProfile, CloudAIExecutionProfileModel};
+#[cfg(feature = "integration_tests")]
 use crate::ai::facts::{AIFact, CloudAIFactModel};
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::mcp::templatable::{CloudTemplatableMCPServerModel, TemplatableMCPServer};
@@ -3018,6 +3019,7 @@ impl UpdateManager {
         );
     }
 
+    #[cfg(feature = "integration_tests")]
     pub fn create_ai_fact(
         &mut self,
         ai_fact: AIFact,

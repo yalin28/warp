@@ -1970,7 +1970,6 @@ impl BlocklistAIController {
                 // Do not tie passive suggestion requests to the cloud agent task, since they are
                 // separate, read-only requests.
                 ambient_agent_task_id: None,
-                existing_suggestions: None,
             };
             (conversation_id, task_id, conversation_data)
         } else if !matches!(
@@ -1988,7 +1987,6 @@ impl BlocklistAIController {
                 // Do not tie passive suggestion requests to the cloud agent task, since they are
                 // separate, read-only requests.
                 ambient_agent_task_id: None,
-                existing_suggestions: None,
             };
             (conversation_id, task_id, conversation_data)
         } else {
@@ -2239,10 +2237,6 @@ impl BlocklistAIController {
             server_conversation_token: conversation_server_token,
             forked_from_conversation_token: conversation_forked_from_token,
             ambient_agent_task_id: self.ambient_agent_task_id,
-            existing_suggestions: history_model
-                .as_ref(ctx)
-                .existing_suggestions_for_conversation(conversation_id)
-                .cloned(),
         };
 
         // Log an error if tool call results do not have corresponding tool calls in task context

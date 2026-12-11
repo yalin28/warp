@@ -26,9 +26,6 @@ mod input_model;
 mod permissions;
 mod persistence;
 pub mod prompt;
-pub mod suggested_agent_mode_workflow_modal;
-pub mod suggested_rule_modal;
-mod suggestion_chip_view;
 pub mod summarization_cancel_dialog;
 pub(crate) mod telemetry;
 pub mod usage;
@@ -118,7 +115,6 @@ pub(crate) use queued_query::{
 };
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use queued_query::{QueuedQueryEvent, QueuedQueryModel};
-pub use suggestion_chip_view::*;
 pub use view_util::error_color;
 pub(crate) use view_util::{
     CLAUDE_ORANGE, ai_brand_color, ai_indicator_height, format_credits,
