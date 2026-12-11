@@ -11,7 +11,6 @@ use std::sync::Arc;
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
-use ai::document::{AIDocumentId, AIDocumentVersion};
 use chrono::{DateTime, Local};
 use parking_lot::FairMutex;
 use pathfinder_color::ColorU;
@@ -1411,7 +1410,6 @@ impl AgentInputFooter {
         self.cli_display_chips
             .iter()
             .find(|chip| chip.as_ref(app).chip_kind() == &chip_kind)
-            .filter(|chip| chip.as_ref(app).should_render(app))
             .map(|chip| ChildView::new(chip).finish())
     }
 
@@ -1815,7 +1813,6 @@ impl AgentInputFooter {
                 chips
                     .iter()
                     .find(|chip| chip.as_ref(app).chip_kind() == chip_kind)
-                    .filter(|chip| chip.as_ref(app).should_render(app))
                     .map(|chip| ChildView::new(chip).finish())
             }
             AgentToolbarItemKind::ModelSelector => {
@@ -2313,10 +2310,6 @@ pub enum AgentInputFooterEvent {
         initial_tab: InlineModelSelectorTab,
     },
     OpenCodeReview,
-    OpenAIDocument {
-        document_id: AIDocumentId,
-        document_version: AIDocumentVersion,
-    },
     ShowContextMenu {
         position: Vector2F,
     },

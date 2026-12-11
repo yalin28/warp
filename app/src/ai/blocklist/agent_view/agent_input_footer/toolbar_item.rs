@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use warpui::SingletonEntity;
 
 use super::editor::AgentToolbarEditorMode;
-use crate::context_chips::{ContextChipKind, agent_footer_available_chips, available_chips};
+use crate::context_chips::{ContextChipKind, available_chips};
 use crate::features::FeatureFlag;
 use crate::settings::{AISettings, CodeSettings};
 use crate::terminal::shared_session::SharedSessionStatus;
@@ -209,11 +209,7 @@ impl AgentToolbarItemKind {
 
     /// Default right-side items for the agent view footer.
     pub fn default_right() -> Vec<Self> {
-        let mut items = vec![
-            Self::ContextChip(ContextChipKind::AgentPlanAndTodoList),
-            Self::ContextWindowUsage,
-            Self::ModelSelector,
-        ];
+        let mut items = vec![Self::ContextWindowUsage, Self::ModelSelector];
         if FeatureFlag::CreatingSharedSessions.is_enabled()
             && FeatureFlag::HOARemoteControl.is_enabled()
         {
@@ -231,7 +227,7 @@ impl AgentToolbarItemKind {
 
     /// All items available for the agent view footer configurator.
     pub fn all_available() -> Vec<Self> {
-        let mut items: Vec<Self> = agent_footer_available_chips()
+        let mut items: Vec<Self> = available_chips()
             .into_iter()
             .map(Self::ContextChip)
             .collect();
