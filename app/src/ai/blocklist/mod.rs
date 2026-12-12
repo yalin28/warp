@@ -26,9 +26,6 @@ mod input_model;
 mod permissions;
 mod persistence;
 pub mod prompt;
-pub mod suggested_agent_mode_workflow_modal;
-pub mod suggested_rule_modal;
-mod suggestion_chip_view;
 pub mod summarization_cancel_dialog;
 pub(crate) mod telemetry;
 pub mod usage;
@@ -41,15 +38,6 @@ pub(crate) mod view_util;
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use action_model::AIActionStatus;
 pub(crate) use action_model::recording_controller::RecordingController;
-#[cfg(not(target_family = "wasm"))]
-pub(crate) use action_model::recording_finalize::{
-    FinalizeReason, finalize_recording_for_conversation,
-};
-// Consumed by `tui_export` for the `warp_tui` frontend.
-#[cfg(feature = "tui")]
-pub use action_model::{
-    AskUserQuestionExecutor, NewConversationDecision, RequestFileEditsExecutor,
-};
 pub use action_model::{
     BlocklistAIActionEvent, BlocklistAIActionModel, ShellCommandExecutor, ShellCommandExecutorEvent,
 };
@@ -60,7 +48,7 @@ pub(crate) use action_model::{
 };
 // Consumed by `tui_export` for the `warp_tui` frontend.
 #[cfg(feature = "tui")]
-pub use action_model::{RunAgentsExecutor, RunAgentsExecutorEvent, RunAgentsSpawningSnapshot};
+pub use action_model::{NewConversationDecision, RequestFileEditsExecutor};
 // Consumed by `tui_export` for the `warp_tui` frontend's child-agent
 // materializer, in addition to the GUI pane-group dispatch.
 #[cfg_attr(
@@ -75,12 +63,9 @@ pub use action_model::{
 pub(crate) use block::model::testing::FakeAIBlockModel;
 pub(crate) use block::{AIBlock, AIBlockEvent, RequestedEditResolution, init, model};
 pub use block::{keyboard_navigable_buttons, toggleable_items};
+#[cfg(all(not(target_family = "wasm"), feature = "tui"))]
+pub use child_agent_launch::apply_child_agent_model_override;
 pub use child_agent_launch::inherit_child_agent_settings;
-#[cfg(not(target_family = "wasm"))]
-#[cfg_attr(not(feature = "tui"), allow(unused_imports))]
-pub use child_agent_launch::{
-    PreparedLocalOzChildLaunch, apply_child_agent_model_override, prepare_local_oz_child_launch,
-};
 #[cfg(feature = "tui")]
 pub use context_model::PendingAttachmentSummary;
 #[cfg(not(feature = "tui"))]
@@ -92,9 +77,6 @@ pub use context_model::{
     PendingFile,
 };
 pub use controller::BlocklistAIController;
-pub use controller::input_context::{
-    BLOCK_CONTEXT_ATTACHMENT_REGEX, DIFF_HUNK_ATTACHMENT_REGEX, DRIVE_OBJECT_ATTACHMENT_REGEX,
-};
 #[cfg(test)]
 pub(crate) use controller::response_stream::ResponseStream;
 pub(crate) use controller::response_stream::ResponseStreamId;
@@ -106,9 +88,8 @@ pub(crate) use conversation_selection::{
     PendingQueryState,
 };
 pub(crate) use history_model::{
-    AIQueryHistory, AIQueryHistoryOutputStatus, BeginConversationRenameError,
-    BlocklistAIHistoryEvent, BlocklistAIHistoryModel, ConversationStatusUpdate, FORK_PREFIX,
-    PRE_REWIND_PREFIX,
+    AIQueryHistory, AIQueryHistoryOutputStatus, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
+    ConversationStatusUpdate, FORK_PREFIX, PRE_REWIND_PREFIX,
 };
 // The policy types are re-exported for the TUI frontend via `tui_export`.
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
@@ -134,13 +115,11 @@ pub(crate) use queued_query::{
 };
 #[cfg_attr(not(feature = "tui"), allow(unused_imports))]
 pub use queued_query::{QueuedQueryEvent, QueuedQueryModel};
-pub use suggestion_chip_view::*;
 pub use view_util::error_color;
 pub(crate) use view_util::{
-    ATTACH_AS_AGENT_MODE_CONTEXT_TEXT, CLAUDE_ORANGE, NEW_AGENT_PANE_LABEL, ai_brand_color,
-    ai_indicator_height, format_credits, get_ai_block_overflow_menu_element_position_id,
-    get_attached_blocks_chip_element_position_id, render_ai_agent_mode_icon,
-    render_ai_follow_up_icon,
+    CLAUDE_ORANGE, ai_brand_color, ai_indicator_height, format_credits,
+    get_ai_block_overflow_menu_element_position_id, get_attached_blocks_chip_element_position_id,
+    render_ai_agent_mode_icon, render_ai_follow_up_icon,
 };
 
 pub use crate::ai::blocklist::block::{AIBlockResponseRating, TextLocation, secret_redaction};

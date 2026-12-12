@@ -10,11 +10,9 @@ use instant::Instant;
 use string_offset::CharOffset;
 use tempfile::TempDir;
 use warp::appearance::Appearance;
-#[cfg(feature = "voice_input")]
-use warp::settings::TuiVoiceSettings;
 use warp::settings::{
     AISettings, SettingsFileError, TuiStatuslineConfig, TuiStatuslineItem, TuiTheme,
-    TuiThemeSettings, TuiUsageDisplayMode, TuiVoiceInputHoldKey, TuiZeroStateObject,
+    TuiThemeSettings, TuiUsageDisplayMode, TuiZeroStateObject,
 };
 use warp::terminal::model::ansi::{Handler, InputBufferValue, Mode};
 use warp::tui_export::{
@@ -28,10 +26,9 @@ use warp::tui_export::{
     OutputStatusUpdateCallback, ParsedSlashCommandInput, PtyIntent, PtyIntentEvent, ServerOutputId,
     Session, Shared, SizeInfo, SizeUpdate, SlashCommandDataSource as _, SlashCommandKind, TaskId,
     TranscriptScope, TuiMcpAction, TuiMcpServerId, TuiOnboardingMarker, TuiOnboardingMarkers,
-    TuiUpArrowHistoryItemKind, UserTakeOverReason, UserWorkspaces, WarpConfig,
-    WarpConfigUpdateEvent, export_conversation_markdown, forkable_tui_conversation_for_test,
-    queue_tui_permission_action, register_tui_session_view_test_singletons,
-    set_tui_default_team_admin_for_test, set_tui_workspace_teams_for_test, slash_commands,
+    TuiUpArrowHistoryItemKind, UserTakeOverReason, WarpConfig, WarpConfigUpdateEvent,
+    export_conversation_markdown, forkable_tui_conversation_for_test, queue_tui_permission_action,
+    register_tui_session_view_test_singletons, set_tui_default_team_admin_for_test, slash_commands,
 };
 use warp_core::channel::{Channel, ChannelState};
 use warp_core::features::FeatureFlag;
@@ -48,11 +45,8 @@ use warpui_core::elements::tui::{
     TuiPoint, TuiRect, TuiScene, TuiScreenPosition, TuiSize, TuiStyle, TuiText,
     TuiViewportPosition,
 };
-#[cfg(feature = "voice_input")]
-use warpui_core::event::KeyState;
 use warpui_core::event::ModifiersState;
 use warpui_core::keymap::{Context, DescriptionContext, Keystroke, Trigger};
-use warpui_core::platform::keyboard::KeyCode;
 use warpui_core::presenter::tui::{TuiFrame, TuiPresenter};
 use warpui_core::telemetry::{EventPayload, flush_events};
 use warpui_core::{App, AppContext, TuiView, TypedActionView, ViewContext, WindowInvalidation};
@@ -78,11 +72,6 @@ use super::{
     TuiTerminalSessionView, attachment_focus_available, cost_command_unavailable_hint,
     export_file_success_message, log_bundle_success_message, mcp_primary_action_hint,
     raw_prompt_if_not_blank, render_mcp_install_footer, render_mcp_menu_footer,
-};
-#[cfg(feature = "voice_input")]
-use super::{
-    SESSION_COMPOSER_SHORTCUTS_ACTIVE_FLAG, VOICE_INPUT_BINDING_NAME, VOICE_USAGE_HINT,
-    voice_argument_is_empty, voice_command_argument,
 };
 use crate::agent_block::{TuiAIBlock, upgrade_url};
 use crate::autoupdate::TuiAutoupdater;
@@ -117,8 +106,6 @@ use crate::transcript_view::TRANSCRIPT_BLOCK_SPACING;
 use crate::transient_hint::TransientHintTone;
 use crate::tui_builder::TuiUiBuilder;
 use crate::usage::UsageToggle;
-#[cfg(feature = "voice_input")]
-use crate::voice_input::{TuiVoiceInputState, requires_modifier_key_reporting};
 use crate::zero_state_animation::{
     ZeroStateAnimationConfig, ZeroStateAnimationConfigEvent, ZeroStateAnimationLoadFailure,
 };
@@ -669,55 +656,6 @@ fn footer_supports_arbitrary_order_and_figma_group_dividers() {
 }
 
 #[test]
-#[cfg(feature = "voice_input")]
-fn footer_uses_pipes_between_figma_groups_and_preserves_within_group_separators() {
-    App::test((), |mut app| async move {
-        app.update(|ctx| {
-            ctx.add_singleton_model(|_| Appearance::mock());
-            let builder = TuiUiBuilder::from_app(ctx);
-            let row = render_status_footer_row(
-                FooterSegments {
-                    ordered: vec![
-                        FooterSegment::AutoApproveIndicator(TuiText::new("▶▶").finish()),
-                        FooterSegment::Model(TuiText::new("model").finish()),
-                        FooterSegment::WorkingDirectory("/tmp/warp".to_owned()),
-                        FooterSegment::GitBranch("main".to_owned()),
-                        FooterSegment::GitBranchStatus(render_git_branch_status(
-                            "main",
-                            false,
-                            Some("1".to_owned()),
-                            Some("2".to_owned()),
-                            &builder,
-                        )),
-                        FooterSegment::GitDiff {
-                            files_changed: 6,
-                            additions: 31,
-                            deletions: 12,
-                        },
-                        FooterSegment::CreditUsage(TuiText::new("40 credits").finish()),
-                        FooterSegment::GitHubPullRequest(TuiText::new("PR #123").finish()),
-                        FooterSegment::ContextWindowUsage(format_context_window_usage(0.426)),
-                        FooterSegment::DateTime(TuiText::new("July 20, 2026").finish()),
-                        FooterSegment::DateTime(TuiText::new("1:08pm").finish()),
-                        FooterSegment::AgentTodoList(TuiText::new("❒ 1/10").finish()),
-                        FooterSegment::VoiceInput(TuiText::new("◉ Voice").finish()),
-                    ],
-                },
-                &builder,
-            )
-            .finish();
-            assert_eq!(
-                render_element(row, ctx, 160).to_lines(),
-                vec![
-                    "▶▶ | model | /tmp/warp ⊢ main | ⊢ main • ↑1 ↓2 | ☰ 6 • +31 -12 | 40 credits | PR #123 | ██░░ 57% context remaining | July 20, 2026 • 1:08pm | ❒ 1/10 | ◉ Voice"
-                        .to_owned()
-                ],
-            );
-        });
-    });
-}
-
-#[test]
 fn git_diff_status_matches_figma_file_count_content_and_styles() {
     App::test((), |mut app| async move {
         app.update(|ctx| {
@@ -1114,45 +1052,6 @@ fn nld_reset_only_unlocks_after_agent_control_and_not_on_user_edit() {
 }
 
 #[test]
-#[cfg(feature = "voice_input")]
-fn voice_accepts_exact_and_whitespace_only_arguments() {
-    assert_eq!(voice_command_argument("/voice"), Some(""));
-    assert_eq!(voice_command_argument("/voice   "), Some("   "));
-    assert_eq!(voice_command_argument("/voice text"), Some(" text"));
-    assert_eq!(voice_command_argument("/voice-command text"), None);
-    assert!(voice_argument_is_empty(None));
-    assert!(voice_argument_is_empty(Some(&String::new())));
-    assert!(voice_argument_is_empty(Some(&"   ".to_owned())));
-    assert!(!voice_argument_is_empty(Some(&"text".to_owned())));
-}
-
-#[test]
-#[cfg(feature = "voice_input")]
-fn voice_slash_command_rejects_arguments_before_prompt_fallback() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-
-        view.update(&mut app, |view, ctx| {
-            view.input_view.update(ctx, |input, ctx| {
-                input.set_text("/voice transcribe this", ctx);
-            });
-            view.handle_submitted_input("/voice transcribe this", ctx);
-        });
-
-        assert_eq!(app.read(|ctx| input_text(&view, ctx)), "");
-        assert_eq!(
-            view.read(&app, |view, _| {
-                view.transient_hint
-                    .current()
-                    .map(|(text, _)| text.to_owned())
-            }),
-            Some(VOICE_USAGE_HINT.to_owned())
-        );
-    });
-}
-
-#[test]
 fn log_bundle_success_message_includes_the_absolute_path() {
     let path = std::path::Path::new("/tmp/warp-20260718-132640.zip");
     assert_eq!(
@@ -1438,58 +1337,6 @@ fn startup_settings_parse_failure_renders_as_an_error_footer_hint() {
     });
 }
 
-#[test]
-#[cfg(feature = "voice_input")]
-fn listening_voice_input_animates_the_input_border() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        view.update(&mut app, |view, ctx| {
-            view.terminal_model
-                .lock()
-                .simulate_block("echo ready", "ready\r\n");
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Listening, ctx);
-            });
-        });
-
-        let mut presenter = TuiPresenter::new();
-        let listening_frame = app.update(|ctx| {
-            let mut invalidation = WindowInvalidation::default();
-            invalidation.updated.insert(view.id());
-            invalidation
-                .updated
-                .extend(view.as_ref(ctx).child_view_ids(ctx));
-            presenter.invalidate(&invalidation, ctx, fixture.window_id);
-            presenter.present(ctx, &view, TuiRect::new(0, 0, 100, 40))
-        });
-        assert!(
-            listening_frame.repaint_at.is_some(),
-            "the listening border should schedule its next animation frame"
-        );
-
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Transcribing, ctx);
-            });
-        });
-        let transcribing_frame = app.update(|ctx| {
-            let mut invalidation = WindowInvalidation::default();
-            invalidation.updated.insert(view.id());
-            invalidation
-                .updated
-                .extend(view.as_ref(ctx).child_view_ids(ctx));
-            presenter.invalidate(&invalidation, ctx, fixture.window_id);
-            presenter.present(ctx, &view, TuiRect::new(0, 0, 100, 40))
-        });
-        assert!(
-            transcribing_frame.repaint_at.is_none(),
-            "the border should stop animating after recording stops"
-        );
-    });
-}
 fn mouse_moved(x: u16, y: u16) -> TuiEvent {
     TuiEvent::MouseMoved {
         position: TuiPoint::new(x, y),
@@ -2896,7 +2743,7 @@ fn input_adjacent_surfaces_follow_figma_outer_edge_alignment() {
         let (slash_command_row, slash_command_column) = lines
             .iter()
             .enumerate()
-            .find(|(_, line)| line.contains("/agent"))
+            .find(|(_, line)| line.contains("/clear"))
             .map(|(row, line)| (row, first_visible_column(line)))
             .unwrap_or_else(|| panic!("slash-command menu must render:\n{}", lines.join("\n")));
         assert_eq!(
@@ -4483,226 +4330,6 @@ fn set_enabled_statusline_items(app: &mut App, items: Vec<TuiStatuslineItem>) {
     });
 }
 
-#[test]
-#[cfg(feature = "voice_input")]
-fn footer_falls_back_to_replacing_voice_hints_when_voice_item_is_disabled() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        let expected_color = app.read(|ctx| {
-            TuiUiBuilder::from_app(ctx)
-                .voice_input_status_style()
-                .fg
-                .expect("voice input status should have a foreground color")
-        });
-
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Listening, ctx);
-            });
-        });
-        let listening_footer = render_footer(&mut app, &view, 80);
-        assert_eq!(
-            listening_footer.to_lines(),
-            vec!["listening to voice input... · esc or enter to stop"]
-        );
-        assert_eq!(listening_footer[(0, 0)].fg, expected_color);
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, _| {
-                voice.set_hold_key_for_test(Some(KeyCode::ControlLeft));
-            });
-            ctx.notify();
-        });
-        let held_footer = render_footer(&mut app, &view, 80);
-        assert_eq!(
-            held_footer.to_lines(),
-            vec!["listening to voice input... · release key to stop"]
-        );
-
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Transcribing, ctx);
-            });
-        });
-        let transcribing_footer = render_footer(&mut app, &view, 80);
-        assert_eq!(
-            transcribing_footer.to_lines(),
-            vec!["Transcribing... · esc to cancel"]
-        );
-        assert_eq!(transcribing_footer[(0, 0)].fg, expected_color);
-    });
-}
-
-#[test]
-#[cfg(feature = "voice_input")]
-fn configured_voice_item_renders_idle_listening_and_transcribing_states() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        set_enabled_statusline_items(&mut app, vec![TuiStatuslineItem::VoiceInput]);
-        assert!(view.read(&app, |view, ctx| {
-            view.voice_statusline_is_available(false, ctx)
-                && !view.voice_statusline_is_available(true, ctx)
-        }));
-
-        let idle_footer = render_footer(&mut app, &view, 80);
-        assert_eq!(idle_footer.to_lines(), vec!["◉ Voice"]);
-
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Listening, ctx);
-            });
-        });
-        let listening_footer = render_footer(&mut app, &view, 80);
-        assert_eq!(listening_footer.to_lines(), vec!["◉ Voice"]);
-        assert_eq!(
-            listening_footer[(0, 0)].fg,
-            app.read(|ctx| {
-                TuiUiBuilder::from_app(ctx)
-                    .success_glyph_style()
-                    .fg
-                    .expect("success glyph style should have a foreground")
-            })
-        );
-
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Transcribing, ctx);
-            });
-        });
-        let transcribing_footer = render_footer(&mut app, &view, 80);
-        assert_eq!(transcribing_footer.to_lines(), vec!["… Transcribing"]);
-        assert_eq!(
-            transcribing_footer[(0, 0)].fg,
-            app.read(|ctx| {
-                TuiUiBuilder::from_app(ctx)
-                    .voice_input_status_style()
-                    .fg
-                    .expect("voice input status should have a foreground")
-            })
-        );
-
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Idle, ctx);
-            });
-            AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                settings
-                    .voice_input_enabled_internal
-                    .set_value(false, ctx)
-                    .expect("voice setting should persist");
-            });
-        });
-        assert!(render_footer(&mut app, &view, 80).to_lines().is_empty());
-    });
-}
-
-#[test]
-#[cfg(feature = "voice_input")]
-fn voice_click_is_interactive_only_within_the_segment_bounds() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        set_enabled_statusline_items(&mut app, vec![TuiStatuslineItem::VoiceInput]);
-        let (mut element, scene, buffer) = render_retained_session(&app, &view, 20, 20);
-        let (voice_col, voice_row) = footer_label_position(&buffer, "◉ Voice");
-        let inside = (voice_col + 1, voice_row);
-        let outside = (voice_col + 7, voice_row);
-
-        dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene.clone(),
-            &mouse_moved(inside.0, inside.1),
-        );
-        assert!(view.read(&app, |view, _| {
-            view.voice_input_mouse.lock().unwrap().is_hovered()
-        }));
-        assert!(dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene.clone(),
-            &left_mouse_down(inside.0, inside.1),
-        ));
-        assert!(view.read(&app, |view, _| {
-            view.voice_input_mouse.lock().unwrap().is_clicked()
-        }));
-        assert!(dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene.clone(),
-            &left_mouse_up(inside.0, inside.1),
-        ));
-        assert!(!view.read(&app, |view, _| {
-            view.voice_input_mouse.lock().unwrap().is_clicked()
-        }));
-
-        dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene.clone(),
-            &mouse_moved(outside.0, outside.1),
-        );
-        assert!(!view.read(&app, |view, _| {
-            view.voice_input_mouse.lock().unwrap().is_hovered()
-        }));
-        assert!(!dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene,
-            &left_mouse_down(outside.0, outside.1),
-        ));
-    });
-}
-
-#[test]
-#[cfg(feature = "voice_input")]
-fn voice_toggle_stops_listening_and_ignores_transcribing() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        view.update(&mut app, |view, ctx| {
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, ctx| {
-                voice.set_state_for_test(TuiVoiceInputState::Listening, ctx);
-            });
-            view.handle_action(
-                &TuiTerminalSessionAction::ToggleVoiceInputFromStatusline,
-                ctx,
-            );
-        });
-        view.read(&app, |view, ctx| {
-            assert_eq!(
-                view.input_view.as_ref(ctx).voice_state(ctx),
-                TuiVoiceInputState::Transcribing
-            );
-        });
-
-        view.update(&mut app, |view, ctx| {
-            view.handle_action(
-                &TuiTerminalSessionAction::ToggleVoiceInputFromStatusline,
-                ctx,
-            );
-        });
-        view.read(&app, |view, ctx| {
-            assert_eq!(
-                view.input_view.as_ref(ctx).voice_state(ctx),
-                TuiVoiceInputState::Transcribing
-            );
-        });
-    });
-}
 /// A replacing hint occupies the whole status row, so no section separators,
 /// branch arrows, or usage text should appear alongside it.
 fn assert_footer_segments_absent(lines: &[String]) {
@@ -4749,7 +4376,7 @@ fn new_slash_command_clears_shell_commands_from_transcript() {
         });
 
         view.update(&mut app, |view, ctx| {
-            view.execute_tui_slash_command(&slash_commands::NEW, None, ctx);
+            view.execute_tui_slash_command(&slash_commands::CLEAR, None, ctx);
         });
 
         view.read(&app, |view, ctx| {
@@ -5320,150 +4947,14 @@ fn auto_approve_uses_ctrl_shift_i() {
 }
 
 #[test]
-fn voice_hold_keys_preserve_left_and_right_modifiers() {
-    let cases = [
-        (TuiVoiceInputHoldKey::None, None),
-        (TuiVoiceInputHoldKey::AltLeft, Some(KeyCode::AltLeft)),
-        (TuiVoiceInputHoldKey::AltRight, Some(KeyCode::AltRight)),
-        (
-            TuiVoiceInputHoldKey::ControlLeft,
-            Some(KeyCode::ControlLeft),
-        ),
-        (
-            TuiVoiceInputHoldKey::ControlRight,
-            Some(KeyCode::ControlRight),
-        ),
-        (TuiVoiceInputHoldKey::SuperLeft, Some(KeyCode::SuperLeft)),
-        (TuiVoiceInputHoldKey::SuperRight, Some(KeyCode::SuperRight)),
-        (TuiVoiceInputHoldKey::ShiftLeft, Some(KeyCode::ShiftLeft)),
-        (TuiVoiceInputHoldKey::ShiftRight, Some(KeyCode::ShiftRight)),
-    ];
-    for (setting, modifier) in cases {
-        let converted: Option<KeyCode> = setting.into();
-        assert_eq!(converted, modifier);
-    }
-}
-
-#[cfg(feature = "voice_input")]
-fn voice_key_event(key: KeyCode, state: KeyState) -> TuiEvent {
-    TuiEvent::ModifierKeyChanged {
-        key_code: key,
-        state,
-    }
-}
-#[test]
-#[cfg(feature = "voice_input")]
-fn voice_hold_handler_matches_only_the_configured_side() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        app.read(|ctx| {
-            assert!(
-                !requires_modifier_key_reporting(ctx),
-                "the default hold key must not request modifier reporting"
-            );
-        });
-        app.update(|ctx| {
-            TuiVoiceSettings::handle(ctx).update(ctx, |settings, ctx| {
-                settings
-                    .voice_input_hold_key
-                    .set_value(TuiVoiceInputHoldKey::ControlLeft, ctx)
-                    .expect("voice hold key should update");
-            });
-        });
-        app.read(|ctx| {
-            assert!(
-                requires_modifier_key_reporting(ctx),
-                "a configured hold key must request modifier reporting"
-            );
-        });
-        view.update(&mut app, |view, _| {
-            view.keyboard_enhancement_supported = true;
-        });
-        let (mut element, scene, _) = render_retained_session(&app, &view, 100, 40);
-
-        assert!(dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene.clone(),
-            &voice_key_event(KeyCode::ControlLeft, KeyState::Pressed),
-        ));
-        assert!(!dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene,
-            &voice_key_event(KeyCode::ControlRight, KeyState::Released),
-        ));
-    });
-}
-
-#[test]
-#[cfg(feature = "voice_input")]
-fn voice_hold_handler_keeps_release_after_composer_loses_input() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        view.update(&mut app, |view, ctx| {
-            view.keyboard_enhancement_supported = true;
-            let voice_input = view.input_view.as_ref(ctx).voice_input_model().clone();
-            voice_input.update(ctx, |voice, _| {
-                voice.set_hold_key_for_test(Some(KeyCode::ControlLeft));
-            });
-        });
-        let (mut element, scene) = app.read(|ctx| {
-            let mut element =
-                view.as_ref(ctx)
-                    .with_voice_hold_handler(TuiText::new("").finish(), false, ctx);
-            let mut rendered_views = EntityIdMap::default();
-            let mut layout_ctx = TuiLayoutContext {
-                rendered_views: &mut rendered_views,
-            };
-            element.layout(
-                TuiConstraint::loose(TuiSize::new(1, 1)),
-                &mut layout_ctx,
-                ctx,
-            );
-            let mut buffer = TuiBuffer::empty(TuiRect::new(0, 0, 1, 1));
-            let mut paint_ctx = TuiPaintContext::new(&mut rendered_views);
-            {
-                let mut surface = TuiPaintSurface::new(&mut buffer);
-                element.render(TuiScreenPosition::new(0, 0), &mut surface, &mut paint_ctx);
-            }
-            (element, Rc::new(paint_ctx.scene))
-        });
-
-        assert!(dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene.clone(),
-            &voice_key_event(KeyCode::ControlLeft, KeyState::Released),
-        ));
-        assert!(!dispatch_session_event(
-            &app,
-            &view,
-            &mut element,
-            scene,
-            &voice_key_event(KeyCode::ControlLeft, KeyState::Pressed),
-        ));
-    });
-}
-
-#[test]
-#[cfg(not(feature = "voice_input"))]
 fn voice_controls_stay_disabled_without_voice_input_support() {
     App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
         app.update(crate::keybindings::init);
         app.read(|ctx| {
             assert!(
                 ctx.editable_bindings()
                     .all(|binding| binding.name != "tui:session:start_voice_input")
             );
-            assert!(!view.as_ref(ctx).voice_statusline_is_available(false, ctx));
         });
     });
 }
@@ -5501,34 +4992,7 @@ fn blocked_terminal_use_action_acceptance_uses_ctrl_enter_without_rebinding_subm
         });
     });
 }
-#[test]
-#[cfg(feature = "voice_input")]
-fn voice_input_uses_ctrl_s_only_when_composer_shortcuts_are_active() {
-    App::test((), |mut app| async move {
-        app.update(crate::keybindings::init);
-        app.read(|ctx| {
-            let binding = ctx
-                .editable_bindings()
-                .filter(|binding| binding.name == VOICE_INPUT_BINDING_NAME)
-                .find(|binding| {
-                    *binding.trigger
-                        == Trigger::Keystrokes(vec![Keystroke::parse("ctrl-s").unwrap()])
-                })
-                .expect("hardcoded ctrl-s voice-input binding");
 
-            let mut session_context = Context::default();
-            session_context
-                .set
-                .insert(TuiTerminalSessionView::ui_name());
-            assert!(!binding.in_context(&session_context));
-
-            session_context
-                .set
-                .insert(SESSION_COMPOSER_SHORTCUTS_ACTIVE_FLAG);
-            assert!(binding.in_context(&session_context));
-        });
-    });
-}
 #[test]
 fn ctrl_d_is_owned_by_the_session_surface_not_input_delete_forward() {
     App::test((), |mut app| async move {
@@ -6178,7 +5642,7 @@ fn new_slash_command_kills_descendant_agents() {
                     ctx,
                 );
             });
-            view.execute_tui_slash_command(&slash_commands::NEW, None, ctx);
+            view.execute_tui_slash_command(&slash_commands::CLEAR, None, ctx);
         });
 
         app.read(|ctx| {
@@ -7220,92 +6684,4 @@ fn resume_shell_commands_use_shared_tui_launcher() {
         super::tui_resume_shell_command(Channel::Preview, "conversation-token"),
         "warp-preview --resume conversation-token"
     );
-}
-
-fn set_teams_and_register_window(
-    app: &mut App,
-    names: &[&str],
-    window_id: warpui::WindowId,
-) -> Vec<warp::tui_export::ServerId> {
-    let team_uids: Vec<warp::tui_export::ServerId> = (1..=names.len() as i64)
-        .map(warp::tui_export::ServerId::from)
-        .collect();
-    let teams = team_uids
-        .iter()
-        .copied()
-        .zip(names.iter().map(|name| (*name).to_owned()))
-        .collect::<Vec<_>>();
-    app.update(|ctx| {
-        set_tui_workspace_teams_for_test(teams, ctx);
-        let starting_team = team_uids.first().copied();
-        UserWorkspaces::handle(ctx).update(ctx, |workspaces, ctx| {
-            workspaces.register_window(window_id, starting_team, ctx);
-        });
-    });
-    team_uids
-}
-
-#[test]
-fn active_team_is_rendered_for_a_single_team_user() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        set_enabled_statusline_items(&mut app, vec![TuiStatuslineItem::Team]);
-
-        let window_id = app.read(|ctx| view.window_id(ctx));
-
-        set_teams_and_register_window(&mut app, &["Solo"], window_id);
-        let rendered = render_session(&mut app, &view, 100, 24).join("\n");
-        assert!(
-            rendered.contains("Solo"),
-            "a single-team user's active team should be shown, got:\n{rendered}"
-        );
-    });
-}
-
-#[test]
-fn active_team_is_rendered_and_follows_a_switch() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-        set_enabled_statusline_items(&mut app, vec![TuiStatuslineItem::Team]);
-
-        let window_id = app.read(|ctx| view.window_id(ctx));
-        let team_uids =
-            set_teams_and_register_window(&mut app, &["Platform", "Security"], window_id);
-
-        let rendered = render_session(&mut app, &view, 100, 24).join("\n");
-        assert!(
-            rendered.contains("Platform"),
-            "a multi-team user's active team should be shown, got:\n{rendered}"
-        );
-
-        app.update(|ctx| {
-            UserWorkspaces::handle(ctx).update(ctx, |workspaces, ctx| {
-                workspaces.switch_window_to_team(window_id, team_uids[1], ctx);
-            });
-        });
-        let rendered = render_session(&mut app, &view, 100, 24).join("\n");
-        assert!(
-            rendered.contains("Security") && !rendered.contains("Platform"),
-            "the statusline should follow the window's team, got:\n{rendered}"
-        );
-    });
-}
-
-#[test]
-fn active_team_is_hidden_when_disabled() {
-    App::test((), |mut app| async move {
-        let fixture = focus_test_fixture(&mut app);
-        let (view, _) = add_focus_test_session(&mut app, &fixture, true);
-
-        let window_id = app.read(|ctx| view.window_id(ctx));
-        set_teams_and_register_window(&mut app, &["Platform", "Security"], window_id);
-
-        let rendered = render_session(&mut app, &view, 100, 24).join("\n");
-        assert!(
-            !rendered.contains("Platform"),
-            "a disabled team item must stay hidden, got:\n{rendered}"
-        );
-    });
 }

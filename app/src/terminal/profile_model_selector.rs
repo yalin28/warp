@@ -35,7 +35,6 @@ use crate::ai::blocklist::{
     BlocklistAIController, BlocklistAIControllerEvent, BlocklistAIInputEvent, BlocklistAIInputModel,
 };
 use crate::ai::cloud_agent_settings::CloudAgentSettings;
-use crate::ai::custom_model_routers::is_custom_router_id;
 use crate::ai::execution_profiles::ExecutionProfileId;
 use crate::ai::execution_profiles::model_menu_items::{
     CollapsedModelVariants, available_model_menu_items, has_reasoning_variants, is_auto,
@@ -56,7 +55,6 @@ use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::context_chips::display_chip::{udi_font_size, udi_icon_size};
 use crate::context_chips::spacing;
 use crate::menu::{Event as MenuEvent, Menu, MenuItem, MenuItemFields};
-use crate::settings_view::SettingsSection;
 use crate::terminal::TerminalModel;
 use crate::terminal::input::{MenuPositioning, MenuPositioningProvider};
 use crate::terminal::view::ambient_agent::{AmbientAgentViewModel, AmbientAgentViewModelEvent};
@@ -65,7 +63,6 @@ use crate::view_components::action_button::{
     ActionButton, ActionButtonTheme, ButtonSize, SecondaryTheme,
 };
 use crate::view_components::{FeaturePopup, NewFeaturePopupEvent, NewFeaturePopupLabel};
-use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::{TeamContext, UserWorkspaces};
 
 const MENU_WIDTH: f32 = 280.;
@@ -190,7 +187,6 @@ pub struct ProfileModelSelector {
 }
 
 pub enum ProfileModelSelectorEvent {
-    OpenSettings(SettingsSection),
     MenuVisibilityChanged { open: bool },
     ToggleInlineModelSelector,
 }
@@ -532,12 +528,7 @@ impl ProfileModelSelector {
             ActionButton::new("Manage", SecondaryTheme)
                 .with_tooltip("Manage API keys")
                 .with_size(ButtonSize::XSmall)
-                .on_click(|ctx| {
-                    ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                        search_query: "api".to_string(),
-                        section: Some(SettingsSection::WarpAgent),
-                    });
-                })
+                .on_click(|_ctx| {})
         });
 
         let mut me = Self {
@@ -727,14 +718,10 @@ impl ProfileModelSelector {
                 llm_preferences.get_active_base_model(ctx, Some(self.terminal_view_id))
             };
 
-            // Don't append description for custom model routers — it would add a
-            // redundant "(Custom auto · Local)" suffix to the button label.
-            if !is_custom_router_id(active_llm.id.as_str()) {
-                if let Some(description) = &active_llm.description {
-                    format!("{} ({})", active_llm.display_name, description)
-                } else {
-                    active_llm.display_name.clone()
-                }
+            if active_llm.id.as_str().starts_with("custom-router:") {
+                active_llm.display_name.clone()
+            } else if let Some(description) = &active_llm.description {
+                format!("{} ({})", active_llm.display_name, description)
             } else {
                 active_llm.display_name.clone()
             }
@@ -2209,9 +2196,6 @@ impl TypedActionView for ProfileModelSelector {
             }
             ProfileModelSelectorAction::ManageProfiles => {
                 self.set_profile_menu_visibility(false, ctx);
-                ctx.emit(ProfileModelSelectorEvent::OpenSettings(
-                    SettingsSection::AgentProfiles,
-                ));
             }
             ProfileModelSelectorAction::ToggleProfileMenu => {
                 self.set_profile_menu_visibility(!self.is_profile_menu_open, ctx);

@@ -386,14 +386,11 @@ fn explicit_local_collection_is_preserved_from_onboarding() {
             });
         });
 
-        let profile_model = app.add_singleton_model(|ctx| {
+        app.add_singleton_model(|ctx| {
             AIExecutionProfilesModel::new(&LaunchMode::new_for_unit_test(), ctx)
         });
         complete_cloud_initial_load(&mut app);
 
-        profile_model.read(&app, |model, ctx| {
-            assert!(model.should_preserve_onboarding_profile(ctx));
-        });
         app.read(|ctx| {
             assert!(
                 AISettings::as_ref(ctx)
@@ -1321,26 +1318,6 @@ fn profile_sources_preserve_state_across_migration_and_rollout() {
                 model.get_profile_id_by_sync_id(&SyncId::ServerId(server_id), ctx),
                 None
             );
-        });
-
-        let cli_model = {
-            let _guard = FeatureFlag::FileBackedExecutionProfiles.override_enabled(true);
-            app.add_model(|ctx| {
-                AIExecutionProfilesModel::new(
-                    &LaunchMode::CommandLine {
-                        command: warp_cli::CliCommand::Whoami,
-                        global_options: warp_cli::GlobalOptions::default(),
-                        debug: false,
-                        is_sandboxed: true,
-                        computer_use_override: None,
-                    },
-                    ctx,
-                )
-            })
-        };
-        cli_model.read(&app, |model, ctx| {
-            assert_ne!(model.default_profile(ctx).data().name, "Settings default");
-            assert!(model.default_profile(ctx).sync_id().is_none());
         });
     });
 }

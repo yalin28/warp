@@ -17,9 +17,9 @@ use super::query::{DEFAULT_RESULT_COUNT, MAX_SEARCH_RESULTS};
 use super::{
     AgentConversationsModel, AgentConversationsModelEvent, AgentManagementFilters,
     AgentRunDisplayStatus, ArtifactFilter, ConversationMetadata, ConversationUpdateKind,
-    EnvironmentFilter, HarnessFilter, InitialConversationLoadState, MAX_PERSONAL_TASKS,
-    MAX_TEAM_TASKS, OwnerFilter, RtcTaskRefreshThrottleState, StatusFilter, TaskFetchError,
-    TaskFetchState, query_conversation_entries, record_earliest_rtc_task_refresh_timestamp,
+    EnvironmentFilter, HarnessFilter, InitialConversationLoadState, OwnerFilter,
+    RtcTaskRefreshThrottleState, StatusFilter, TaskFetchState, query_conversation_entries,
+    record_earliest_rtc_task_refresh_timestamp,
 };
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent::api::ServerConversationToken;
@@ -40,9 +40,7 @@ use crate::ai::conversation_navigation::ConversationNavigationData;
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::{Owner, Revision, ServerMetadata, ServerPermissions};
 use crate::server::ids::ServerId;
-use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::test_util::ai_agent_tasks::{create_api_task, create_message};
-use crate::test_util::settings::initialize_history_persistence_for_tests;
 use crate::workspace::{WorkspaceAction, WorkspaceRegistry};
 
 /// Creates a test task with specified creator UID and updated_at time
@@ -201,88 +199,6 @@ fn test_same_bucket_re_emission_emits_status_set_with_equal_filters() {
                 new_filter: StatusFilter::Working,
             }),
         );
-    });
-}
-
-#[test]
-fn test_title_update_refreshes_shadowing_task_title() {
-    App::test((), |mut app| async move {
-        let _interactive_management_guard =
-            FeatureFlag::InteractiveConversationManagementView.override_enabled(true);
-        initialize_history_persistence_for_tests(&mut app);
-        app.add_singleton_model(|_| AuthStateProvider::new_for_test());
-        app.add_singleton_model(|_| ActiveAgentViewsModel::new());
-        let history_model =
-            app.add_singleton_model(|_| BlocklistAIHistoryModel::new(vec![], vec![], &[]));
-        let agent_model = app.add_singleton_model(|_| create_test_model());
-        let captured = subscribe_to_conversation_updated(&mut app, &agent_model);
-
-        let terminal_view_id = EntityId::new();
-        let conversation_id = AIConversationId::new();
-        let server_token = "rename-token";
-        let task_id = make_uuid(3900);
-
-        let conversation = create_restored_conversation(
-            conversation_id,
-            "root-task",
-            AgentConversationData {
-                server_conversation_token: Some(server_token.to_string()),
-                conversation_usage_metadata: None,
-                reverted_action_ids: None,
-                forked_from_server_conversation_token: None,
-                artifacts_json: None,
-                parent_agent_id: None,
-                agent_name: None,
-                orchestration_harness_type: None,
-                parent_conversation_id: None,
-                is_remote_child: false,
-                root_task_is_optimistic: None,
-                run_id: None,
-                autoexecute_override: None,
-                last_event_sequence: None,
-                pinned: false,
-            },
-        );
-
-        history_model.update(&mut app, |model, ctx| {
-            model.restore_conversations(terminal_view_id, vec![conversation], ctx);
-            model.apply_conversation_title(
-                conversation_id,
-                "Renamed conversation".to_string(),
-                ctx,
-            );
-        });
-
-        agent_model.update(&mut app, |model, _| {
-            let mut task = create_test_task(&task_id, "user-a", Utc::now());
-            task.title = "Old task title".to_string();
-            task.conversation_id = Some(server_token.to_string());
-            model.tasks.insert(task.task_id, task);
-        });
-
-        agent_model.update(&mut app, |model, ctx| {
-            model.handle_history_event(
-                &BlocklistAIHistoryEvent::UpdatedConversationTitle {
-                    terminal_surface_id: Some(terminal_view_id),
-                    conversation_id,
-                    title: "Renamed conversation".to_string(),
-                },
-                ctx,
-            );
-        });
-
-        assert_eq!(*captured.lock(), Some(ConversationUpdateKind::TitleChanged));
-        agent_model.read(&app, |model, ctx| {
-            let task_id: AmbientAgentTaskId = task_id.parse().unwrap();
-            assert_eq!(
-                model.get_task_data(&task_id).map(|task| task.title),
-                Some("Renamed conversation".to_string()),
-            );
-            let entry = model
-                .get_entry_by_id(&AgentConversationEntryId::AmbientRun(task_id), ctx)
-                .expect("task-backed entry should exist");
-            assert_eq!(entry.display.title, "Renamed conversation");
-        });
     });
 }
 
@@ -2197,156 +2113,6 @@ fn test_resolve_copy_link_uses_attached_synced_conversation_for_task_without_tok
 }
 
 #[test]
-fn test_eviction_protects_personal_from_team_overflow() {
-    // Add 50 old personal tasks + 600 new team tasks
-    // After eviction: all 50 personal remain, only 300 team remain
-    let current_user = "user-personal";
-    let team_user = "user-team";
-    let now = Utc::now();
-
-    let mut model = create_test_model();
-
-    // Add 50 old personal tasks
-    for i in 0..50 {
-        let task = create_test_task(&make_uuid(i), current_user, now - Duration::days(30));
-        model.tasks.insert(task.task_id, task);
-    }
-
-    // Add 600 new team tasks
-    for i in 50..650 {
-        let task = create_test_task(&make_uuid(i), team_user, now - Duration::hours(i as i64));
-        model.tasks.insert(task.task_id, task);
-    }
-
-    model.enforce_task_cap(current_user);
-
-    // Count personal vs team
-    let personal_count = model
-        .tasks
-        .values()
-        .filter(|t| t.creator.as_ref().is_some_and(|c| c.uid == current_user))
-        .count();
-    let team_count = model.tasks.len() - personal_count;
-
-    // All 50 personal tasks should remain
-    assert_eq!(personal_count, 50, "all personal tasks should remain");
-    // Team tasks should be capped at MAX_TEAM_TASKS
-    assert_eq!(team_count, MAX_TEAM_TASKS, "team tasks should be capped");
-}
-
-#[test]
-fn test_eviction_caps_each_group_independently() {
-    // Add 250 personal + 350 team
-    // After eviction: 200 personal + 300 team
-    let current_user = "user-personal";
-    let team_user = "user-team";
-    let now = Utc::now();
-
-    let mut model = create_test_model();
-
-    // Add 250 personal tasks
-    for i in 0..250 {
-        let task = create_test_task(&make_uuid(i), current_user, now - Duration::hours(i as i64));
-        model.tasks.insert(task.task_id, task);
-    }
-
-    // Add 350 team tasks
-    for i in 250..600 {
-        let task = create_test_task(&make_uuid(i), team_user, now - Duration::hours(i as i64));
-        model.tasks.insert(task.task_id, task);
-    }
-
-    model.enforce_task_cap(current_user);
-
-    // Count personal vs team
-    let personal_count = model
-        .tasks
-        .values()
-        .filter(|t| t.creator.as_ref().is_some_and(|c| c.uid == current_user))
-        .count();
-    let team_count = model.tasks.len() - personal_count;
-
-    // Personal capped at MAX_PERSONAL_TASKS
-    assert_eq!(
-        personal_count, MAX_PERSONAL_TASKS,
-        "personal tasks should be capped"
-    );
-    // Team capped at MAX_TEAM_TASKS
-    assert_eq!(team_count, MAX_TEAM_TASKS, "team tasks should be capped");
-}
-
-#[test]
-fn test_eviction_removes_oldest_within_group() {
-    let current_user = "user-personal";
-    let now = Utc::now();
-
-    let mut model = create_test_model();
-
-    // Add 250 personal tasks with different timestamps
-    // Newer tasks have lower index (i.e., index 0 is newest)
-    for i in 0..250 {
-        let task = create_test_task(&make_uuid(i), current_user, now - Duration::hours(i as i64));
-        model.tasks.insert(task.task_id, task);
-    }
-
-    // Add 350 team tasks (to trigger eviction)
-    let team_user = "user-team";
-    for i in 250..600 {
-        let task = create_test_task(&make_uuid(i), team_user, now - Duration::hours(i as i64));
-        model.tasks.insert(task.task_id, task);
-    }
-
-    model.enforce_task_cap(current_user);
-
-    // The 200 newest personal tasks should remain (indices 0-199)
-    for i in 0..MAX_PERSONAL_TASKS {
-        let task_id: AmbientAgentTaskId = make_uuid(i).parse().unwrap();
-        assert!(
-            model.tasks.contains_key(&task_id),
-            "newest personal task {i} should remain"
-        );
-    }
-
-    // The oldest personal tasks should be evicted (indices 200-249)
-    for i in MAX_PERSONAL_TASKS..250 {
-        let task_id: AmbientAgentTaskId = make_uuid(i).parse().unwrap();
-        assert!(
-            !model.tasks.contains_key(&task_id),
-            "oldest personal task {i} should be evicted"
-        );
-    }
-}
-
-#[test]
-fn test_eviction_noop_when_under_cap() {
-    let current_user = "user-personal";
-    let team_user = "user-team";
-    let now = Utc::now();
-
-    let mut model = create_test_model();
-
-    // Add 100 personal + 100 team (well under cap)
-    for i in 0..100 {
-        let task = create_test_task(&make_uuid(i), current_user, now - Duration::hours(i as i64));
-        model.tasks.insert(task.task_id, task);
-    }
-    for i in 100..200 {
-        let task = create_test_task(&make_uuid(i), team_user, now - Duration::hours(i as i64));
-        model.tasks.insert(task.task_id, task);
-    }
-
-    let original_count = model.tasks.len();
-    model.enforce_task_cap(current_user);
-
-    // No tasks should be evicted
-    assert_eq!(
-        model.tasks.len(),
-        original_count,
-        "no tasks should be evicted when under cap"
-    );
-}
-
-#[test]
 fn test_environment_none_filter_includes_conversations() {
     App::test((), |mut app| async move {
         add_entry_projection_test_models(&mut app);
@@ -2693,52 +2459,6 @@ fn test_harness_filter_matches_only_selected_harness() {
 }
 
 #[test]
-fn test_harness_filter_is_filtering_and_reset() {
-    // Default is All → not filtering, and after toggling reset_all_but_owner returns to default.
-    let mut filters = AgentManagementFilters::default();
-    assert!(!filters.is_filtering());
-
-    filters.harness = HarnessFilter::Specific(Harness::Claude);
-    assert!(
-        filters.is_filtering(),
-        "harness != All should report filtering"
-    );
-
-    filters.reset_all_but_owner();
-    assert_eq!(filters.harness, HarnessFilter::default());
-    assert!(!filters.is_filtering());
-}
-
-#[test]
-fn test_task_fetch_error_extracts_access_denied_http_status() {
-    for status in [401, 403] {
-        let error = anyhow::Error::new(HttpStatusError {
-            status,
-            body: String::new(),
-        })
-        .context("run metadata unavailable");
-        let fetch_error = TaskFetchError::from_error(&error);
-
-        assert_eq!(fetch_error.message(), "run metadata unavailable");
-        assert!(
-            fetch_error.is_access_denied(),
-            "expected status {status} to be access denied"
-        );
-    }
-
-    for error in [
-        anyhow::Error::new(HttpStatusError {
-            status: 404,
-            body: String::new(),
-        })
-        .context("permission denied text alone should not decide the UI"),
-        anyhow::anyhow!("API error 403: forbidden"),
-    ] {
-        assert!(!TaskFetchError::from_error(&error).is_access_denied());
-    }
-}
-
-#[test]
 fn test_get_or_async_fetch_task_data_returns_cached_task_without_fetching() {
     // If the task is already in `tasks`, return it directly and don't touch the fetch-state
     // map — even if a stale `PermanentlyFailedAt` entry exists (which shouldn't normally happen,
@@ -2754,13 +2474,7 @@ fn test_get_or_async_fetch_task_data_returns_cached_task_without_fetching() {
             // Sentinel: even if a permanent-failure entry is present, the cached task wins.
             model.task_fetch_state.insert(
                 task_id,
-                TaskFetchState::PermanentlyFailed {
-                    at: Instant::now(),
-                    error: TaskFetchError {
-                        message: "test".to_string(),
-                        status: None,
-                    },
-                },
+                TaskFetchState::PermanentlyFailed { at: Instant::now() },
             );
             model
         });
@@ -2792,13 +2506,7 @@ fn test_get_or_async_fetch_task_data_skips_when_permanently_failed() {
             let mut model = create_test_model();
             model.task_fetch_state.insert(
                 task_id,
-                TaskFetchState::PermanentlyFailed {
-                    at: Instant::now(),
-                    error: TaskFetchError {
-                        message: "403 Forbidden".to_string(),
-                        status: Some(403),
-                    },
-                },
+                TaskFetchState::PermanentlyFailed { at: Instant::now() },
             );
             model
         });
@@ -2858,13 +2566,7 @@ fn test_get_or_async_fetch_task_data_skips_within_transient_cooldown() {
             let mut model = create_test_model();
             model.task_fetch_state.insert(
                 task_id,
-                TaskFetchState::TransientlyFailed {
-                    at: Instant::now(),
-                    error: TaskFetchError {
-                        message: "500 Internal Server Error".to_string(),
-                        status: Some(500),
-                    },
-                },
+                TaskFetchState::TransientlyFailed { at: Instant::now() },
             );
             model
         });

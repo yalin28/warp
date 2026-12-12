@@ -27,7 +27,6 @@ mod input;
 mod orchestration;
 pub mod output;
 pub mod query;
-mod todos;
 
 use std::collections::{HashMap, HashSet};
 
@@ -43,10 +42,9 @@ use warp_core::ui::color::contrast::{
 };
 use warp_core::ui::theme::{Fill, WarpTheme};
 use warpui::elements::{
-    Align, Border, Clipped, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty,
-    Expanded, Flex, FormattedTextElement, Highlight, HighlightedRange, Hoverable,
-    MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement, Radius, SavePosition,
-    SelectableArea, Text,
+    Align, Border, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment, Empty, Expanded,
+    Flex, FormattedTextElement, Highlight, HighlightedRange, Hoverable, MainAxisAlignment,
+    MainAxisSize, MouseStateHandle, ParentElement, Radius, SavePosition, SelectableArea, Text,
 };
 use warpui::fonts::Properties;
 use warpui::platform::Cursor;
@@ -71,7 +69,6 @@ use crate::ai::blocklist::model::AIBlockModelHelper;
 use crate::appearance::Appearance;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::settings::{AISettings, InputModeSettings, InputSettings};
-use crate::settings_view::SettingsSection;
 use crate::terminal::TerminalView;
 use crate::terminal::block_list_element::BlockListMenuSource;
 use crate::terminal::grid_renderer::URL_COLOR;
@@ -85,9 +82,6 @@ use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 use crate::util::link_detection::DetectedLinkType;
 use crate::util::truncation::truncate_from_end;
-use crate::view_components::dropdown::DropdownItemAction;
-use crate::workspace::WorkspaceAction;
-
 /// Helper function to create gray strikethrough highlight for secrets
 fn create_secret_gray_highlight() -> Highlight {
     Highlight::new().with_text_style(
@@ -722,76 +716,6 @@ pub fn render_citation(
     )
 }
 
-/// Renders the Ask-User-Question speedbump footer: a short description label, a
-/// dropdown for the `ask_user_question` permission, and a right-aligned
-/// "Manage AI Autonomy permissions" link. Matches the visual rhythm of
-/// [`render_autonomy_checkbox_setting_speedbump_footer`].
-pub fn render_autonomy_dropdown_setting_speedbump_footer<A>(
-    description: &'static str,
-    dropdown: &warpui::ViewHandle<crate::view_components::dropdown::Dropdown<A>>,
-    settings_link_handle: MouseStateHandle,
-    app: &AppContext,
-) -> Box<dyn Element>
-where
-    A: DropdownItemAction,
-{
-    let appearance = Appearance::as_ref(app);
-    let theme = appearance.theme();
-    Clipped::new(
-        Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_child(
-                Container::new(
-                    Text::new(
-                        description,
-                        appearance.ui_font_family(),
-                        appearance.monospace_font_size() - 1.,
-                    )
-                    .with_color(blended_colors::text_sub(theme, theme.surface_1()))
-                    .with_selectable(false)
-                    .finish(),
-                )
-                .with_margin_right(8.)
-                .finish(),
-            )
-            .with_child(
-                Container::new(warpui::elements::ChildView::new(dropdown).finish())
-                    .with_margin_right(8.)
-                    .finish(),
-            )
-            .with_child(
-                Expanded::new(
-                    1.,
-                    Align::new(
-                        appearance
-                            .ui_builder()
-                            .link(
-                                "Manage AI Autonomy permissions".into(),
-                                None,
-                                Some(Box::new(move |ctx| {
-                                    ctx.dispatch_typed_action(
-                                        WorkspaceAction::ShowSettingsPageWithSearch {
-                                            search_query: "Autonomy".to_string(),
-                                            section: Some(SettingsSection::WarpAgent),
-                                        },
-                                    );
-                                })),
-                                settings_link_handle,
-                            )
-                            .build()
-                            .finish(),
-                    )
-                    .right()
-                    .finish(),
-                )
-                .finish(),
-            )
-            .finish(),
-    )
-    .finish()
-}
-
 /// TODO: All AIBlock footer-related rendering logic should probably be put into its own View.
 /// This function is needed both above (i.e. `block.rs`) and below (i.e. `output.rs`), and as such
 /// cannot reside in `output.rs` because we don't want to make `mod output` public.
@@ -844,14 +768,7 @@ pub fn render_autonomy_checkbox_setting_speedbump_footer(
                         .link(
                             "Manage AI Autonomy permissions".into(),
                             None,
-                            Some(Box::new(move |ctx| {
-                                ctx.dispatch_typed_action(
-                                    WorkspaceAction::ShowSettingsPageWithSearch {
-                                        search_query: "Autonomy".to_string(),
-                                        section: Some(SettingsSection::WarpAgent),
-                                    },
-                                );
-                            })),
+                            Some(Box::new(|_ctx| {})),
                             settings_link_handle,
                         )
                         .build()
@@ -1090,7 +1007,6 @@ impl View for AIBlock {
                 requested_mcp_tools: &self.requested_mcp_tools,
                 requested_edits: &self.requested_edits,
                 unit_test_suggestions: &self.unit_tests_suggestions,
-                todo_list_states: &self.todo_list_states,
                 collapsible_block_states: &self.collapsible_block_states,
                 is_selecting_text: self.state_handles.selection_handle.is_selecting(),
                 is_ai_input_enabled: self
@@ -1106,23 +1022,15 @@ impl View for AIBlock {
                 ),
                 is_references_section_open: self.is_references_section_open,
                 autonomy_setting_speedbump: &self.autonomy_setting_speedbump,
-                suggested_rules: &self.suggested_rules,
-                suggested_agent_mode_workflow: &self.suggested_agent_mode_workflow,
-                manage_rules_button: &self.manage_rules_button,
                 keyboard_navigable_buttons: self.keyboard_navigable_buttons.as_ref(),
                 response_rating: &self.response_rating,
                 request_refunded_count: self.request_refunded_count,
-                search_codebase_view: &self.search_codebase_view,
                 web_search_views: &self.web_search_views,
                 web_fetch_views: &self.web_fetch_views,
                 review_changes_button: &self.review_changes_button,
                 open_all_comments_button: &self.open_all_comments_button,
-                dismiss_suggestion_button: &self.dismiss_suggestion_button,
-                disable_rule_suggestions_button: &self.disable_rule_suggestions_button,
                 has_accepted_edits,
-                current_todo_list: self.current_todo_list(app),
                 finish_reason: self.finish_reason.as_ref(),
-                is_usage_footer_expanded: self.is_usage_footer_expanded,
                 shared_session_status: &shared_session_status,
                 terminal_view_id: self.terminal_view_id,
                 is_conversation_transcript_viewer,
@@ -1135,7 +1043,6 @@ impl View for AIBlock {
                     .gemini_enterprise_credentials_error_view
                     .as_ref(),
                 imported_comments: &self.imported_comments,
-                run_agents_card_views: &self.run_agents_card_views,
                 #[cfg(feature = "local_fs")]
                 resolved_code_block_paths: &self.resolved_code_block_paths,
                 #[cfg(feature = "local_fs")]
@@ -1145,7 +1052,6 @@ impl View for AIBlock {
                     .model
                     .is_latest_visible_exchange_in_root_task(app)
                     && self.has_imported_comments_in_current_thread(app),
-                ask_user_question_view: self.ask_user_question_view.as_ref(),
                 is_cloud_agent_pre_first_exchange,
             },
             app,

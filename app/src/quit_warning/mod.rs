@@ -4,14 +4,10 @@ use itertools::Itertools;
 use settings::ToggleableSetting as _;
 use warp_errors::report_if_error;
 use warpui::modals::{AlertDialogWithCallbacks, AppModalCallback, ModalButton};
-use warpui::{
-    AppContext, EntityId, SingletonEntity, ViewContext, ViewHandle, WeakViewHandle, WindowId,
-};
+use warpui::{AppContext, EntityId, SingletonEntity, ViewContext, WeakViewHandle, WindowId};
 
 use crate::code::editor_management::{CodeEditorStatus, CodeEditorSummary};
-use crate::code::view::CodeView;
-use crate::code_review::code_review_view::CodeReviewView;
-use crate::pane_group::{CodePane, PaneGroup, PaneId, TerminalPane};
+use crate::pane_group::{PaneGroup, PaneId, TerminalPane};
 use crate::server::telemetry::CloseTarget;
 use crate::session_management::{RunningSessionSummary, SessionNavigationData};
 use crate::settings::CodeSettings;
@@ -106,136 +102,8 @@ impl QuitScope<'_> {
         }
     }
 
-    /// All code editors in this scope.
-    fn code_editors(&self, ctx: &AppContext) -> Vec<CodeEditorStatus> {
-        match self {
-            Self::Pane {
-                pane_group,
-                pane_id,
-                ..
-            } => pane_group
-                .downcast_pane_by_id::<CodePane>(*pane_id)
-                .map(|code_pane| code_pane.editor_status(ctx))
-                .into_iter()
-                .collect(),
-            Self::Tabs(tabs) => tabs
-                .iter()
-                .filter_map(|tab| tab.upgrade(ctx))
-                .flat_map(|pane_group| CodeEditorStatus::editors_in_tab(&pane_group, ctx))
-                .collect_vec(),
-            Self::Window(window_id) => {
-                CodeEditorStatus::editors_in_window(*window_id, ctx).collect_vec()
-            }
-            Self::App => CodeEditorStatus::all_editors(ctx).collect_vec(),
-            Self::EditorTab { editor_status, .. } => editor_status.clone(),
-        }
-    }
-
-    /// All code review views in this scope (from the panel, not panes).
-    fn code_review_views(&self, ctx: &AppContext) -> Vec<CodeEditorStatus> {
-        match self {
-            Self::Pane { .. } => {
-                vec![] // There cannot be a code review view in a pane.
-            }
-            Self::Tabs(tabs) => {
-                let window_ids: Vec<_> = tabs
-                    .iter()
-                    .filter_map(|tab| tab.upgrade(ctx))
-                    .map(|pane_group| pane_group.window_id(ctx))
-                    .unique()
-                    .collect();
-                window_ids
-                    .into_iter()
-                    .flat_map(|window_id| {
-                        CodeEditorStatus::code_review_views_in_window(window_id, ctx)
-                    })
-                    .collect_vec()
-            }
-            Self::Window(window_id) => {
-                CodeEditorStatus::code_review_views_in_window(*window_id, ctx).collect_vec()
-            }
-            Self::App => ctx
-                .window_ids()
-                .flat_map(|window_id| CodeEditorStatus::code_review_views_in_window(window_id, ctx))
-                .collect_vec(),
-            Self::EditorTab { .. } => vec![],
-        }
-    }
-
-    /// All code editor views (code panes) in this scope, as handles for saving.
-    fn code_view_handles(&self, ctx: &AppContext) -> Vec<ViewHandle<CodeView>> {
-        match self {
-            Self::Pane {
-                pane_group,
-                pane_id,
-                ..
-            } => pane_group
-                .code_pane_by_id(*pane_id)
-                .map(|code_pane| code_pane.file_view(ctx))
-                .into_iter()
-                .collect(),
-            Self::Tabs(tabs) => tabs
-                .iter()
-                .filter_map(|tab| tab.upgrade(ctx))
-                .flat_map(|pane_group| {
-                    pane_group
-                        .as_ref(ctx)
-                        .code_panes(ctx)
-                        .map(|(_, editor)| editor)
-                        .collect_vec()
-                })
-                .collect(),
-            Self::Window(window_id) => ctx
-                .views_of_type::<CodeView>(*window_id)
-                .into_iter()
-                .flatten()
-                .collect(),
-            Self::App => ctx
-                .window_ids()
-                .flat_map(|window_id| {
-                    ctx.views_of_type::<CodeView>(window_id)
-                        .into_iter()
-                        .flatten()
-                })
-                .collect(),
-            Self::EditorTab { .. } => Vec::new(),
-        }
-    }
-
-    /// All code review views in this scope, as handles for saving.
-    fn code_review_view_handles(&self, ctx: &AppContext) -> Vec<ViewHandle<CodeReviewView>> {
-        match self {
-            Self::Pane { .. } | Self::EditorTab { .. } => Vec::new(),
-            Self::Tabs(tabs) => {
-                let window_ids: Vec<_> = tabs
-                    .iter()
-                    .filter_map(|tab| tab.upgrade(ctx))
-                    .map(|pane_group| pane_group.window_id(ctx))
-                    .unique()
-                    .collect();
-                window_ids
-                    .into_iter()
-                    .flat_map(|window_id| {
-                        ctx.views_of_type::<CodeReviewView>(window_id)
-                            .into_iter()
-                            .flatten()
-                    })
-                    .collect()
-            }
-            Self::Window(window_id) => ctx
-                .views_of_type::<CodeReviewView>(*window_id)
-                .into_iter()
-                .flatten()
-                .collect(),
-            Self::App => ctx
-                .window_ids()
-                .flat_map(|window_id| {
-                    ctx.views_of_type::<CodeReviewView>(window_id)
-                        .into_iter()
-                        .flatten()
-                })
-                .collect(),
-        }
+    fn code_editors(&self, _ctx: &AppContext) -> Vec<CodeEditorStatus> {
+        Vec::new()
     }
 
     /// Count of shared sessions in this scope.
@@ -333,9 +201,6 @@ impl<'a> UnsavedStateSummary<'a> {
         let code_editors = scope.code_editors(ctx);
         let code_editor_summary = CodeEditorSummary::new(&code_editors);
 
-        let code_review_views = scope.code_review_views(ctx);
-        let code_review_summary = CodeEditorSummary::new(&code_review_views);
-
         let num_shared_sessions = scope.shared_sessions(ctx);
 
         UnsavedStateSummary {
@@ -345,8 +210,7 @@ impl<'a> UnsavedStateSummary<'a> {
             tabs_with_long_running_commands: sessions_summary.tabs_running().len(),
             terminal_sessions: sessions,
             shared_sessions: num_shared_sessions,
-            unsaved_code_changes: !code_editor_summary.unsaved_changes.is_empty()
-                || !code_review_summary.unsaved_changes.is_empty(),
+            unsaved_code_changes: !code_editor_summary.unsaved_changes.is_empty(),
         }
     }
 
@@ -370,14 +234,7 @@ impl<'a> UnsavedStateSummary<'a> {
             return self.should_display_warning(ctx);
         }
 
-        let mut unsaveable_changes_remain = false;
-        for code_view in self.scope.code_view_handles(ctx) {
-            unsaveable_changes_remain |=
-                code_view.update(ctx, |view, ctx| view.auto_save_all_unsaved_tabs(ctx));
-        }
-        for review_view in self.scope.code_review_view_handles(ctx) {
-            review_view.update(ctx, |view, ctx| view.auto_save_all_unsaved_files(ctx));
-        }
+        let unsaveable_changes_remain = false;
 
         *GeneralSettings::as_ref(ctx).show_warning_before_quitting
             && (self.total_long_running_commands > 0

@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Result, anyhow, ensure};
-use itertools::Itertools;
 use session_sharing_protocol::common::SessionId;
 use url::Url;
 #[cfg(not(target_family = "wasm"))]
@@ -29,10 +28,7 @@ use crate::drive::{OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
 use crate::features::FeatureFlag;
 use crate::launch_configs::launch_config::LaunchConfig;
 use crate::linear::{LinearAction, LinearIssueWork};
-use crate::root_view::{
-    NewWorkspaceSource, OpenLaunchConfigArg, open_new_window_get_handles,
-    open_new_with_workspace_source,
-};
+use crate::root_view::{OpenLaunchConfigArg, open_new_window_get_handles};
 use crate::server::ids::ServerId;
 use crate::server::telemetry::{LaunchConfigUiLocation, TelemetryEvent};
 use crate::settings_view::{
@@ -82,18 +78,6 @@ pub enum OpenSettingsArgs {
 /// Source query parameter value indicating auth was initiated from cloud agent setup.
 /// Used to skip opening settings page after GitHub auth completes.
 pub const CLOUD_SETUP_SOURCE: &str = "cloud_setup";
-
-/// Query parameter the web checkout confirmation page appends to the desktop
-/// hand-off to report that the purchase went through. It is the shared
-/// convention across every product the web can sell (a subscription plan or a
-/// one-time credit pack), so the client has a single success signal to react to.
-pub const CHECKOUT_SUCCESSFUL_PARAM: &str = "checkoutSuccessful";
-
-/// Whether an incoming deeplink reports a completed web checkout.
-pub fn url_reports_checkout_success(url: &Url) -> bool {
-    url.query_pairs()
-        .any(|(key, value)| key == CHECKOUT_SUCCESSFUL_PARAM && value == "true")
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum UriHost {
@@ -157,25 +141,7 @@ impl UriHost {
         // Handle host
         match self {
             UriHost::Auth => {
-                ctx.window_ids()
-                    .collect_vec()
-                    .into_iter()
-                    .for_each(|window_id| {
-                        let Some(root_view_id) = ctx.root_view_id(window_id) else {
-                            return;
-                        };
-                        safe_info!(
-                            safe: ("Dispatched auth url to window {window_id}"),
-                            full: ("Dispatched auth url {url} to window {window_id}")
-                        );
-                        ctx.dispatch_action(
-                            window_id,
-                            &[root_view_id],
-                            "root_view:handle_incoming_auth_url",
-                            &url.clone(),
-                            log::Level::Info,
-                        );
-                    });
+                log::info!("Ignoring auth redirect URI");
             }
             UriHost::Team if FeatureFlag::WarpLite.is_enabled() => {
                 log::info!("Ignoring team URI in Warp Lite: {url}");
@@ -398,8 +364,7 @@ impl UriHost {
 
                 match settings_sub_page.as_deref() {
                     Some("teams") => {
-                        let invite_email = query_string.get("invite").map(|s| s.to_string());
-                        let args = OpenTeamsSettingsModalArgs { invite_email };
+                        let args = OpenTeamsSettingsModalArgs;
                         dispatch_action_in_new_or_existing_window(
                             primary_window_id,
                             "root_view:open_team_settings_with_email_invite_in_existing_window",
@@ -409,24 +374,9 @@ impl UriHost {
                         );
                     }
                     Some("environments") => {
-                        // Notify that GitHub auth completed so views can refresh
                         GitHubAuthNotifier::handle(ctx).update(ctx, |notifier, ctx| {
                             notifier.notify_auth_completed(ctx);
                         });
-
-                        // Open settings page unless auth was initiated from cloud setup
-                        // (cloud setup users should stay on their current page)
-                        let source = query_string.get("source").map(|s| s.as_ref());
-                        let skip_settings = source == Some(CLOUD_SETUP_SOURCE);
-                        if !skip_settings {
-                            dispatch_action_in_new_or_existing_window(
-                                primary_window_id,
-                                "root_view:open_settings_page_in_existing_window",
-                                "root_view:open_settings_page_in_new_window",
-                                &SettingsSection::CloudEnvironments,
-                                ctx,
-                            );
-                        }
                     }
                     Some("mcp") => {
                         // warp://settings/mcp?autoinstall=<name> auto-installs a gallery MCP server.
@@ -941,8 +891,6 @@ enum Action {
     Docker,
     OpenRepo,
     CloudAgentSetup,
-    NewCloudAgentConversation,
-    NewAgentConversation,
     CreateEnvironment {
         repos: Vec<String>,
     },
@@ -964,8 +912,6 @@ impl Action {
             "/docker/open_subshell" => Ok(Self::Docker),
             "/open-repo" => Ok(Self::OpenRepo),
             "/cloud_agent_setup" => Ok(Self::CloudAgentSetup),
-            "/new_cloud_agent_conversation" => Ok(Self::NewCloudAgentConversation),
-            "/new_agent_conversation" => Ok(Self::NewAgentConversation),
             "/create_environment" => {
                 let repos = url
                     .query_pairs()
@@ -1081,52 +1027,6 @@ impl Action {
                     }
                 }
             }
-            Action::NewCloudAgentConversation => {
-                let Some(window_id) = primary_window_id else {
-                    open_new_with_workspace_source(NewWorkspaceSource::AmbientAgent, ctx);
-                    return;
-                };
-
-                let Some(mut workspaces) = ctx.views_of_type::<Workspace>(window_id) else {
-                    log::warn!(
-                        "no workspace found in window {window_id} for new cloud agent conversation action"
-                    );
-                    return;
-                };
-
-                match workspaces.pop() {
-                    Some(workspace) => {
-                        workspace.update(ctx, |workspace, ctx| {
-                            workspace.handle_action(&WorkspaceAction::AddAmbientAgentTab, ctx);
-                        });
-                    }
-                    _ => {
-                        log::warn!(
-                            "no workspace views in window {window_id} for new cloud agent conversation action"
-                        );
-                    }
-                }
-            }
-            Action::NewAgentConversation => {
-                let window_id =
-                    primary_window_id.or_else(|| Some(open_new_window_get_handles(None, ctx).0));
-
-                let Some(window_id) = window_id else {
-                    log::warn!("unable to determine window for new agent conversation action");
-                    return;
-                };
-
-                let Some(workspace) = WorkspaceRegistry::as_ref(ctx).get(window_id, ctx) else {
-                    log::warn!(
-                        "no workspace found in window {window_id} for new agent conversation action"
-                    );
-                    return;
-                };
-
-                workspace.update(ctx, |workspace, ctx| {
-                    workspace.handle_action(&WorkspaceAction::AddAgentTab, ctx);
-                });
-            }
             Action::CreateEnvironment { repos } => {
                 use crate::root_view::CreateEnvironmentArg;
 
@@ -1197,13 +1097,6 @@ impl Action {
                 GitHubAuthNotifier::handle(ctx).update(ctx, |notifier, ctx| {
                     notifier.notify_auth_completed(ctx);
                 });
-                dispatch_action_in_new_or_existing_window(
-                    primary_window_id,
-                    "root_view:open_settings_page_in_existing_window",
-                    "root_view:open_settings_page_in_new_window",
-                    &SettingsSection::CloudEnvironments,
-                    ctx,
-                );
             }
             Action::AutoHandoffToCloud { trigger } => {
                 trigger_auto_handoff_to_cloud(*trigger, ctx);
@@ -1221,8 +1114,6 @@ impl Action {
             | Self::CreateEnvironment { .. }
             | Self::OpenRepo
             | Self::CloudAgentSetup
-            | Self::NewCloudAgentConversation
-            | Self::NewAgentConversation
             | Self::FocusCloudMode
             | Self::AutoHandoffToCloud { .. } => W::default(),
             Self::NewTab => W::ShowPrimaryWindow(WindowActivationFallbackBehavior::Notify {
@@ -1366,149 +1257,80 @@ fn open_file(window_id: Option<WindowId>, path: PathBuf, ctx: &mut AppContext) {
 
     let action = classify_open_file_action(&path, prefer_markdown_viewer);
 
-    if action == OpenFileAction::Notebook {
-        if let Some((primary_window_id, root_view_id)) = primary_window_and_view {
-            ctx.dispatch_action(
-                primary_window_id,
-                &[root_view_id],
-                "root_view:add_file_pane",
-                &path,
-                log::Level::Info,
-            );
-        } else {
-            ctx.dispatch_global_action("root_view:open_new_with_file_notebook", &path);
-        }
-    } else if action == OpenFileAction::Editor {
-        #[cfg(feature = "local_fs")]
-        {
-            use crate::code::editor_management::CodeSource;
-            use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
-            use crate::util::file::external_editor::EditorSettings;
-            use crate::util::openable_file_type::resolve_file_target_to_open_in_warp;
-
-            // Open text/code files in Warp's code editor, respecting the user's layout preference.
-            let editor_settings = EditorSettings::as_ref(ctx);
-            let target = resolve_file_target_to_open_in_warp(&path, editor_settings, None);
-
-            let window_id = if let Some((wid, _)) = primary_window_and_view {
-                wid
-            } else {
-                open_new_with_workspace_source(
-                    NewWorkspaceSource::Session {
-                        options: Box::default(),
-                    },
-                    ctx,
-                )
-                .0
-            };
-
-            ctx.windows().show_window_and_focus_app(window_id);
-
-            if let Some(workspaces) = ctx.views_of_type::<Workspace>(window_id)
-                && let Some(workspace) = workspaces.into_iter().next()
-            {
-                workspace.update(ctx, |workspace, ctx| {
-                    let source = CodeSource::Finder { path: path.clone() };
-                    workspace.open_file_with_target(path, target, None, source, ctx);
-                });
-            }
+    let directory_path = if path.is_file() {
+        match path.parent() {
+            Some(parent) => parent.to_path_buf(),
+            None => PathBuf::new(),
         }
     } else {
-        let directory_path = if path.is_file() {
-            match path.parent() {
-                Some(parent) => parent.to_path_buf(),
-                None => PathBuf::new(),
-            }
-        } else {
-            path.clone()
+        path.clone()
+    };
+    let should_execute = action == OpenFileAction::ExecuteInSession && path.is_file();
+
+    if let Some((primary_window_id, root_view_id)) = primary_window_and_view {
+        ctx.dispatch_action(
+            primary_window_id,
+            &[root_view_id],
+            "root_view:add_session_at_path",
+            &directory_path,
+            log::Level::Info,
+        );
+
+        if should_execute && let Some(path_str) = path.to_str() {
+            execute_file(primary_window_id, path_str, ctx);
+        }
+    } else {
+        let open_path = OpenPath {
+            path: directory_path,
         };
+        ctx.dispatch_global_action("root_view:open_new_from_path", &open_path);
 
-        if let Some((primary_window_id, root_view_id)) = primary_window_and_view {
-            ctx.dispatch_action(
-                primary_window_id,
-                &[root_view_id],
-                "root_view:add_session_at_path",
-                &directory_path,
-                log::Level::Info,
-            );
-
-            // Run command after session has been added
-            if path.is_file()
+        if should_execute {
+            let active_window_id = ctx.windows().active_window();
+            if let Some(primary_window_id) = get_primary_window(active_window_id, ctx)
                 && let Some(path_str) = path.to_str()
             {
                 execute_file(primary_window_id, path_str, ctx);
             }
-        } else {
-            let open_path = OpenPath {
-                path: directory_path,
-            };
-            ctx.dispatch_global_action("root_view:open_new_from_path", &open_path);
-
-            // Run command after window has been added
-            if path.is_file() {
-                let active_window_id = ctx.windows().active_window();
-                if let Some(primary_window_id) = get_primary_window(active_window_id, ctx)
-                    && let Some(path_str) = path.to_str()
-                {
-                    execute_file(primary_window_id, path_str, ctx);
-                }
-            }
         }
-
-        send_telemetry_from_app_ctx!(TelemetryEvent::OpenNewSessionFromFilePath, ctx);
     }
+
+    send_telemetry_from_app_ctx!(TelemetryEvent::OpenNewSessionFromFilePath, ctx);
 }
 
 #[cfg(feature = "local_fs")]
 fn open_file_editor(
     primary_window_id: Option<WindowId>,
     path: PathBuf,
-    line_col: Option<LineAndColumnArg>,
+    _line_col: Option<LineAndColumnArg>,
     ctx: &mut AppContext,
 ) {
     #[cfg(feature = "local_fs")]
     {
-        use crate::code::editor_management::CodeSource;
-        use crate::root_view::{NewWorkspaceSource, open_new_with_workspace_source};
-        use crate::util::file::external_editor::EditorSettings;
-        use crate::util::openable_file_type::resolve_file_target_to_open_in_warp;
-
         if !can_open_file_editor_path(&path) {
             log::warn!("open_file_editor action rejected non-openable path: {path:?}");
             return;
         }
 
-        let editor_settings = EditorSettings::as_ref(ctx);
-        let target = resolve_file_target_to_open_in_warp(&path, editor_settings, None);
-
-        let window_id = if let Some((wid, _)) = primary_window_id.and_then(|window_id| {
-            ctx.root_view_id(window_id)
-                .map(|view_id| (window_id, view_id))
-        }) {
-            wid
-        } else {
-            open_new_with_workspace_source(
-                NewWorkspaceSource::Session {
-                    options: Box::default(),
-                },
-                ctx,
-            )
-            .0
-        };
-
-        ctx.windows().show_window_and_focus_app(window_id);
-
-        if let Some(workspaces) = ctx.views_of_type::<Workspace>(window_id)
-            && let Some(workspace) = workspaces.into_iter().next()
+        let directory_path = path
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        if let Some(window_id) = primary_window_id
+            && let Some(root_view_id) = ctx.root_view_id(window_id)
         {
-            workspace.update(ctx, |workspace, ctx| {
-                let source = CodeSource::Link {
-                    path: path.clone(),
-                    range_start: line_col,
-                    range_end: None,
-                };
-                workspace.open_file_with_target(path, target, line_col, source, ctx);
-            });
+            ctx.dispatch_action(
+                window_id,
+                &[root_view_id],
+                "root_view:add_session_at_path",
+                &directory_path,
+                log::Level::Info,
+            );
+        } else {
+            let open_path = OpenPath {
+                path: directory_path,
+            };
+            ctx.dispatch_global_action("root_view:open_new_from_path", &open_path);
         }
     }
 }
@@ -1619,8 +1441,6 @@ fn find_cloud_mode_terminal_in_workspace(
     workspace: &Workspace,
     ctx: &AppContext,
 ) -> Option<EntityId> {
-    let mut fallback_ambient_terminal_id = None;
-
     for pane_group_handle in workspace.tab_views() {
         let pane_group = pane_group_handle.as_ref(ctx);
         let ambient_terminal_id =
@@ -1639,19 +1459,10 @@ fn find_cloud_mode_terminal_in_workspace(
             continue;
         };
 
-        let has_environment_management_pane = pane_group
-            .pane_ids()
-            .any(|pane_id| pane_id.is_environment_management_pane());
-        if has_environment_management_pane {
-            return Some(ambient_terminal_id);
-        }
-
-        if fallback_ambient_terminal_id.is_none() {
-            fallback_ambient_terminal_id = Some(ambient_terminal_id);
-        }
+        return Some(ambient_terminal_id);
     }
 
-    fallback_ambient_terminal_id
+    None
 }
 /// Helper function to dispatch an action to an existing window
 /// or create new window if none exist.
@@ -1682,10 +1493,7 @@ fn dispatch_action_in_new_or_existing_window<T: 'static>(
 
 fn settings_section_for_simple_subpage(subpage: &str) -> Option<SettingsSection> {
     match subpage {
-        "billing_and_usage" => Some(SettingsSection::BillingAndUsage),
-        "platform" => Some(SettingsSection::WarpCloudAgentAPIKeys),
         "appearance" => Some(SettingsSection::Appearance),
-        "warp_agent" => Some(SettingsSection::WarpAgent),
         _ => None,
     }
 }

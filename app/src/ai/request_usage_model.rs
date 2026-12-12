@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use anyhow::Context as _;
-use chrono::{DateTime, Local, Utc};
+#[cfg(feature = "tui")]
+use chrono::Local;
+use chrono::{DateTime, Utc};
 use futures::channel::oneshot::{self, Receiver};
 use instant::Instant;
 use serde::{Deserialize, Serialize};
@@ -15,16 +17,13 @@ use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::AIAgentExchangeId;
 use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason, AICreditSource};
+use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason};
 use crate::auth::AuthStateProvider;
 use crate::pricing::PricingInfoModel;
 use crate::server::server_api::ai::AIClient;
 use crate::settings::AISettings;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::WorkspaceUid;
-
-/// Threshold of ambient-only credits at which we surface upgrade/CTA UI.
-pub const AMBIENT_AGENT_TRIAL_CREDIT_THRESHOLD: i32 = 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BonusGrantScope {
@@ -42,14 +41,6 @@ impl BonusGrantScope {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Default)]
-pub enum BuyCreditsBannerDisplayState {
-    #[default]
-    Hidden,
-    OutOfCredits,
-    MonthlyLimitReached,
-}
-
 #[derive(Clone, Debug)]
 pub struct BonusGrant {
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -65,8 +56,6 @@ pub struct BonusGrant {
 
 /// The key for the corresponding entry in UserDefaults.
 const REQUEST_LIMIT_INFO_CACHE_KEY: &str = "AIRequestLimitInfo";
-const AMBIENT_CREDITS_BANNER_DISMISSED_KEY: &str = "AmbientCreditsBannerDismissed";
-
 #[derive(Copy, Clone, Debug, Serialize, Deserialize)]
 pub enum RequestLimitRefreshDuration {
     Weekly,
@@ -180,21 +169,6 @@ fn get_cached_request_limit_info(app_mut: &mut AppContext) -> Option<RequestLimi
         .and_then(|serialized| serde_json::from_str(serialized.as_str()).ok())
 }
 
-fn cache_ambient_credits_banner_dismissed(dismissed: bool, app_mut: &mut AppContext) {
-    let _ = app_mut
-        .private_user_preferences()
-        .write_value(AMBIENT_CREDITS_BANNER_DISMISSED_KEY, dismissed.to_string());
-}
-
-fn get_cached_ambient_credits_banner_dismissed(app_mut: &mut AppContext) -> bool {
-    app_mut
-        .private_user_preferences()
-        .read_value(AMBIENT_CREDITS_BANNER_DISMISSED_KEY)
-        .unwrap_or_default()
-        .and_then(|value| value.parse::<bool>().ok())
-        .unwrap_or_default()
-}
-
 #[derive(Default)]
 struct ServerAvailabilityState {
     /// Last successful decision; retained across transient refresh failures.
@@ -215,12 +189,6 @@ pub struct AIRequestUsageModel {
     bonus_grants: Vec<BonusGrant>,
 
     server_availability: ServerAvailabilityState,
-
-    /// Whether the buy credits banner has been dismissed by the user.
-    buy_addon_credits_banner_dismissed: bool,
-
-    /// Whether the ambient trial credits banner has been dismissed by the user.
-    ambient_credits_banner_dismissed: bool,
 }
 
 impl Entity for AIRequestUsageModel {
@@ -231,7 +199,6 @@ pub enum AIRequestUsageModelEvent {
     RequestUsageUpdated,
     /// The server-authoritative credit availability decision was updated.
     CreditAvailabilityUpdated,
-    AmbientCreditsBannerDismissed,
     RequestBonusRefunded {
         requests_refunded: i32,
         server_conversation_id: String,
@@ -245,7 +212,6 @@ impl AIRequestUsageModel {
         // This is only used to show the latest known value before we finish refreshing from the server below.
         let cached_request_limit_info = get_cached_request_limit_info(ctx);
         let request_limit_info = cached_request_limit_info.unwrap_or_default();
-        let ambient_credits_banner_dismissed = get_cached_ambient_credits_banner_dismissed(ctx);
 
         Self {
             ai_client,
@@ -253,21 +219,17 @@ impl AIRequestUsageModel {
             last_update_time: None,
             bonus_grants: vec![],
             server_availability: ServerAvailabilityState::default(),
-            buy_addon_credits_banner_dismissed: false,
-            ambient_credits_banner_dismissed,
         }
     }
 
     #[cfg(test)]
-    pub fn new_for_test(ai_client: Arc<dyn AIClient>, ctx: &mut ModelContext<Self>) -> Self {
+    pub fn new_for_test(ai_client: Arc<dyn AIClient>) -> Self {
         Self {
             ai_client,
             last_update_time: None,
             request_limit_info: RequestLimitInfo::default(),
             bonus_grants: vec![],
             server_availability: ServerAvailabilityState::default(),
-            buy_addon_credits_banner_dismissed: false,
-            ambient_credits_banner_dismissed: get_cached_ambient_credits_banner_dismissed(ctx),
         }
     }
 
@@ -380,13 +342,6 @@ impl AIRequestUsageModel {
                 model.apply_server_availability(result, ctx);
             },
         );
-    }
-
-    /// Clears the server-authoritative availability state, e.g. on logout.
-    pub fn reset_server_availability(&mut self, ctx: &mut ModelContext<Self>) {
-        self.server_availability = ServerAvailabilityState::default();
-        ctx.emit(AIRequestUsageModelEvent::CreditAvailabilityUpdated);
-        ctx.notify();
     }
 
     pub fn provide_negative_feedback_response_for_ai_conversation(
@@ -618,6 +573,7 @@ impl AIRequestUsageModel {
         self.request_limit_info.next_refresh_time.utc()
     }
 
+    #[cfg(feature = "tui")]
     pub fn next_refresh_time_local(&self) -> DateTime<Local> {
         self.next_refresh_time().with_timezone(&Local)
     }
@@ -626,49 +582,8 @@ impl AIRequestUsageModel {
         self.request_limit_info.is_unlimited
     }
 
-    pub fn refresh_duration_to_string(&self) -> String {
-        match self.request_limit_info.request_limit_refresh_duration {
-            RequestLimitRefreshDuration::Weekly => "weekly".to_string(),
-            RequestLimitRefreshDuration::Monthly => "monthly".to_string(),
-            RequestLimitRefreshDuration::EveryTwoWeeks => "biweekly".to_string(),
-        }
-    }
-
     pub fn bonus_grants(&self) -> &[BonusGrant] {
         &self.bonus_grants
-    }
-
-    /// Returns the total remaining ambient-only credits for the user.
-    /// Returns None if the user has never received any ambient-only grants.
-    pub fn ambient_only_credits_remaining(&self) -> Option<i32> {
-        let ambient_grants: Vec<_> = self
-            .bonus_grants
-            .iter()
-            .filter(|g| g.grant_type == BonusGrantType::AmbientOnly)
-            .collect();
-        if ambient_grants.is_empty() {
-            None
-        } else {
-            Some(
-                ambient_grants
-                    .iter()
-                    .map(|g| g.request_credits_remaining)
-                    .sum(),
-            )
-        }
-    }
-
-    pub fn is_ambient_credits_banner_dismissed(&self) -> bool {
-        self.ambient_credits_banner_dismissed
-    }
-
-    pub fn dismiss_ambient_credits_banner(&mut self, ctx: &mut ModelContext<Self>) {
-        if self.ambient_credits_banner_dismissed {
-            return;
-        }
-        self.ambient_credits_banner_dismissed = true;
-        cache_ambient_credits_banner_dismissed(true, ctx);
-        ctx.emit(AIRequestUsageModelEvent::AmbientCreditsBannerDismissed);
     }
 
     pub fn total_workspace_and_team_bonus_credits_remaining(&self, uid: WorkspaceUid) -> i32 {
@@ -681,16 +596,6 @@ impl AIRequestUsageModel {
             .sum()
     }
 
-    pub fn total_current_workspace_and_team_bonus_credits_remaining(
-        &self,
-        ctx: &AppContext,
-    ) -> i32 {
-        UserWorkspaces::as_ref(ctx)
-            .current_workspace()
-            .map(|workspace| self.total_workspace_and_team_bonus_credits_remaining(workspace.uid))
-            .unwrap_or(0)
-    }
-
     pub fn total_user_interactive_bonus_credits_remaining(&self) -> i32 {
         let now = Utc::now();
         self.bonus_grants
@@ -700,131 +605,6 @@ impl AIRequestUsageModel {
             .filter(|grant| grant.expiration.is_none_or(|exp| now < exp))
             .map(|grant| grant.request_credits_remaining)
             .sum()
-    }
-
-    /// Computes the current banner state based on live conditions.
-    pub fn compute_buy_addon_credits_banner_display_state(
-        &self,
-        ctx: &AppContext,
-    ) -> BuyCreditsBannerDisplayState {
-        // Early return if user dismissed
-        if self.buy_addon_credits_banner_dismissed {
-            return BuyCreditsBannerDisplayState::Hidden;
-        }
-        let user_workspaces = UserWorkspaces::as_ref(ctx);
-        let current_workspace = user_workspaces.current_workspace();
-        let policy_allows_purchasing = user_workspaces
-            .purchase_policy()
-            .is_some_and(|policy| policy.allows_purchases());
-
-        if !policy_allows_purchasing {
-            return BuyCreditsBannerDisplayState::Hidden;
-        }
-
-        // TODO: we might want to suggest credits purchase if request_remain/bonus credits is below certain threshold
-        // something to consider after launch
-        // Ambient-only credits are usable for cloud agents and should not suppress this banner.
-        let now = Utc::now();
-        let has_non_ambient_bonus_credits = self
-            .bonus_grants
-            .iter()
-            .filter(|grant| grant.grant_type != BonusGrantType::AmbientOnly)
-            .filter(|grant| grant.expiration.is_none_or(|exp| now < exp))
-            .filter(|grant| grant.request_credits_remaining > 0)
-            .any(|grant| match grant.scope {
-                BonusGrantScope::User => true,
-                BonusGrantScope::Team(uid) | BonusGrantScope::Workspace(uid) => {
-                    current_workspace.is_some_and(|workspace| workspace.uid == uid)
-                }
-            });
-
-        if let Some(availability) = self.server_availability.latest {
-            let only_ambient_server_source = availability.available
-                && matches!(
-                    availability.credit_source,
-                    Some(AICreditSource::AmbientBonusGrant)
-                );
-            // Hide when interactive AI is permitted, except ambient-only sources
-            // which do not fund interactive requests.
-            if self.has_any_ai_remaining(ctx) && !only_ambient_server_source {
-                return BuyCreditsBannerDisplayState::Hidden;
-            }
-        } else if self.has_base_plan_requests_remaining() || has_non_ambient_bonus_credits {
-            return BuyCreditsBannerDisplayState::Hidden;
-        }
-
-        let auto_reload_enabled = current_workspace
-            .is_some_and(|w| w.settings.addon_credits_settings.auto_reload_enabled);
-        if !auto_reload_enabled {
-            return BuyCreditsBannerDisplayState::OutOfCredits;
-        }
-
-        let at_monthly_limit =
-            current_workspace.is_some_and(|w| w.is_at_addon_credits_monthly_limit());
-
-        let auto_reload_would_exceed = current_workspace
-            .and_then(|workspace| {
-                let options = PricingInfoModel::as_ref(ctx).addon_credits_options()?;
-                let price = workspace.get_auto_reload_price_cents(options)?;
-                Some(workspace.would_addon_purchase_reach_limit(price))
-            })
-            .unwrap_or(false);
-
-        if at_monthly_limit || auto_reload_would_exceed {
-            BuyCreditsBannerDisplayState::MonthlyLimitReached
-        } else {
-            BuyCreditsBannerDisplayState::Hidden
-        }
-    }
-
-    pub fn dismiss_buy_credits_banner(&mut self, ctx: &mut ModelContext<Self>) {
-        self.buy_addon_credits_banner_dismissed = true;
-        ctx.notify();
-    }
-
-    pub fn enable_buy_credits_banner(&mut self, ctx: &mut ModelContext<Self>) {
-        self.buy_addon_credits_banner_dismissed = false;
-        ctx.notify();
-    }
-}
-
-/// Voice request usage, only available if built with voice input support.
-#[cfg(feature = "voice_input")]
-impl AIRequestUsageModel {
-    fn voice_requests(&self) -> usize {
-        self.request_limit_info
-            .voice_requests_used_since_last_refresh
-    }
-
-    fn voice_requests_limit(&self) -> usize {
-        self.request_limit_info.voice_request_limit
-    }
-
-    fn is_unlimited_voice_requests(&self) -> bool {
-        self.request_limit_info.is_unlimited_voice
-    }
-
-    /// Returns the number of remaining requests the user has based on their latest rate limit info.
-    /// If the current time is past the next refresh time, then the number of remaining reqs is the limit.
-    fn voice_requests_remaining(&self) -> usize {
-        if self.next_refresh_time() <= Utc::now() || self.is_unlimited_voice_requests() {
-            self.voice_requests_limit()
-        } else {
-            self.voice_requests_limit()
-                .saturating_sub(self.voice_requests())
-        }
-    }
-
-    /// Returns `true` if the user has at least one voice request before hitting the
-    /// limit. Returns `false` otherwise.
-    fn has_voice_requests_remaining(&self) -> bool {
-        self.voice_requests_remaining() > 0
-    }
-
-    /// Checks request limits to see if the user can make a voice request.
-    /// Returns true if the user can make a voice request, false otherwise.
-    pub fn can_request_voice(&self) -> bool {
-        self.has_voice_requests_remaining()
     }
 }
 

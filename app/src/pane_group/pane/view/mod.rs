@@ -9,8 +9,8 @@ pub use header_content::{
 };
 use pathfinder_geometry::rect::RectF;
 use warpui::elements::{
-    Border, ConstrainedBox, Container, DropTarget, DropTargetData, Flex, MainAxisSize,
-    ParentElement, SavePosition, Shrinkable,
+    Border, ConstrainedBox, Container, CornerRadius, DropTarget, DropTargetData, Flex,
+    MainAxisSize, ParentElement, Radius, SavePosition, Shrinkable,
 };
 use warpui::keymap::EditableBinding;
 use warpui::presenter::ChildView;
@@ -439,6 +439,28 @@ impl<P: BackingView> View for PaneView<P> {
 
         if self.is_being_dragged {
             container = container.with_foreground_overlay(appearance.theme().surface_2())
+        }
+
+        if crate::warp_lite::is_active() && self.pane_id.is_terminal_pane() {
+            let theme = appearance.theme();
+            let split = split_pane_state.is_in_split_pane() && !split_pane_state.is_maximized();
+            let outline = if split && split_pane_state.is_focused() {
+                theme.accent().with_opacity(52)
+            } else {
+                theme.outline()
+            };
+            container = Container::new(container.finish())
+                .with_background(theme.background())
+                .with_border(Border::all(1.).with_border_fill(outline))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.)))
+                .with_horizontal_padding(5.)
+                .with_padding_bottom(5.);
+            container = if split {
+                container.with_uniform_margin(4.)
+            } else {
+                container.with_horizontal_margin(7.).with_margin_bottom(7.)
+            };
+            container = Container::new(container.finish()).with_background(theme.surface_1());
         }
 
         SavePosition::new(

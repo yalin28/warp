@@ -802,7 +802,11 @@ impl<P: BackingView> View for PaneHeader<P> {
             }
             HeaderContent::Custom { element, .. } => Clipped::new(
                 ConstrainedBox::new(element)
-                    .with_height(PANE_HEADER_HEIGHT)
+                    .with_height(if crate::warp_lite::is_active() {
+                        30.
+                    } else {
+                        PANE_HEADER_HEIGHT
+                    })
                     .finish(),
             )
             .finish(),

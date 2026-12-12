@@ -1,7 +1,7 @@
 //! Authenticated terminal-session TUI surface.
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,14 +10,10 @@ use async_channel::Sender;
 use instant::Instant;
 use parking_lot::FairMutex;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
-#[cfg(feature = "voice_input")]
-use warp::settings::TuiVoiceSettings;
 use warp::settings::{
     AISettings, AISettingsChangedEvent, AppEditorSettings, SettingsFileError, TuiStatuslineConfig,
     TuiTheme, TuiThemeSettings,
 };
-#[cfg(feature = "voice_input")]
-use warp::tui_export::slash_commands;
 use warp::tui_export::{
     AIAgentActionId, AIAgentContext, AIAgentExchangeId, AIAgentPtyWriteMode, AIConversation,
     AIConversationAutoexecuteMode, AIConversationId, AcceptSlashCommandOrSavedPrompt,
@@ -27,25 +23,24 @@ use warp::tui_export::{
     BlocklistAIActionModel, BlocklistAIContextModel, BlocklistAIController,
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, BlocklistAIInputModel,
     BlocklistOrchestrationTelemetryEvent, CLISubagentController, CLISubagentEvent,
-    CLISubagentTarget, COMMAND_REGISTRY, CancellationReason, ChangelogModel, ChangelogRequestType,
-    CloudConversationData, CommandExecutionSource, ConversationFileExport, ConversationSelection,
+    CLISubagentTarget, COMMAND_REGISTRY, CancellationReason, CloudConversationData,
+    CommandExecutionSource, ConversationFileExport, ConversationSelection,
     ConversationSelectionHandle, ExecuteCommandEvent, FORK_PREFIX, ForkConversationError,
-    GetRelevantFilesController, GitHubRepoModel, GitRepoStatusModel, LLMId, LLMPreferences,
-    LLMPreferencesEvent, LOCAL_SKILLS_REMOTE_EXECUTION_ERROR_MESSAGE, LinkedWorkflowData,
-    ModelEvent, ParsedSlashCommandInput, PersistenceWriter, PillBarActionKind,
-    PillBarInteractionEvent, PillBarPillKind, PillSwitchOutcome, PtyIntent, PtyIntentEvent,
-    QueuedQueryEvent, QueuedQueryModel, RepoDetectionSessionType, RepoDetectionSource,
-    ServerConversationToken, ServerId, SessionSettings, Sessions, SessionsEvent,
-    ShellCommandExecutorEvent, SizeInfo, SizeUpdate, SkillReference, SlashCommandDataSource as _,
-    SlashCommandKind, SlashCommandSelectionBehavior, StartAgentExecutorEvent, StartAgentRequest,
-    StaticCommand, TelemetryEvent, TerminalModel, TerminalSurface, TerminalSurfaceInit,
-    TranscriptScope, TuiMcpAction, TuiMcpManager, TuiMcpServerId, TuiMcpVariableValue,
-    TuiOnboardingMarker, TuiOnboardingMarkers, TuiOnboardingMarkersEvent,
-    TuiSlashCommandDataSource, TuiSlashCommandDataSourceArgs, TuiUpArrowHistoryItemKind,
-    TuiUserInfoManager, TuiUserInfoManagerEvent, TuiZeroStateDataSource, UserTakeOverReason,
-    UserWorkspaces, UserWorkspacesEvent, WAKEUP_THROTTLE_PERIOD, WarpConfig, WarpConfigUpdateEvent,
-    block_context_from_terminal_model, build_slash_command_mixer, detect_possible_git_repo,
-    export_conversation_markdown, loaded_subtree_rollup, log_out_tui,
+    GitHubRepoModel, GitRepoStatusModel, LLMId, LLMPreferences, LLMPreferencesEvent,
+    LOCAL_SKILLS_REMOTE_EXECUTION_ERROR_MESSAGE, LinkedWorkflowData, ModelEvent,
+    ParsedSlashCommandInput, PersistenceWriter, PillBarActionKind, PillBarInteractionEvent,
+    PillBarPillKind, PillSwitchOutcome, PtyIntent, PtyIntentEvent, QueuedQueryEvent,
+    QueuedQueryModel, RepoDetectionSessionType, RepoDetectionSource, ServerConversationToken,
+    SessionSettings, Sessions, SessionsEvent, ShellCommandExecutorEvent, SizeInfo, SizeUpdate,
+    SkillReference, SlashCommandDataSource as _, SlashCommandKind, SlashCommandSelectionBehavior,
+    StartAgentExecutorEvent, StartAgentRequest, StaticCommand, TelemetryEvent, TerminalModel,
+    TerminalSurface, TerminalSurfaceInit, TranscriptScope, TuiMcpAction, TuiMcpManager,
+    TuiMcpServerId, TuiMcpVariableValue, TuiOnboardingMarker, TuiOnboardingMarkers,
+    TuiOnboardingMarkersEvent, TuiSlashCommandDataSource, TuiSlashCommandDataSourceArgs,
+    TuiUpArrowHistoryItemKind, TuiUserInfoManager, TuiUserInfoManagerEvent, TuiZeroStateDataSource,
+    UserTakeOverReason, UserWorkspaces, UserWorkspacesEvent, WAKEUP_THROTTLE_PERIOD, WarpConfig,
+    WarpConfigUpdateEvent, block_context_from_terminal_model, build_slash_command_mixer,
+    detect_possible_git_repo, export_conversation_markdown, loaded_subtree_rollup, log_out_tui,
     maybe_build_ai_query_upsert_event, prepare_conversation_block_restoration,
     record_autodetection_toggle_from_slash_command, record_saved_prompt_accepted,
     record_static_slash_command_accepted, saved_prompt_text_for_id,
@@ -58,21 +53,15 @@ use warp_editor::model::CoreEditorModel;
 use warp_errors::report_error;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::SingletonEntity;
-#[cfg(feature = "voice_input")]
-use warpui::event::KeyState;
 use warpui_core::r#async::{SpawnedFutureHandle, Timer};
 use warpui_core::elements::MouseStateHandle;
 use warpui_core::elements::tui::{
     Modifier, TuiChildView, TuiConstrainedBox, TuiContainer, TuiElement, TuiFlex, TuiHoverable,
     TuiSelectionHandle, TuiSize, TuiStyle, TuiText, TuiViewportedListState,
 };
-#[cfg(feature = "voice_input")]
-use warpui_core::elements::tui::{TuiAnimated, TuiDispatchEventResult, TuiEventHandler};
 use warpui_core::keymap::macros::*;
 use warpui_core::keymap::{self, EditableBinding, FixedBinding};
 use warpui_core::platform::TerminationMode;
-#[cfg(feature = "voice_input")]
-use warpui_core::platform::keyboard::KeyCode;
 use warpui_core::{
     AppContext, Entity, EntityId, ModelHandle, TuiView, TypedActionView, ViewContext, ViewHandle,
 };
@@ -111,7 +100,6 @@ use crate::mcp_install_flow::{
 };
 use crate::mcp_menu::{TuiMcpMenuEvent, TuiMcpMenuModel};
 use crate::model_menu::{TuiModelMenuEvent, TuiModelMenuModel};
-use crate::orchestration_block::TuiOrchestrationBlock;
 use crate::orchestration_model::{TuiOrchestrationModel, TuiOrchestrationSnapshot};
 use crate::orchestration_tab_bar::{
     ORCHESTRATION_TAB_BAR_FOCUSED_FLAG, TuiOrchestrationTabNavigationAction,
@@ -124,13 +112,11 @@ use crate::prompt_and_command_history_menu::{
 };
 use crate::read_only_menu::{TuiReadOnlyMenu, TuiReadOnlyMenuKind};
 use crate::resume::TuiExitSummaryHandle;
-use crate::root_view::RootTuiView;
 use crate::session_registry::TuiSessions;
 use crate::skills_menu::{TuiSkillMenuEvent, TuiSkillMenuModel};
 use crate::slash_commands::TuiSlashCommandModel;
 use crate::statusline_config_view::{TuiStatuslineConfigEvent, TuiStatuslineConfigView};
 use crate::tab_bar::{TuiTabBarConfig, TuiTabBarEvent, TuiTabBarView};
-use crate::team_menu::{TuiTeamMenuEvent, TuiTeamMenuModel};
 use crate::telemetry::{
     TuiConversationMenuTelemetryEvent, TuiConversationRestoreTelemetryEvent,
     TuiConversationRestoreTelemetryState, TuiConversationRestoreTelemetryTarget,
@@ -149,10 +135,6 @@ use crate::tui_cli_subagent_view::{HAND_BACK_KEY_BINDING, TuiCLISubagentView};
 use crate::tui_permission_prompt::TuiPermissionPrompt;
 use crate::ui::{abbreviate_home_prefix, conversation_restore_failed, conversation_restoring};
 use crate::usage::UsageToggle;
-#[cfg(feature = "voice_input")]
-use crate::voice_input::{
-    TuiVoiceInputEvent, TuiVoiceInputState, VoiceInputStartSource, configured_hold_key,
-};
 use crate::warping_indicator::{render_response_summary, render_warping_indicator_row};
 use crate::zero_state::TuiZeroStateView;
 use crate::zero_state_animation::{
@@ -186,8 +168,6 @@ const MAX_INPUT_TEXT_ROWS: u16 = 6;
 /// Top and bottom border rows plus one padding row inside each border.
 const BORDERED_INPUT_CHROME_ROWS: u16 = 4;
 const AUTO_APPROVE_FEEDBACK_DURATION: Duration = Duration::from_secs(3);
-#[cfg(feature = "voice_input")]
-const VOICE_INPUT_BORDER_REPAINT_INTERVAL: Duration = Duration::from_millis(33);
 
 /// The footer hint shown while the ctrl-c exit confirmation is armed.
 const CTRL_C_EXIT_HINT: &str = "ctrl-c again to exit";
@@ -253,8 +233,6 @@ pub(crate) const ATTACH_AGENT_TO_RUNNING_COMMAND_BINDING_NAME: &str =
     "tui:session:attach_agent_to_running_command";
 pub(crate) const DETACH_AGENT_FROM_RUNNING_COMMAND_BINDING_NAME: &str =
     "tui:session:detach_agent_from_running_command";
-#[cfg(feature = "voice_input")]
-pub(crate) const VOICE_INPUT_BINDING_NAME: &str = "tui:session:start_voice_input";
 
 /// The current source preventing the normal session composer from owning input.
 #[derive(Clone)]
@@ -265,8 +243,6 @@ pub(super) enum BlockingInputSource {
     AskQuestion(ViewHandle<TuiAskQuestionView>),
     /// A standard Yes/No/Other permission request.
     Permission(ViewHandle<TuiPermissionPrompt>),
-    /// The specialized orchestration configuration request.
-    Orchestration(ViewHandle<TuiOrchestrationBlock>),
     /// A local-to-cloud handoff configuration or result card.
     Handoff(ViewHandle<TuiHandoffBlock>),
 }
@@ -281,7 +257,6 @@ impl BlockingInputSource {
             Self::LongRunningCommand => None,
             Self::AskQuestion(view) => Some(TuiChildView::new(&view).finish()),
             Self::Permission(view) => Some(TuiChildView::new(&view).finish()),
-            Self::Orchestration(view) => Some(TuiChildView::new(&view).finish()),
             Self::Handoff(view) => Some(TuiChildView::new(&view).finish()),
         }
     }
@@ -316,7 +291,6 @@ pub(crate) enum TuiTerminalSessionEvent {
     Resize(SizeUpdate),
     StartAgentConversation {
         request: Box<StartAgentRequest>,
-        working_directory: Option<PathBuf>,
     },
     CleanupFailedChildLaunch {
         conversation_id: AIConversationId,
@@ -385,8 +359,7 @@ const ZERO_STATE_ASCII_INITIAL_LOAD_FAILED_HINT: &str =
     "Could not load custom ASCII art. Using the built-in Warp logo.";
 const ZERO_STATE_ASCII_RELOAD_FAILED_HINT: &str =
     "Could not reload custom ASCII art. Keeping the current object.";
-#[cfg(feature = "voice_input")]
-const VOICE_USAGE_HINT: &str = "Usage: /voice (no arguments)";
+
 const AUTO_APPROVE_ENABLED_HINT: &str = "Auto approve on";
 const AUTO_APPROVE_DISABLED_HINT: &str = "Auto approve off";
 const STATUSLINE_SAVED_HINT: &str = "Statusline configuration saved.";
@@ -439,21 +412,6 @@ fn cost_command_unavailable_hint(
 
 fn attachment_focus_available(is_shell_mode: bool, attachments_should_render: bool) -> bool {
     !is_shell_mode && attachments_should_render
-}
-
-#[cfg(feature = "voice_input")]
-fn voice_command_argument(input: &str) -> Option<&str> {
-    let argument = input.strip_prefix(slash_commands::VOICE.name)?;
-    argument
-        .chars()
-        .next()
-        .is_none_or(char::is_whitespace)
-        .then_some(argument)
-}
-
-#[cfg(feature = "voice_input")]
-fn voice_argument_is_empty(argument: Option<&String>) -> bool {
-    argument.is_none_or(|argument| argument.trim().is_empty())
 }
 
 fn bordered_input(
@@ -514,15 +472,6 @@ pub(crate) enum TuiConversationRestoreOrigin {
 }
 
 impl TuiConversationRestoreOrigin {
-    fn agent_view_origin(self) -> AgentViewEntryOrigin {
-        match self {
-            Self::Startup | Self::ConversationList => {
-                AgentViewEntryOrigin::RestoreExistingConversation
-            }
-            Self::Fork => AgentViewEntryOrigin::Tui,
-        }
-    }
-
     fn records_telemetry(self) -> bool {
         matches!(self, Self::ConversationList)
     }
@@ -624,9 +573,6 @@ pub(crate) enum TuiTerminalSessionAction {
     /// Click on the footer's active-model label: toggles the inline model
     /// picker (the same menu `/model` surfaces).
     ToggleModelMenu,
-    /// Click on the footer's active-team label: toggles the team switcher (the
-    /// same menu `/team` surfaces).
-    ToggleTeamMenu,
     /// Toggle per-conversation auto approve.
     ToggleAutoApprove { show_feedback: bool },
     /// Open a URL from an interactive statusline item.
@@ -652,28 +598,21 @@ pub(crate) enum TuiTerminalSessionAction {
     FocusAttachments,
     /// Paste host clipboard text or attach image data and image paths.
     PasteFromClipboard,
-    /// Start recording voice input from the session composer.
-    #[cfg(feature = "voice_input")]
-    StartVoiceInput,
+
     /// Left-click on the inline menu at absolute snapshot index `index`:
     /// selects and accepts that row.
     InlineMenuMouseAcceptRow(usize),
     /// Scroll-wheel over the inline menu: scrolls the viewport by `delta` rows
     /// without changing the selection.
     InlineMenuMouseScrollBy(isize),
-    /// Start or stop voice input from the configured statusline control.
-    #[cfg(feature = "voice_input")]
-    ToggleVoiceInputFromStatusline,
-    /// Route a configured hold-to-talk modifier transition to the input view.
-    #[cfg(feature = "voice_input")]
-    VoiceHoldKeyChanged { key: KeyCode, state: KeyState },
+
     /// A drag selection started inside the shared read-only menu.
     ReadOnlyMenuSelectionStarted,
     /// A non-empty read-only menu selection completed.
     ReadOnlyMenuSelectionEnded(String),
 }
 
-/// The authenticated terminal/session surface rendered inside [`RootTuiView`].
+/// The authenticated terminal/session surface rendered inside [`crate::root_view::RootTuiView`].
 pub(crate) struct TuiTerminalSessionView {
     transcript: ViewHandle<TuiTranscriptView>,
     input_view: ViewHandle<TuiInputView>,
@@ -691,7 +630,6 @@ pub(crate) struct TuiTerminalSessionView {
     api_keys_menu: ModelHandle<TuiApiKeysMenuModel>,
     conversation_menu: ModelHandle<TuiConversationMenuModel>,
     model_menu: ModelHandle<TuiModelMenuModel>,
-    team_menu: ModelHandle<TuiTeamMenuModel>,
     skills_menu: ModelHandle<TuiSkillMenuModel>,
     mcp_menu: ModelHandle<TuiMcpMenuModel>,
     mcp_install_flow: ModelHandle<TuiMcpInstallFlowModel>,
@@ -728,12 +666,9 @@ pub(crate) struct TuiTerminalSessionView {
     /// (not created inline during render) so it survives element-tree rebuilds
     /// — the same `MouseStateHandle` pattern as [`UsageToggle`].
     model_label_hover: MouseStateHandle,
-    team_label_hover: MouseStateHandle,
     /// Hover and click state for the configured TODO statusline control.
     todo_list_mouse: MouseStateHandle,
-    /// Hover and click state for the configured Voice statusline control.
-    #[cfg(feature = "voice_input")]
-    voice_input_mouse: MouseStateHandle,
+
     github_pr_link: TuiLink,
     keyboard_enhancement_supported: bool,
     ai_context_model: ModelHandle<BlocklistAIContextModel>,
@@ -910,18 +845,6 @@ pub(crate) fn init(app: &mut AppContext) {
         )
         .with_group(TUI_BINDING_GROUP)
         .with_key_binding("ctrl-shift-V"),
-        #[cfg(feature = "voice_input")]
-        EditableBinding::new(
-            VOICE_INPUT_BINDING_NAME,
-            "Start voice input",
-            TuiTerminalSessionAction::StartVoiceInput,
-        )
-        .with_context_predicate(
-            (id!(TuiInputView::ui_name()) | id!(TuiTerminalSessionView::ui_name()))
-                & id!(SESSION_COMPOSER_SHORTCUTS_ACTIVE_FLAG),
-        )
-        .with_group(TUI_BINDING_GROUP)
-        .with_key_binding("ctrl-s"),
         #[cfg(windows)]
         EditableBinding::new(
             PASTE_IMAGE_BINDING_NAME,
@@ -1123,7 +1046,6 @@ impl TuiTerminalSessionView {
             BlockingInputSource::LongRunningCommand => ctx.focus_self(),
             BlockingInputSource::AskQuestion(view) => ctx.focus(&view),
             BlockingInputSource::Permission(view) => ctx.focus(&view),
-            BlockingInputSource::Orchestration(view) => ctx.focus(&view),
             BlockingInputSource::Handoff(view) => ctx.focus(&view),
         }
     }
@@ -1553,14 +1475,12 @@ impl TuiTerminalSessionView {
                 ctx,
             )
         });
-        let get_relevant_files_controller = ctx.add_model(GetRelevantFilesController::new);
         let team_context_resolver = UserWorkspaces::team_context_resolver(ctx.handle());
         let action_model = ctx.add_model(|ctx| {
             BlocklistAIActionModel::new(
                 model.clone(),
                 active_session.clone(),
                 &model_events,
-                get_relevant_files_controller,
                 terminal_surface_id,
                 team_context_resolver,
                 ctx,
@@ -1568,11 +1488,10 @@ impl TuiTerminalSessionView {
         });
         let start_agent_executor = action_model.as_ref(ctx).start_agent_executor(ctx);
 
-        ctx.subscribe_to_model(&start_agent_executor, |view, _, event, ctx| match event {
+        ctx.subscribe_to_model(&start_agent_executor, |_, _, event, ctx| match event {
             StartAgentExecutorEvent::CreateAgent(request) => {
                 ctx.emit(TuiTerminalSessionEvent::StartAgentConversation {
                     request: request.clone(),
-                    working_directory: view.current_working_directory(ctx).map(PathBuf::from),
                 });
             }
             StartAgentExecutorEvent::CleanupFailedChildLaunch { conversation_id } => {
@@ -1716,17 +1635,6 @@ impl TuiTerminalSessionView {
         ctx.subscribe_to_model(&model_menu, |_, _, _: &TuiModelMenuEvent, ctx| {
             ctx.notify();
         });
-        let team_menu = ctx.add_model(|ctx| {
-            TuiTeamMenuModel::new(
-                input_editor_model.clone(),
-                suggestions_mode.clone(),
-                window_id,
-                ctx,
-            )
-        });
-        ctx.subscribe_to_model(&team_menu, |_, _, _: &TuiTeamMenuEvent, ctx| {
-            ctx.notify();
-        });
         let skills_menu = ctx.add_model(|ctx| {
             TuiSkillMenuModel::new(
                 input_editor_model.clone(),
@@ -1824,7 +1732,6 @@ impl TuiTerminalSessionView {
             TuiInlineMenu::new(api_keys_menu.clone()),
             TuiInlineMenu::new(conversation_menu.clone()),
             TuiInlineMenu::new(model_menu.clone()),
-            TuiInlineMenu::new(team_menu.clone()),
             TuiInlineMenu::new(skills_menu.clone()),
             TuiInlineMenu::new(mcp_menu.clone()),
             TuiInlineMenu::new(mcp_install_flow.clone()),
@@ -1902,12 +1809,7 @@ impl TuiTerminalSessionView {
             })
             .with_keyboard_enhancement_supported(keyboard_enhancement_supported)
         });
-        #[cfg(feature = "voice_input")]
-        let voice_input_model = input_view.as_ref(ctx).voice_input_model().clone();
-        #[cfg(feature = "voice_input")]
-        ctx.subscribe_to_model(&voice_input_model, |view, _, event, ctx| {
-            view.handle_voice_input_event(event, ctx);
-        });
+
         let attachment_model = ctx.add_model(|ctx| {
             TuiAttachmentModel::new(
                 context_model.clone(),
@@ -1971,9 +1873,6 @@ impl TuiTerminalSessionView {
             }
             TuiInputViewEvent::AcceptedModel(id) => {
                 view.handle_accepted_model(id, ctx);
-            }
-            TuiInputViewEvent::AcceptedTeam(team_uid) => {
-                view.handle_accepted_team(*team_uid, ctx);
             }
             TuiInputViewEvent::AcceptedMcp(action) => {
                 view.handle_accepted_mcp_action(*action, ctx);
@@ -2054,10 +1953,7 @@ impl TuiTerminalSessionView {
                 .scroll_to_rows_from_top(scroll_top);
             ctx.notify();
         });
-        #[cfg(feature = "voice_input")]
-        ctx.subscribe_to_model(&TuiVoiceSettings::handle(ctx), |_, _, _, ctx| {
-            ctx.notify();
-        });
+
         // The warping indicator between the transcript and the input box
         // tracks the selected conversation: re-render when its status changes
         // or an exchange starts (the elapsed counter's anchor) on this
@@ -2098,12 +1994,6 @@ impl TuiTerminalSessionView {
                 | QueuedQueryEvent::Cleared { .. } => {}
             },
         );
-
-        // Trigger the changelog fetch once at startup so `TuiZeroStateView`
-        // has data to display.  The re-render subscription lives in the view.
-        ChangelogModel::handle(ctx).update(ctx, |changelog, ctx| {
-            changelog.check_for_changelog(ChangelogRequestType::WindowLaunch, ctx);
-        });
 
         // Bridge shared shell-tool executor events into terminal-manager PTY intents.
         let shell_command_executor = action_model.as_ref(ctx).shell_command_executor(ctx);
@@ -2156,7 +2046,6 @@ impl TuiTerminalSessionView {
                 event,
                 AISettingsChangedEvent::TuiUsageDisplayMode { .. }
                     | AISettingsChangedEvent::TuiStatusline { .. }
-                    | AISettingsChangedEvent::VoiceInputEnabled { .. }
                     | AISettingsChangedEvent::ExecutionProfiles { .. }
             ) {
                 ctx.notify();
@@ -2307,7 +2196,6 @@ impl TuiTerminalSessionView {
             api_keys_menu,
             conversation_menu,
             model_menu,
-            team_menu,
             skills_menu,
             mcp_menu,
             mcp_install_flow,
@@ -2329,10 +2217,8 @@ impl TuiTerminalSessionView {
             usage_toggle: UsageToggle::default(),
             hidden_response_summary_exchange_ids: HashSet::new(),
             model_label_hover: MouseStateHandle::default(),
-            team_label_hover: MouseStateHandle::default(),
             todo_list_mouse: MouseStateHandle::default(),
-            #[cfg(feature = "voice_input")]
-            voice_input_mouse: MouseStateHandle::default(),
+
             github_pr_link: TuiLink::default(),
             keyboard_enhancement_supported,
             ai_context_model: context_model,
@@ -2395,32 +2281,6 @@ impl TuiTerminalSessionView {
         self.cli_agent_osc_event_publisher = Some(publisher);
     }
 
-    /// Starts the first request for a child conversation hosted by this
-    /// background session.
-    pub(crate) fn start_orchestrated_child(
-        &mut self,
-        task_id: warp::tui_export::AmbientAgentTaskId,
-        prompt: String,
-        conversation_id: AIConversationId,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.ai_controller.update(ctx, |controller, ctx| {
-            controller.set_ambient_agent_task_id(Some(task_id), ctx);
-            controller.send_agent_query_in_conversation(prompt, conversation_id, ctx);
-        });
-    }
-
-    /// Initializes a background child session with the conversation it owns.
-    pub(crate) fn initialize_orchestrated_child_conversation(
-        &mut self,
-        conversation_id: AIConversationId,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.conversation_selection.update(ctx, |selection, ctx| {
-            selection.select_existing_conversation(conversation_id, AgentViewEntryOrigin::Tui, ctx);
-        });
-    }
-
     /// Restores a child conversation's persisted transcript onto this fresh
     /// background child surface.
     ///
@@ -2456,14 +2316,6 @@ impl TuiTerminalSessionView {
 
         BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
             history.set_active_conversation_id(conversation_id, self.terminal_surface_id, ctx);
-        });
-
-        self.conversation_selection.update(ctx, |selection, ctx| {
-            selection.select_existing_conversation(
-                conversation_id,
-                AgentViewEntryOrigin::RestoreExistingConversation,
-                ctx,
-            );
         });
 
         ctx.notify();
@@ -2831,30 +2683,6 @@ impl TuiTerminalSessionView {
             };
             content = content.child(wrapped_menu);
         }
-        #[cfg(feature = "voice_input")]
-        let input = if self.input_view.as_ref(ctx).voice_state(ctx) == TuiVoiceInputState::Listening
-        {
-            let input_view = self.input_view.clone();
-            let builder = builder.clone();
-            let clock = self.input_view.as_ref(ctx).voice_animation_clock(ctx);
-            TuiAnimated::new(VOICE_INPUT_BORDER_REPAINT_INTERVAL, move || {
-                bordered_input(
-                    &input_view,
-                    builder.voice_input_border_style(clock.elapsed()),
-                )
-            })
-            .finish()
-        } else {
-            let border_style = if self.api_keys_menu.as_ref(ctx).uses_credential_border(ctx) {
-                builder.credential_entry_accent_style()
-            } else if self.is_shell_mode(ctx) {
-                builder.shell_mode_accent_style()
-            } else {
-                builder.accent_border_style()
-            };
-            bordered_input(&self.input_view, border_style)
-        };
-        #[cfg(not(feature = "voice_input"))]
         let input = {
             let border_style = if self.api_keys_menu.as_ref(ctx).uses_credential_border(ctx) {
                 builder.credential_entry_accent_style()
@@ -3181,14 +3009,6 @@ impl TuiTerminalSessionView {
 
         BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
             history.set_active_conversation_id(conversation_id, self.terminal_surface_id, ctx);
-        });
-
-        self.conversation_selection.update(ctx, |selection, ctx| {
-            selection.select_existing_conversation(
-                conversation_id,
-                origin.agent_view_origin(),
-                ctx,
-            );
         });
 
         // Restore the parent's child-agent tree so restored children appear in
@@ -3897,16 +3717,6 @@ impl TuiTerminalSessionView {
         });
     }
 
-    fn toggle_team_menu(&mut self, ctx: &mut ViewContext<Self>) {
-        self.team_menu.update(ctx, |menu, ctx| {
-            if menu.is_open(ctx) {
-                menu.dismiss(ctx);
-            } else {
-                menu.open(ctx);
-            }
-        });
-    }
-
     /// The session's working directory. The cwd only arrives once shell
     /// metadata flows (warpified sessions); until then fall back to the
     /// process cwd the TUI's shell was spawned with.
@@ -4079,130 +3889,9 @@ impl TuiTerminalSessionView {
         }
     }
 
-    /// Wraps the rendered session tree in the hold-to-talk modifier handler.
-    ///
-    /// The wrap belongs to the session rather than the input view because the
-    /// input view's element subtree is absent whenever something else owns the
-    /// composer area — a permission prompt or a conversation restore, for
-    /// instance — and the release that ends a recording must still reach the
-    /// voice model from those states.
-    #[cfg(feature = "voice_input")]
-    fn with_voice_hold_handler(
-        &self,
-        child: Box<dyn TuiElement>,
-        composer_shortcuts_active: bool,
-        ctx: &AppContext,
-    ) -> Box<dyn TuiElement> {
-        let active_hold_key = self.input_view.as_ref(ctx).voice_hold_key(ctx);
-        if !self.keyboard_enhancement_supported
-            || (!composer_shortcuts_active && active_hold_key.is_none())
-        {
-            return child;
-        }
-        let Some(expected_key) = active_hold_key.or_else(|| configured_hold_key(ctx)) else {
-            return child;
-        };
-        TuiEventHandler::new(child)
-            .on_modifier_key_changed(move |key, state, event_ctx, _| {
-                if key != expected_key
-                    || (matches!(state, KeyState::Pressed) && !composer_shortcuts_active)
-                {
-                    return TuiDispatchEventResult::PropagateToParent;
-                }
-                event_ctx.dispatch_typed_action(TuiTerminalSessionAction::VoiceHoldKeyChanged {
-                    key,
-                    state,
-                });
-                TuiDispatchEventResult::StopPropagation
-            })
-            .finish()
-    }
-
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn handle_voice_hold_key_setting_changed(
-        &mut self,
-        modifier_key_lifecycle_enabled: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if !modifier_key_lifecycle_enabled {
-            self.input_view
-                .update(ctx, TuiInputView::stop_active_voice_hold);
-        }
-        ctx.notify();
-    }
-
-    /// Asks the input-owned voice model to start recording.
-    #[cfg(feature = "voice_input")]
-    fn start_voice_input(
-        &mut self,
-        source: VoiceInputStartSource,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        let local_skills_available = self
-            .slash_commands_source
-            .as_ref(ctx)
-            .local_skills_available(ctx);
-        let started = self.input_view.update(ctx, |input, ctx| {
-            if source.clears_input() {
-                input.clear(ctx);
-            }
-            input.start_voice_input(local_skills_available, source, ctx)
-        });
-        if started && matches!(source, VoiceInputStartSource::SlashCommand) {
-            record_static_slash_command_accepted("/voice", true, ctx);
-        }
-        started
-    }
-
-    #[cfg(feature = "voice_input")]
-    fn toggle_voice_input_from_statusline(&mut self, ctx: &mut ViewContext<Self>) {
-        match self.input_view.as_ref(ctx).voice_state(ctx) {
-            TuiVoiceInputState::Idle => {
-                self.start_voice_input(VoiceInputStartSource::Button, ctx);
-            }
-            TuiVoiceInputState::Listening => {
-                self.input_view
-                    .update(ctx, |input, ctx| input.stop_voice_input(ctx));
-            }
-            TuiVoiceInputState::Transcribing => {}
-        }
-    }
-    #[cfg(feature = "voice_input")]
-    fn handle_voice_input_event(
-        &mut self,
-        event: &TuiVoiceInputEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        match event {
-            TuiVoiceInputEvent::Completed(text) => {
-                if !text.trim().is_empty() {
-                    self.input_view.update(ctx, |input, ctx| {
-                        input.insert_text(text, ctx);
-                    });
-                }
-            }
-            TuiVoiceInputEvent::Failed(hint) => {
-                self.show_transient_hint(hint.clone(), ctx);
-            }
-            TuiVoiceInputEvent::Cancelled => {
-                self.show_transient_hint("Voice input cancelled".to_owned(), ctx);
-            }
-            TuiVoiceInputEvent::StateChanged(_) => ctx.notify(),
-        }
-    }
-
     fn handle_submitted_input(&mut self, input: &str, ctx: &mut ViewContext<Self>) {
         if self.is_conversation_restore_loading() {
             return;
-        }
-
-        #[cfg(feature = "voice_input")]
-        {
-            if voice_command_argument(input).is_some_and(|argument| !argument.trim().is_empty()) {
-                self.show_transient_hint(VOICE_USAGE_HINT.to_owned(), ctx);
-                self.input_view.update(ctx, |input, ctx| input.clear(ctx));
-                return;
-            }
         }
 
         match self
@@ -4360,10 +4049,6 @@ impl TuiTerminalSessionView {
         self.model_menu.update(ctx, |menu, ctx| menu.dismiss(ctx));
     }
 
-    fn handle_accepted_team(&mut self, team_uid: ServerId, ctx: &mut ViewContext<Self>) {
-        RootTuiView::switch_window_to_team(ctx.window_id(), team_uid, ctx);
-        self.team_menu.update(ctx, |menu, ctx| menu.dismiss(ctx));
-    }
     fn handle_accepted_mcp_action(&mut self, action: TuiMcpAction, ctx: &mut ViewContext<Self>) {
         match action {
             TuiMcpAction::Enable(id) => {
@@ -4609,7 +4294,7 @@ impl TuiTerminalSessionView {
         }
 
         match command.kind {
-            SlashCommandKind::Agent | SlashCommandKind::New | SlashCommandKind::Clear => {
+            SlashCommandKind::Clear => {
                 if self.start_new_conversation(argument, ctx) {
                     record_static_slash_command_accepted(command.name, true, ctx);
                 }
@@ -4677,10 +4362,6 @@ impl TuiTerminalSessionView {
             }
             SlashCommandKind::Model => {
                 self.model_menu.update(ctx, |menu, ctx| menu.open(ctx));
-                record_static_slash_command_accepted(command.name, true, ctx);
-            }
-            SlashCommandKind::Team => {
-                self.team_menu.update(ctx, |menu, ctx| menu.open(ctx));
                 record_static_slash_command_accepted(command.name, true, ctx);
             }
             SlashCommandKind::InvokeSkill => {
@@ -4751,17 +4432,7 @@ impl TuiTerminalSessionView {
                 );
                 record_static_slash_command_accepted(command.name, true, ctx);
             }
-            SlashCommandKind::Voice => {
-                #[cfg(feature = "voice_input")]
-                {
-                    if !voice_argument_is_empty(argument) {
-                        self.show_transient_hint(VOICE_USAGE_HINT.to_owned(), ctx);
-                        self.input_view.update(ctx, |input, ctx| input.clear(ctx));
-                        return;
-                    }
-                    self.start_voice_input(VoiceInputStartSource::SlashCommand, ctx);
-                }
-            }
+            SlashCommandKind::Voice => {}
             SlashCommandKind::CreateNewProject => {
                 let Some(query) = argument
                     .map(|argument| argument.trim())
@@ -4894,8 +4565,7 @@ impl TuiTerminalSessionView {
             SlashCommandKind::Theme => {
                 self.toggle_theme(command.name, argument.map(String::as_str), ctx);
             }
-            SlashCommandKind::CloudAgent
-            | SlashCommandKind::AddMcp
+            SlashCommandKind::AddMcp
             | SlashCommandKind::CreateEnvironment
             | SlashCommandKind::CreateDockerSandbox
             | SlashCommandKind::EditSkill
@@ -4903,7 +4573,6 @@ impl TuiTerminalSessionView {
             | SlashCommandKind::AddRule
             | SlashCommandKind::Edit
             | SlashCommandKind::RenameTab
-            | SlashCommandKind::RenameConversation
             | SlashCommandKind::SetTabColor
             | SlashCommandKind::OpenCodeReview
             | SlashCommandKind::Index
@@ -4912,7 +4581,6 @@ impl TuiTerminalSessionView {
             | SlashCommandKind::OpenMcpServers
             | SlashCommandKind::OpenSettingsFile
             | SlashCommandKind::Changelog
-            | SlashCommandKind::Feedback
             | SlashCommandKind::OpenRepo
             | SlashCommandKind::OpenRules
             | SlashCommandKind::Host
@@ -5281,11 +4949,7 @@ impl TuiView for TuiTerminalSessionView {
 
     fn render(&self, ctx: &AppContext) -> Box<dyn TuiElement> {
         let (content, composer_shortcuts_active) = self.render_session_content(ctx);
-        #[cfg(feature = "voice_input")]
-        {
-            self.with_voice_hold_handler(content, composer_shortcuts_active, ctx)
-        }
-        #[cfg(not(feature = "voice_input"))]
+
         {
             let _ = composer_shortcuts_active;
             content
@@ -5673,7 +5337,6 @@ impl TypedActionView for TuiTerminalSessionView {
             }
             TuiTerminalSessionAction::ToggleTodoMenu => self.toggle_todo_menu(ctx),
             TuiTerminalSessionAction::ToggleModelMenu => self.toggle_model_menu(ctx),
-            TuiTerminalSessionAction::ToggleTeamMenu => self.toggle_team_menu(ctx),
             TuiTerminalSessionAction::ToggleAutoApprove { show_feedback } => {
                 self.toggle_auto_approve(*show_feedback, ctx)
             }
@@ -5712,10 +5375,7 @@ impl TypedActionView for TuiTerminalSessionView {
                 self.attachment_bar
                     .update(ctx, |bar, ctx| bar.paste_from_clipboard(ctx));
             }
-            #[cfg(feature = "voice_input")]
-            TuiTerminalSessionAction::StartVoiceInput => {
-                self.start_voice_input(VoiceInputStartSource::Keybinding, ctx);
-            }
+
             TuiTerminalSessionAction::InlineMenuMouseAcceptRow(index) => {
                 self.handle_inline_menu_mouse_accept(*index, ctx);
             }
@@ -5726,20 +5386,7 @@ impl TypedActionView for TuiTerminalSessionView {
                     ctx.notify();
                 }
             }
-            #[cfg(feature = "voice_input")]
-            TuiTerminalSessionAction::ToggleVoiceInputFromStatusline => {
-                self.toggle_voice_input_from_statusline(ctx)
-            }
-            #[cfg(feature = "voice_input")]
-            TuiTerminalSessionAction::VoiceHoldKeyChanged { key, state } => {
-                let local_skills_available = self
-                    .slash_commands_source
-                    .as_ref(ctx)
-                    .local_skills_available(ctx);
-                self.input_view.update(ctx, |input, ctx| {
-                    input.handle_voice_hold_key(*key, *state, local_skills_available, ctx);
-                });
-            }
+
             TuiTerminalSessionAction::ReadOnlyMenuSelectionStarted => {
                 self.transcript
                     .update(ctx, |transcript, ctx| transcript.clear_selection(ctx));

@@ -51,8 +51,6 @@ bitflags! {
 /// Front-ends dispatch on this value instead of matching command-name strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SlashCommandKind {
-    Agent,
-    CloudAgent,
     AddMcp,
     ApiKeys,
     ConnectGrok,
@@ -77,7 +75,6 @@ pub enum SlashCommandKind {
     AddRule,
     Edit,
     RenameTab,
-    RenameConversation,
     SetTabColor,
     Fork,
     MoveToCloud,
@@ -88,13 +85,10 @@ pub enum SlashCommandKind {
     OpenMcpServers,
     OpenSettingsFile,
     Changelog,
-    Feedback,
     OpenRepo,
     OpenRules,
-    New,
     Clear,
     Model,
-    Team,
     Host,
     Harness,
     Environment,
@@ -204,9 +198,6 @@ pub struct StaticCommand {
     pub supported_surfaces: SlashCommandSurfaces,
     /// Specifies the requirements for this command to be available. See [`Availability`].
     pub availability: Availability,
-    /// Whether this command requires AI mode when executed.
-    /// If true, AI mode will be activated when the command is accepted.
-    pub auto_enter_ai_mode: bool,
     pub argument: Option<Argument>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]

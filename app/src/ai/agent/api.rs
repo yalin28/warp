@@ -23,13 +23,13 @@ use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 
-use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, ServerOutputId, Suggestions};
+use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, ServerOutputId};
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestInput, SessionContext};
 use crate::ai::execution_profiles::AIExecutionProfileAppExt;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMId;
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::server::server_api::AIApiError;
 use crate::settings::AISettings;
@@ -125,7 +125,6 @@ pub struct RequestParams {
     pub forked_from_conversation_token: Option<ServerConversationToken>,
     pub ambient_agent_task_id: Option<AmbientAgentTaskId>,
     pub tasks: Vec<warp_multi_agent_api::Task>,
-    pub existing_suggestions: Option<Suggestions>,
     pub metadata: Option<RequestMetadata>,
     pub session_context: SessionContext,
     pub model: LLMId,
@@ -187,7 +186,6 @@ pub struct ConversationData {
     pub server_conversation_token: Option<ServerConversationToken>,
     pub forked_from_conversation_token: Option<ServerConversationToken>,
     pub ambient_agent_task_id: Option<AmbientAgentTaskId>,
-    pub existing_suggestions: Option<Suggestions>,
 }
 
 impl RequestParams {
@@ -199,7 +197,6 @@ impl RequestParams {
             forked_from_conversation_token: None,
             ambient_agent_task_id: None,
             tasks: vec![],
-            existing_suggestions: None,
             metadata: None,
             session_context: SessionContext::new_for_test(),
             model: LLMId::from("test-model"),
@@ -334,12 +331,6 @@ impl RequestParams {
             && user_workspaces.are_member_byo_endpoints_allowed(scope);
         let custom_model_providers =
             api_key_manager.custom_model_providers_for_request(is_custom_inference_enabled);
-        let custom_model_routers = FeatureFlag::CustomModelRouters.is_enabled().then(|| {
-            LLMPreferences::as_ref(app).custom_model_routers_for_request(
-                &request_input.model_id,
-                &request_input.coding_model_id,
-            )
-        });
         let allow_use_of_warp_credits = *AISettings::as_ref(app).can_use_warp_credits_for_fallback;
 
         let app_execution_mode = AppExecutionMode::as_ref(app);
@@ -401,7 +392,6 @@ impl RequestParams {
             forked_from_conversation_token: conversation.forked_from_conversation_token,
             ambient_agent_task_id: conversation.ambient_agent_task_id,
             tasks: conversation.tasks,
-            existing_suggestions: conversation.existing_suggestions,
             context_window_limit,
             metadata,
             session_context,
@@ -417,7 +407,7 @@ impl RequestParams {
             member_byo_credentials_allowed,
             api_keys,
             custom_model_providers,
-            custom_model_routers,
+            custom_model_routers: None,
             allow_use_of_warp_credits,
             autonomy_level,
             isolation_level,

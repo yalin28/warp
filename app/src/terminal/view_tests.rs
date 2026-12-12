@@ -17,7 +17,7 @@ use warpui::{App, EntityIdSet, Presenter, ReadModel, WindowInvalidation};
 
 use super::*;
 use crate::ActiveAgentViewsModel;
-use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
+use crate::ai::agent::conversation::ConversationStatus;
 use crate::ai::agent::task::TaskId;
 use crate::ai::agent::{
     AIAgentActionId, AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput,
@@ -54,7 +54,6 @@ use crate::pane_group::pane::PaneStack;
 use crate::pane_group::{BackingView, TerminalPaneId};
 use crate::server::ids::{ClientId, SyncId};
 use crate::server::server_api::ai::SpawnAgentRequest;
-use crate::settings::import::model::ImportedConfigModel;
 use crate::settings::{AISettings, AppEditorSettings, RightClickBehavior, WarpPromptSeparator};
 use crate::terminal::alt_screen::should_intercept_mouse;
 use crate::terminal::block_list_element::{SnackbarPoint, SnackbarTranslationMode};
@@ -79,9 +78,7 @@ use crate::terminal::shared_session::shared_handlers::{
 };
 use crate::terminal::shared_session::{SharedSessionSource, SharedSessionStatus};
 use crate::terminal::view::ambient_agent::AmbientAgentViewModelEvent;
-use crate::terminal::view::load_ai_conversation::{
-    RestoreConversationEntryBehavior, RestoredAIConversation,
-};
+use crate::terminal::view::load_ai_conversation::RestoredAIConversation;
 use crate::terminal::view::shared_session::ConversationEndedTombstoneView;
 use crate::terminal::{
     CLIAgent, MockTerminalManager, TerminalManager, TerminalModel, should_right_click_paste,
@@ -1838,62 +1835,6 @@ fn is_passive_conversation_does_not_re_derive_from_history_after_construction() 
     })
 }
 
-#[test]
-fn updated_conversation_metadata_refreshes_selected_conversation_pane_title() {
-    App::test((), |mut app| async move {
-        initialize_app_for_terminal_view(&mut app);
-        let _agent_view = FeatureFlag::AgentView.override_enabled(false);
-        let terminal = add_window_with_terminal(&mut app, None);
-        let conversation_id = AIConversationId::new();
-
-        terminal.update(&mut app, |view, ctx| {
-            let conversation = AIConversation::new_restored(
-                conversation_id,
-                vec![warp_multi_agent_api::Task {
-                    id: "root-task".to_string(),
-                    messages: vec![],
-                    dependencies: None,
-                    description: "Original title".to_string(),
-                    summary: String::new(),
-                    server_data: String::new(),
-                }],
-                None,
-            )
-            .expect("conversation should restore");
-
-            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
-                history.restore_conversations(view.view_id, vec![conversation], ctx);
-            });
-            view.ai_context_model.update(ctx, |context_model, ctx| {
-                context_model.set_pending_query_state_for_existing_conversation(
-                    conversation_id,
-                    AgentViewEntryOrigin::AgentViewBlock,
-                    ctx,
-                );
-            });
-            view.update_pane_configuration(ctx);
-            assert_eq!(
-                view.pane_configuration.as_ref(ctx).title(),
-                "Original title"
-            );
-
-            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
-                history.apply_conversation_title(conversation_id, "Renamed title".to_string(), ctx)
-            });
-            view.handle_ai_history_model_event(
-                BlocklistAIHistoryModel::handle(ctx),
-                &BlocklistAIHistoryEvent::UpdatedConversationTitle {
-                    terminal_surface_id: Some(view.view_id),
-                    conversation_id,
-                    title: "Renamed title".to_string(),
-                },
-                ctx,
-            );
-
-            assert_eq!(view.pane_configuration.as_ref(ctx).title(), "Renamed title");
-        });
-    })
-}
 struct TestTerminalManager {
     model: Arc<FairMutex<TerminalModel>>,
     _view: ViewHandle<TerminalView>,
@@ -2236,77 +2177,21 @@ fn jump_to_latest_agent_message_no_ops_without_conversations() {
 }
 
 #[test]
-fn jump_to_latest_agent_message_enters_agent_view_and_records_pending_scroll() {
+fn jump_to_latest_agent_message_does_not_enter_agent_view() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
         let _agent_view = FeatureFlag::AgentView.override_enabled(true);
 
         let terminal = add_window_with_terminal(&mut app, None);
 
-        let (conversation_id, _task_id, exchange_id, _stream_id) = terminal
-            .update(&mut app, |view, ctx| {
-                append_exchange_and_handle_event(view, agent_jump_user_query("hi"), ctx)
-            });
-
         terminal.update(&mut app, |view, ctx| {
+            append_exchange_and_handle_event(view, agent_jump_user_query("first"), ctx);
             view.jump_to_latest_agent_message(ctx);
         });
 
         terminal.read(&app, |view, ctx| {
-            let controller = view.agent_view_controller().as_ref(ctx);
-            match controller.agent_view_state() {
-                AgentViewState::Active { origin, .. } => {
-                    assert_eq!(
-                        controller.agent_view_state().active_conversation_id(),
-                        Some(conversation_id)
-                    );
-                    assert_eq!(*origin, AgentViewEntryOrigin::JumpToLatestAgentMessage);
-                }
-                state => panic!("expected an active agent view, got {state:?}"),
-            }
-            // Entering from the terminal mounts the target block on a later frame,
-            // so the scroll target is recorded for `after_terminal_view_layout`.
-            assert_eq!(view.pending_agent_scroll_target, Some(exchange_id));
-        });
-    })
-}
-
-#[test]
-fn jump_to_latest_agent_message_targets_latest_visible_exchange() {
-    App::test((), |mut app| async move {
-        initialize_app_for_terminal_view(&mut app);
-        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
-
-        let terminal = add_window_with_terminal(&mut app, None);
-
-        let (conversation_id, _task_id, _first_exchange_id, _stream_id) = terminal
-            .update(&mut app, |view, ctx| {
-                append_exchange_and_handle_event(view, agent_jump_user_query("first"), ctx)
-            });
-
-        // Append a second, newer exchange to the same conversation.
-        let second_exchange_id = terminal.update(&mut app, |view, ctx| {
-            let history_model = BlocklistAIHistoryModel::handle(ctx);
-            history_model.update(ctx, |history_model, ctx| {
-                let response_stream_id = ResponseStreamId::new_for_test();
-                let exchange = exchange_with_inputs(vec![agent_jump_user_query("second")]);
-                let exchange_id = exchange.id;
-                history_model
-                    .conversation_mut(&conversation_id)
-                    .expect("conversation should exist")
-                    .append_reassigned_exchange(&response_stream_id, exchange, view.view_id, ctx)
-                    .expect("exchange should append");
-                exchange_id
-            })
-        });
-
-        terminal.update(&mut app, |view, ctx| {
-            view.jump_to_latest_agent_message(ctx);
-        });
-
-        terminal.read(&app, |view, _ctx| {
-            // The jump targets the latest visible exchange, not the first one.
-            assert_eq!(view.pending_agent_scroll_target, Some(second_exchange_id));
+            assert!(!view.agent_view_controller().as_ref(ctx).is_active());
+            assert_eq!(view.pending_agent_scroll_target, None);
         });
     })
 }
@@ -2324,16 +2209,13 @@ fn jump_to_latest_agent_message_scrolls_without_re_entering_when_already_in_view
                 append_exchange_and_handle_event(view, agent_jump_user_query("hi"), ctx)
             });
 
-        // First jump enters the agent view from the terminal and records a pending
-        // scroll target; simulate the layout pass consuming it.
         terminal.update(&mut app, |view, ctx| {
-            view.jump_to_latest_agent_message(ctx);
-            view.pending_agent_scroll_target = None;
-        });
-
-        // Second jump: already in this conversation's agent view, so it scrolls
-        // directly without re-entering or recording a new pending target.
-        terminal.update(&mut app, |view, ctx| {
+            view.enter_agent_view_for_conversation(
+                None,
+                AgentViewEntryOrigin::RestoreExistingConversation,
+                conversation_id,
+                ctx,
+            );
             view.jump_to_latest_agent_message(ctx);
         });
 
@@ -2423,7 +2305,6 @@ fn restoring_conversation_to_new_pane_transfers_blocks_from_previous_terminal_su
             view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(restored_conversation),
                 true,
-                RestoreConversationEntryBehavior::EnterRestoredConversation,
                 ctx,
             );
         });
@@ -2518,7 +2399,6 @@ fn clicking_old_banner_for_open_conversation_focuses_current_terminal_surface_wi
             view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(restored_conversation),
                 true,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
             assert_eq!(
@@ -2645,7 +2525,6 @@ fn appended_exchange_renders_in_current_terminal_surface_after_conversation_tran
             view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(restored_conversation),
                 true,
-                RestoreConversationEntryBehavior::EnterRestoredConversation,
                 ctx,
             );
         });
@@ -2882,7 +2761,6 @@ fn escape_does_not_exit_local_agent_view_with_long_running_command() {
 fn root_cloud_mode_pane_sets_root_cloud_mode_context_key() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         FeatureFlag::AgentView.set_enabled(true);
         FeatureFlag::CloudMode.set_enabled(true);
 
@@ -2938,34 +2816,6 @@ fn root_cloud_mode_pane_sets_root_cloud_mode_context_key() {
                     .set
                     .contains(init::ROOT_CLOUD_MODE_PANE_KEY)
             );
-        });
-    });
-}
-
-#[test]
-fn set_input_mode_agent_does_not_enter_local_agent_from_root_cloud_mode_pane() {
-    App::test((), |mut app| async move {
-        initialize_app_for_terminal_view(&mut app);
-        FeatureFlag::AgentView.set_enabled(true);
-        FeatureFlag::CloudMode.set_enabled(true);
-
-        let terminal = add_window_with_cloud_mode_terminal(&mut app);
-
-        terminal.update(&mut app, |view, ctx| {
-            view.ambient_agent_view_model()
-                .expect("cloud mode terminal should have ambient model")
-                .update(ctx, |model, ctx| {
-                    model.enter_setup(ctx);
-                });
-            view.model
-                .lock()
-                .set_shared_session_status(SharedSessionStatus::FinishedViewer);
-        });
-
-        terminal.update(&mut app, |view, ctx| {
-            assert!(!view.agent_view_controller().as_ref(ctx).is_active());
-            view.handle_action(&TerminalAction::SetInputModeAgent, ctx);
-            assert!(!view.agent_view_controller().as_ref(ctx).is_active());
         });
     });
 }
@@ -3082,29 +2932,6 @@ fn register_test_cloud_environment(app: &mut App) -> SyncId {
         });
     });
     sync_id
-}
-
-#[test]
-fn fresh_cloud_mode_setup_enters_agent_view_when_view_pending() {
-    App::test((), |mut app| async move {
-        initialize_app_for_terminal_view(&mut app);
-        let _agent_view = FeatureFlag::AgentView.override_enabled(true);
-        let _cloud_mode = FeatureFlag::CloudMode.override_enabled(true);
-
-        let terminal = add_window_with_cloud_mode_terminal(&mut app);
-
-        terminal.update(&mut app, |view, ctx| {
-            view.model
-                .lock()
-                .set_shared_session_status(SharedSessionStatus::ViewPending);
-
-            assert!(!view.agent_view_controller().as_ref(ctx).is_active());
-            view.enter_ambient_agent_setup(Some("write the tests".to_string()), ctx);
-
-            assert!(view.agent_view_controller().as_ref(ctx).is_active());
-            assert_eq!(view.input().as_ref(ctx).buffer_text(ctx), "write the tests");
-        });
-    });
 }
 
 #[test]
@@ -3370,7 +3197,17 @@ fn cloud_mode_followup_input_uses_explicit_submit_event_even_when_view_pending()
             });
 
             view.input().update(ctx, |input, ctx| {
-                input.set_input_mode_agent(true, ctx);
+                input.ai_input_model().update(ctx, |ai_input, ctx| {
+                    ai_input.set_input_config(
+                        InputConfig {
+                            input_type: InputType::AI,
+                            is_locked: true,
+                        },
+                        false,
+                        None,
+                        ctx,
+                    );
+                });
                 input.replace_buffer_content("follow up", ctx);
                 input.input_enter(ctx);
             });
@@ -3471,7 +3308,6 @@ fn cloud_mode_failed_keeps_queued_query_above_tombstone_and_hides_input() {
             view.model
                 .lock()
                 .set_shared_session_status(SharedSessionStatus::ViewPending);
-            view.enter_ambient_agent_setup(None, ctx);
             view.insert_cloud_mode_queued_user_query_block("queued prompt".to_string(), ctx);
             assert!(has_pending_user_query_block(view));
             let pending_query_view_id = view
@@ -3563,7 +3399,6 @@ fn cloud_mode_failed_keeps_queued_query_above_tombstone_and_hides_input() {
 fn cmd_enter_from_terminal_without_selected_block_enters_agent_view() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);
@@ -3621,7 +3456,6 @@ fn cmd_enter_from_terminal_without_selected_block_enters_agent_view() {
 fn cmd_enter_from_terminal_with_selected_block_enters_agent_view_with_context() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);
@@ -3708,7 +3542,6 @@ fn cmd_enter_from_terminal_with_selected_block_enters_agent_view_with_context() 
 fn cmd_enter_from_active_non_empty_agent_view_requires_confirmation() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);
@@ -4330,7 +4163,19 @@ fn test_insert() {
 
         // Activate Agent Mode, which should no longer allow text insertion to clear the selected block(s) or text
         terminal.update(&mut app, |view, ctx| {
-            view.set_ai_input_mode_with_query(None, ctx);
+            view.input().update(ctx, |input, ctx| {
+                input.ai_input_model().update(ctx, |ai_input, ctx| {
+                    ai_input.set_input_config(
+                        InputConfig {
+                            input_type: InputType::AI,
+                            is_locked: true,
+                        },
+                        false,
+                        None,
+                        ctx,
+                    );
+                });
+            });
         });
 
         // Agent Mode: Nothing selected
@@ -7354,92 +7199,6 @@ fn inline_agent_view_persists_across_transfer_takeover_for_monitored_long_runnin
 }
 
 #[test]
-fn use_agent_footer_renders_for_transfer_handoff_even_when_user_command_footer_setting_disabled() {
-    App::test((), |mut app| async move {
-        initialize_app_for_terminal_view(&mut app);
-        FeatureFlag::AgentView.set_enabled(true);
-        AISettings::handle(&app).update(&mut app, |settings, ctx| {
-            let _ = settings
-                .should_render_use_agent_footer_for_user_commands
-                .set_value(false, ctx);
-        });
-
-        let terminal = add_window_with_terminal(&mut app, None);
-
-        terminal.update(&mut app, |view, ctx| {
-            {
-                let mut model = view.model.lock();
-                model.init_shell(InitShellValue {
-                    session_id: 0.into(),
-                    shell: "zsh".to_owned(),
-                    ..Default::default()
-                });
-                model.bootstrapped(BootstrappedValue {
-                    shell: "zsh".to_owned(),
-                    ..Default::default()
-                });
-                model.simulate_long_running_block("ssh localhost", "Password:");
-            }
-
-            view.maybe_show_use_agent_footer_in_blocklist(ctx);
-            {
-                let model = view.model.lock();
-                assert!(!view.should_render_use_agent_footer(&model, ctx));
-                let active_block_index = model.block_list().active_block_index();
-                assert!(
-                    model
-                        .block_list()
-                        .last_non_hidden_rich_content_block_after_block(Some(active_block_index))
-                        .is_none()
-                );
-            }
-
-            let conversation_id = view.agent_view_controller().update(ctx, |controller, ctx| {
-                controller
-                    .try_enter_inline_agent_view(
-                        None,
-                        AgentViewEntryOrigin::LongRunningCommand,
-                        ctx,
-                    )
-                    .expect("inline agent view should create a conversation")
-            });
-            view.model
-                .lock()
-                .block_list_mut()
-                .active_block_mut()
-                .set_is_agent_tagged_in(true);
-
-            let task_id = TaskId::new("test-task".to_owned());
-            view.model
-                .lock()
-                .block_list_mut()
-                .active_block_mut()
-                .set_agent_interaction_mode_for_agent_monitored_command(&task_id, conversation_id)
-                .expect("tagged-in command should transition to agent-monitored");
-
-            view.cli_subagent_controller.update(ctx, |controller, ctx| {
-                controller.switch_control_to_user(
-                    UserTakeOverReason::TransferFromAgent {
-                        reason: "Enter your password".to_owned(),
-                    },
-                    ctx,
-                );
-            });
-
-            view.maybe_show_use_agent_footer_in_blocklist(ctx);
-            let model = view.model.lock();
-            assert!(view.should_render_use_agent_footer(&model, ctx));
-            let active_block_index = model.block_list().active_block_index();
-            let rendered_footer_view_id = model
-                .block_list()
-                .last_non_hidden_rich_content_block_after_block(Some(active_block_index))
-                .map(|(_, item)| item.view_id);
-            assert_eq!(rendered_footer_view_id, Some(view.use_agent_footer.id()));
-        });
-    })
-}
-
-#[test]
 fn exiting_agent_view_removes_empty_conversations() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
@@ -7715,7 +7474,6 @@ fn open_cli_agent_rich_input_for_agent_with_window_id(
 fn ctrl_g_closes_cli_agent_rich_input_when_editor_is_focused() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         // Register keybindings so keystroke dispatch can match the Ctrl-G binding.
         app.update(|ctx| {
             crate::terminal::init(ctx);
@@ -7762,7 +7520,6 @@ fn ctrl_g_closes_cli_agent_rich_input_when_editor_is_focused() {
 fn ctrl_g_closes_cli_agent_rich_input_from_terminal_context() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         // Register keybindings so keystroke dispatch can match the Ctrl-G binding.
         app.update(|ctx| {
             crate::terminal::init(ctx);
@@ -7806,7 +7563,6 @@ fn ctrl_g_closes_cli_agent_rich_input_from_terminal_context() {
 fn ctrl_g_toggles_cli_agent_rich_input_from_terminal_context() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        app.add_singleton_model(ImportedConfigModel::new);
         app.update(|ctx| {
             crate::terminal::init(ctx);
             crate::editor::init(ctx);

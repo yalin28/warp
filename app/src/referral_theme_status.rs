@@ -5,6 +5,7 @@ use warp_core::user_preferences::GetUserPreferences as _;
 use warpui::{Entity, ModelContext, SingletonEntity};
 
 use crate::auth::AuthStateProvider;
+use crate::features::FeatureFlag;
 use crate::safe_info;
 use crate::server::server_api::referral::{ReferralInfo, ReferralsClient};
 
@@ -71,7 +72,9 @@ impl ReferralThemeStatus {
         referrals_client: Arc<dyn ReferralsClient>,
         ctx: &mut ModelContext<Self>,
     ) {
-        if !AuthStateProvider::as_ref(ctx).get().is_logged_in() {
+        if FeatureFlag::WarpLite.is_enabled()
+            || !AuthStateProvider::as_ref(ctx).get().is_logged_in()
+        {
             return;
         }
 

@@ -172,18 +172,21 @@ fn does_not_extract_inline_image_run_from_mixed_text_line() {
 
 #[test]
 fn extracts_block_image_with_commonmark_title() {
-    let input = "![Rex](./rex.png \"My dog Rex\")\n";
+    let input = "![Buddy](./buddy.png \"My dog Buddy\")\n";
     let sections = parse_markdown_into_text_and_code_sections(input);
 
     assert_eq!(sections.len(), 1);
     match &sections[0] {
         AIAgentTextSection::Image { image } => {
-            assert_eq!(image.alt_text, "Rex");
-            assert_eq!(image.source, "./rex.png");
-            assert_eq!(image.title.as_deref(), Some("My dog Rex"));
+            assert_eq!(image.alt_text, "Buddy");
+            assert_eq!(image.source, "./buddy.png");
+            assert_eq!(image.title.as_deref(), Some("My dog Buddy"));
             // Right-click copy uses `markdown_source`, so it must round-trip
             // the authored title (product invariant 9).
-            assert_eq!(image.markdown_source, "![Rex](./rex.png \"My dog Rex\")");
+            assert_eq!(
+                image.markdown_source,
+                "![Buddy](./buddy.png \"My dog Buddy\")"
+            );
         }
         _ => panic!("expected image section"),
     }

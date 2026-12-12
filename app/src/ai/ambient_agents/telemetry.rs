@@ -10,8 +10,6 @@ use crate::server::ids::ServerId;
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CloudModeEntryPoint {
-    /// User clicked "New Cloud Agent Tab" or similar action to create a dedicated Cloud Mode tab.
-    NewTab,
     /// User entered Cloud Mode from an existing local terminal session (e.g., via keyboard shortcut or command).
     LocalSession,
     /// User entered Cloud Mode through the Oz launch modal.
@@ -79,36 +77,6 @@ pub enum CloudAgentTelemetryEvent {
     },
     /// User opened the environment management pane from the environment selector.
     OpenedEnvironmentManagementPane,
-    /// User created a new environment.
-    EnvironmentCreated,
-    /// User updated an existing environment.
-    EnvironmentUpdated {
-        /// The server ID of the updated environment, if available.
-        environment_id: Option<ServerId>,
-    },
-    /// User deleted an environment.
-    EnvironmentDeleted {
-        /// The server ID of the deleted environment, if available.
-        environment_id: Option<ServerId>,
-    },
-    /// Docker image was successfully suggested for an environment.
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    ImageSuggested {
-        /// The suggested Docker image string.
-        image: String,
-        /// Whether the user needs to create a custom image.
-        needs_custom_image: bool,
-    },
-    /// Docker image suggestion failed.
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    ImageSuggestionFailed {
-        /// Error message describing why the suggestion failed.
-        error: String,
-    },
-    /// User launched an environment setup agent from the environment form.
-    LaunchedAgentFromEnvironmentForm,
-    /// User started GitHub authentication from the environment form.
-    GitHubAuthFromEnvironmentForm,
     /// Ambient agent failed to dispatch or encountered an error during subscription.
     DispatchFailed {
         /// Error message describing the failure.
@@ -131,15 +99,11 @@ pub enum CloudAgentTelemetryEvent {
         /// `HandoffSnapshotPrepared` event reports the actual snapshot result.
         injection_path: HandoffInjectionPath,
     },
-    /// The async snapshot-upload pipeline that backs a handoff has settled.
-    /// Fires once per handoff after `derive_touched_workspace` completes.
-    /// Pair with `HandoffInitiated` on the same run to learn whether the
-    /// `SnapshotRehydration` injection path actually carried snapshot content.
+    /// Fires once per handoff before the cloud run is spawned.
+    /// Pair with `HandoffInitiated` on the same run.
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     HandoffSnapshotPrepared {
-        /// True when the derived `TouchedWorkspace` had at least one repo or
-        /// orphan file. Reports what the snapshot pipeline produced; the upload
-        /// itself may still fail downstream, so the wire prompt is not implied.
+        /// True when derived workspace content was attached to the handoff.
         derived_workspace_had_content: bool,
     },
     /// The auto-handoff sleep discoverability prompt was surfaced on wake.
@@ -168,25 +132,6 @@ impl TelemetryEvent for CloudAgentTelemetryEvent {
                 "environment_id": environment_id.map(|id| id.to_string()),
             })),
             CloudAgentTelemetryEvent::OpenedEnvironmentManagementPane => None,
-            CloudAgentTelemetryEvent::EnvironmentCreated => None,
-            CloudAgentTelemetryEvent::EnvironmentUpdated { environment_id } => Some(json!({
-                "environment_id": environment_id.map(|id| id.to_string()),
-            })),
-            CloudAgentTelemetryEvent::EnvironmentDeleted { environment_id } => Some(json!({
-                "environment_id": environment_id.map(|id| id.to_string()),
-            })),
-            CloudAgentTelemetryEvent::ImageSuggested {
-                image,
-                needs_custom_image,
-            } => Some(json!({
-                "image": image,
-                "needs_custom_image": needs_custom_image,
-            })),
-            CloudAgentTelemetryEvent::ImageSuggestionFailed { error } => Some(json!({
-                "error": error,
-            })),
-            CloudAgentTelemetryEvent::LaunchedAgentFromEnvironmentForm => None,
-            CloudAgentTelemetryEvent::GitHubAuthFromEnvironmentForm => None,
             CloudAgentTelemetryEvent::DispatchFailed { error } => Some(json!({
                 "error": error,
             })),
@@ -238,19 +183,6 @@ impl TelemetryEventDesc for CloudAgentTelemetryEventDiscriminants {
             Self::EnvironmentSelectorOpened => "AmbientAgent.CloudMode.EnvironmentSelector.Opened",
             Self::EnvironmentSelected => "AmbientAgent.CloudMode.EnvironmentSelector.Selected",
             Self::OpenedEnvironmentManagementPane => "AmbientAgent.EnvironmentSettings.Opened",
-            Self::EnvironmentCreated => "AmbientAgent.EnvironmentSettings.CreatedEnvironment",
-            Self::EnvironmentUpdated => "AmbientAgent.EnvironmentSettings.UpdatedEnvironment",
-            Self::EnvironmentDeleted => "AmbientAgent.EnvironmentSettings.DeletedEnvironment",
-            Self::ImageSuggested => "AmbientAgent.EnvironmentSettings.Image.Suggested",
-            Self::ImageSuggestionFailed => {
-                "AmbientAgent.EnvironmentSettings.Image.SuggestionFailed"
-            }
-            Self::LaunchedAgentFromEnvironmentForm => {
-                "AmbientAgent.CloudMode.EnvironmentSettings.LaunchedAgent"
-            }
-            Self::GitHubAuthFromEnvironmentForm => {
-                "AmbientAgent.CloudMode.EnvironmentSettings.GitHubAuth"
-            }
             Self::DispatchFailed => "AmbientAgent.DispatchFailed",
             Self::HandoffInitiated => "AmbientAgent.Handoff.Initiated",
             Self::HandoffSnapshotPrepared => "AmbientAgent.Handoff.SnapshotPrepared",
@@ -266,17 +198,6 @@ impl TelemetryEventDesc for CloudAgentTelemetryEventDiscriminants {
             Self::EnvironmentSelectorOpened => "User opened the environment selector menu",
             Self::EnvironmentSelected => "User selected an environment from the selector",
             Self::OpenedEnvironmentManagementPane => "User opened the environment management pane",
-            Self::EnvironmentCreated => "User created a new environment",
-            Self::EnvironmentUpdated => "User updated an existing environment",
-            Self::EnvironmentDeleted => "User deleted an environment",
-            Self::ImageSuggested => "Docker image was suggested for an environment",
-            Self::ImageSuggestionFailed => "Docker image suggestion failed",
-            Self::LaunchedAgentFromEnvironmentForm => {
-                "User launched an environment setup agent from the environment form"
-            }
-            Self::GitHubAuthFromEnvironmentForm => {
-                "User started GitHub authentication from the environment form"
-            }
             Self::DispatchFailed => "Ambient agent failed to dispatch or encountered an error",
             Self::HandoffInitiated => "User initiated a local-to-cloud handoff",
             Self::HandoffSnapshotPrepared => {

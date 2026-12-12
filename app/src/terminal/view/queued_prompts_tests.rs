@@ -142,7 +142,7 @@ fn enter_cloud_setup_with_conversation(
     view.model
         .lock()
         .set_shared_session_status(SharedSessionStatus::ViewPending);
-    view.enter_ambient_agent_setup(None, ctx);
+    let _ = view.try_enter_agent_view(None, AgentViewEntryOrigin::CloudAgent, None, ctx);
     view.ai_context_model
         .as_ref(ctx)
         .selected_conversation_id(ctx)

@@ -6,9 +6,7 @@ use crate::terminal::block_list_viewport::InputMode;
 define_settings_group!(InputModeSettings, settings: [
     input_mode: InputModeState {
         type: InputMode,
-        // Note that for new users, we now override this default value in SettingsInitializer
-        // to set it to InputMode::Waterfall.
-        default: InputMode::PinnedToBottom,
+        default: if crate::warp_lite::is_active() { InputMode::Waterfall } else { InputMode::PinnedToBottom },
         supported_platforms: SupportedPlatforms::ALL,
         sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
         surface: settings::SettingSurfaces::GUI,

@@ -5,9 +5,7 @@ use std::time::Duration;
 use chrono::{Local, NaiveDateTime};
 use vim::vim::{MotionType, VimMode};
 use warp::settings::{AISettings, TuiStatuslineConfig, TuiStatuslineItem};
-use warp::tui_export::{
-    ConversationUsageTotals, GitRepoModels, GitStatusMetadata, LLMPreferences, UserWorkspaces,
-};
+use warp::tui_export::{ConversationUsageTotals, GitRepoModels, GitStatusMetadata, LLMPreferences};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::SingletonEntity;
 use warpui_core::elements::tui::{
@@ -24,8 +22,6 @@ use super::{
 use crate::transient_hint::TransientHintTone;
 use crate::tui_builder::TuiUiBuilder;
 use crate::ui::compact_footer_path;
-#[cfg(feature = "voice_input")]
-use crate::voice_input::TuiVoiceInputState;
 
 const STATUSLINE_DATETIME_REPAINT_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -38,8 +34,6 @@ enum FooterHintStyle {
     Muted,
     Success,
     Error,
-    #[cfg(feature = "voice_input")]
-    VoiceInput,
 }
 
 impl<'a> FooterHint<'a> {
@@ -50,21 +44,11 @@ impl<'a> FooterHint<'a> {
         }
     }
 
-    #[cfg(feature = "voice_input")]
-    fn voice_input(text: &'a str) -> Self {
-        Self {
-            text,
-            style: FooterHintStyle::VoiceInput,
-        }
-    }
-
     fn render(self, builder: &TuiUiBuilder) -> TuiFlex {
         let style = match self.style {
             FooterHintStyle::Muted => builder.muted_text_style(),
             FooterHintStyle::Success => builder.success_glyph_style(),
             FooterHintStyle::Error => builder.error_text_style(),
-            #[cfg(feature = "voice_input")]
-            FooterHintStyle::VoiceInput => builder.voice_input_status_style(),
         };
         TuiFlex::row().child(
             TuiText::new(self.text)
@@ -125,7 +109,6 @@ pub(super) enum FooterSegment {
     AutoApproveIndicator(Box<dyn TuiElement>),
     VimIndicator(&'static str),
     Model(Box<dyn TuiElement>),
-    Team(Box<dyn TuiElement>),
     WorkingDirectory(String),
     GitBranch(String),
     CreditUsage(Box<dyn TuiElement>),
@@ -139,8 +122,6 @@ pub(super) enum FooterSegment {
     GitHubPullRequest(Box<dyn TuiElement>),
     DateTime(Box<dyn TuiElement>),
     AgentTodoList(Box<dyn TuiElement>),
-    #[cfg(feature = "voice_input")]
-    VoiceInput(Box<dyn TuiElement>),
 }
 
 impl FooterSegment {
@@ -155,13 +136,11 @@ impl FooterSegment {
             | (Self::DateTime(_), Self::DateTime(_))
             | (Self::ShellMode, _)
             | (_, Self::ShellMode) => " • ",
-            #[cfg(feature = "voice_input")]
-            (Self::VoiceInput(_), _) | (_, Self::VoiceInput(_)) => " | ",
+
             (
                 Self::AutoApproveIndicator(_)
                 | Self::VimIndicator(_)
                 | Self::Model(_)
-                | Self::Team(_)
                 | Self::WorkingDirectory(_)
                 | Self::GitBranch(_)
                 | Self::CreditUsage(_)
@@ -174,7 +153,6 @@ impl FooterSegment {
                 Self::AutoApproveIndicator(_)
                 | Self::VimIndicator(_)
                 | Self::Model(_)
-                | Self::Team(_)
                 | Self::WorkingDirectory(_)
                 | Self::GitBranch(_)
                 | Self::CreditUsage(_)
@@ -226,7 +204,6 @@ pub(super) fn render_status_footer_row(
             }
             FooterSegment::AutoApproveIndicator(element)
             | FooterSegment::Model(element)
-            | FooterSegment::Team(element)
             | FooterSegment::CreditUsage(element)
             | FooterSegment::GitBranchStatus(element)
             | FooterSegment::GitHubPullRequest(element)
@@ -234,10 +211,7 @@ pub(super) fn render_status_footer_row(
             | FooterSegment::AgentTodoList(element) => {
                 row = row.child(element);
             }
-            #[cfg(feature = "voice_input")]
-            FooterSegment::VoiceInput(element) => {
-                row = row.child(element);
-            }
+
             FooterSegment::WorkingDirectory(cwd) => {
                 row = row.child(TuiText::new(cwd).with_style(muted).truncate().finish());
             }
@@ -340,11 +314,7 @@ pub(super) fn should_render_plain_git_branch(config: &TuiStatuslineConfig) -> bo
 impl TuiTerminalSessionView {
     /// Selects the single message that replaces the normal footer, preserving
     /// the priority order between competing session states.
-    fn footer_hint(
-        &self,
-        voice_statusline_visible: bool,
-        ctx: &AppContext,
-    ) -> Option<FooterHint<'_>> {
+    fn footer_hint(&self, ctx: &AppContext) -> Option<FooterHint<'_>> {
         if self.exit_confirmation.is_armed() {
             // When the kill-child window is armed, show the child-specific hint
             // so the user knows the next ctrl-c will kill the child agent rather
@@ -377,63 +347,8 @@ impl TuiTerminalSessionView {
         {
             return Some(FooterHint::muted(RUNNING_COMMAND_DETACH_HINT));
         }
-        #[cfg(feature = "voice_input")]
-        {
-            if voice_statusline_visible {
-                return None;
-            }
-            match self.input_view.as_ref(ctx).voice_state(ctx) {
-                TuiVoiceInputState::Listening => {
-                    let hint = if self.input_view.as_ref(ctx).voice_hold_key(ctx).is_some() {
-                        "listening to voice input... · release key to stop"
-                    } else {
-                        "listening to voice input... · esc or enter to stop"
-                    };
-                    return Some(FooterHint::voice_input(hint));
-                }
-                TuiVoiceInputState::Transcribing => {
-                    return Some(FooterHint::voice_input("Transcribing... · esc to cancel"));
-                }
-                TuiVoiceInputState::Idle => {}
-            }
-        }
-        #[cfg(not(feature = "voice_input"))]
-        let _ = voice_statusline_visible;
-        None
-    }
 
-    fn render_active_team_statusline(
-        &self,
-        builder: &TuiUiBuilder,
-        ctx: &AppContext,
-    ) -> Option<Box<dyn TuiElement>> {
-        let user_workspaces = UserWorkspaces::as_ref(ctx);
-        let team_name = user_workspaces
-            .team_for_window(self.input_view.window_id(ctx))?
-            .name
-            .clone();
-        let hovered = self
-            .team_label_hover
-            .lock()
-            .is_ok_and(|state| state.is_hovered());
-        let style = if hovered {
-            builder.primary_text_style()
-        } else {
-            builder.muted_text_style()
-        };
-        Some(
-            TuiHoverable::new(
-                self.team_label_hover.clone(),
-                TuiText::new(team_name)
-                    .with_style(style)
-                    .truncate()
-                    .finish(),
-            )
-            .on_click(|event_ctx, _| {
-                event_ctx.dispatch_typed_action(TuiTerminalSessionAction::ToggleTeamMenu);
-            })
-            .finish(),
-        )
+        None
     }
 
     /// Builds the configured statusline under the input box. Normal mode uses
@@ -449,9 +364,7 @@ impl TuiTerminalSessionView {
         let builder = TuiUiBuilder::from_app(ctx);
         let shell_mode = self.is_shell_mode(ctx);
         let config = AISettings::as_ref(ctx).tui_statusline.normalized();
-        let voice_statusline_visible = config.is_enabled(TuiStatuslineItem::VoiceInput)
-            && self.voice_statusline_is_available(shell_mode, ctx);
-        if let Some(hint) = self.footer_hint(voice_statusline_visible, ctx) {
+        if let Some(hint) = self.footer_hint(ctx) {
             return hint.render(&builder);
         }
         if self.mcp_install_flow.as_ref(ctx).is_open(ctx) {
@@ -515,10 +428,6 @@ impl TuiTerminalSessionView {
                         .finish(),
                     )
                 }),
-                TuiStatuslineItem::Team => (!shell_mode)
-                    .then(|| self.render_active_team_statusline(&builder, ctx))
-                    .flatten()
-                    .map(FooterSegment::Team),
                 TuiStatuslineItem::GitHubPullRequest => (!shell_mode)
                     .then_some(self.github_repo.as_ref())
                     .flatten()
@@ -643,18 +552,6 @@ impl TuiTerminalSessionView {
                             .finish(),
                         )
                     }),
-                TuiStatuslineItem::VoiceInput => {
-                    #[cfg(feature = "voice_input")]
-                    {
-                        voice_statusline_visible.then(|| {
-                            FooterSegment::VoiceInput(self.render_voice_statusline(&builder, ctx))
-                        })
-                    }
-                    #[cfg(not(feature = "voice_input"))]
-                    {
-                        None
-                    }
-                }
             };
             if let Some(segment) = segment {
                 ordered.push(segment);
@@ -704,59 +601,6 @@ impl TuiTerminalSessionView {
             event_ctx.dispatch_typed_action(TuiTerminalSessionAction::ToggleAutoApprove {
                 show_feedback: false,
             });
-        })
-        .finish()
-    }
-
-    #[cfg(feature = "voice_input")]
-    pub(super) fn voice_statusline_is_available(&self, shell_mode: bool, ctx: &AppContext) -> bool {
-        !shell_mode && AISettings::as_ref(ctx).is_voice_input_enabled(ctx)
-    }
-
-    #[cfg(not(feature = "voice_input"))]
-    pub(super) fn voice_statusline_is_available(
-        &self,
-        _shell_mode: bool,
-        _ctx: &AppContext,
-    ) -> bool {
-        false
-    }
-
-    #[cfg(feature = "voice_input")]
-    fn render_voice_statusline(
-        &self,
-        builder: &TuiUiBuilder,
-        ctx: &AppContext,
-    ) -> Box<dyn TuiElement> {
-        let state = self.input_view.as_ref(ctx).voice_state(ctx);
-        let hovered = self
-            .voice_input_mouse
-            .lock()
-            .is_ok_and(|state| state.is_hovered());
-        let (label, style) = match state {
-            TuiVoiceInputState::Idle => (
-                "◉ Voice",
-                if hovered {
-                    builder.primary_text_style().add_modifier(Modifier::BOLD)
-                } else {
-                    builder.primary_text_style()
-                },
-            ),
-            TuiVoiceInputState::Listening => ("◉ Voice", builder.success_glyph_style()),
-            TuiVoiceInputState::Transcribing => {
-                return TuiText::new("… Transcribing")
-                    .with_style(builder.voice_input_status_style())
-                    .truncate()
-                    .finish();
-            }
-        };
-        TuiHoverable::new(
-            self.voice_input_mouse.clone(),
-            TuiText::new(label).with_style(style).truncate().finish(),
-        )
-        .on_click(|event_ctx, _| {
-            event_ctx
-                .dispatch_typed_action(TuiTerminalSessionAction::ToggleVoiceInputFromStatusline);
         })
         .finish()
     }

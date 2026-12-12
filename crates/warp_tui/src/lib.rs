@@ -49,7 +49,6 @@ mod mcp_menu;
 mod model_menu;
 mod option_selector;
 mod orchestrated_agent_identity_styling;
-mod orchestration_block;
 mod orchestration_model;
 mod orchestration_tab_bar;
 mod platform;
@@ -61,7 +60,6 @@ mod skills_menu;
 mod slash_commands;
 mod statusline_config_view;
 pub mod tab_bar;
-mod team_menu;
 mod terminal_background;
 mod terminal_block;
 mod terminal_content_element;
@@ -85,8 +83,7 @@ mod tui_plan_view;
 mod tui_review_comments;
 mod tui_shell_command_view;
 mod usage;
-#[cfg(feature = "voice_input")]
-mod voice_input;
+
 mod warping_indicator;
 mod zero_state;
 mod zero_state_animation;

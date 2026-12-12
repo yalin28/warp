@@ -3,7 +3,6 @@ use std::{fmt, iter, mem};
 
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
-use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
 use warpui::elements::{
     ChildAnchor, ConstrainedBox, Container, DispatchEventResult, Element, Empty, EventHandler,
@@ -27,7 +26,7 @@ pub(in crate::pane_group) const DEFAULT_FLEX_VALUE: f32 = 1.0;
 pub(in crate::pane_group) const DEFAULT_FLEX_SIZE: PaneFlex = PaneFlex(DEFAULT_FLEX_VALUE);
 
 pub fn get_divider_thickness() -> f32 {
-    if FeatureFlag::MinimalistUI.is_enabled() {
+    if crate::warp_lite::uses_continuous_terminal_chrome() {
         1.0
     } else {
         2.0
@@ -516,7 +515,18 @@ impl PaneData {
     pub fn render(&self, theme: &WarpTheme, app: &AppContext) -> Box<dyn Element> {
         match &self.root {
             PaneNode::Leaf(pane) => pane.render(app),
-            PaneNode::Branch(node) => node.render(theme, &self.hidden_panes, app),
+            PaneNode::Branch(node) => {
+                let panes = node.render(theme, &self.hidden_panes, app);
+                if crate::warp_lite::is_active() && self.visible_pane_count() > 1 {
+                    Container::new(panes)
+                        .with_background(theme.surface_1())
+                        .with_horizontal_padding(3.)
+                        .with_padding_bottom(3.)
+                        .finish()
+                } else {
+                    panes
+                }
+            }
         }
     }
 
@@ -844,19 +854,6 @@ impl PaneNode {
         }
     }
 
-    /// Sum this [`PaneNode`]s [`PaneFlex`] values along the given `axis`. Return the
-    /// [`DEFAULT_FLEX_SIZE`] if this [`PaneNode`] isn't a [`PaneNode::Branch`] in the given
-    /// [`SplitDirection`] (or it is a [`PaneNode::Leaf`]).
-    pub(in crate::pane_group) fn pane_flex_sum_along_axis(&self, axis: SplitDirection) -> f32 {
-        match self {
-            PaneNode::Branch(pane_branch) if pane_branch.axis == axis => pane_branch
-                .nodes
-                .iter()
-                .fold(0., |sum, (pane_flex, _)| sum + pane_flex.0),
-            _ => DEFAULT_FLEX_VALUE,
-        }
-    }
-
     pub(crate) fn contains_pane(&self, pane_id: PaneId) -> bool {
         match self {
             PaneNode::Leaf(id) => *id == pane_id,
@@ -1115,7 +1112,7 @@ impl PaneBranch {
         // Add actual dividers as positioned children anchored to their placeholders
         // (the reason we have to do it this way is explained in the large comment above)
         for (divider, position_id) in divider_positions {
-            let divider_element = if FeatureFlag::MinimalistUI.is_enabled() {
+            let divider_element = if crate::warp_lite::uses_continuous_terminal_chrome() {
                 create_minimalist_divider(self.axis, divider, theme)
             } else {
                 create_divider(self.axis, divider, theme)
@@ -1459,12 +1456,6 @@ fn create_minimalist_divider(
     item: &Divider,
     theme: &WarpTheme,
 ) -> Box<dyn Element> {
-    let divider = ConstrainedBox::new(
-        Rect::new()
-            .with_background(theme.split_pane_border_color())
-            .finish(),
-    );
-
     let cursor_shape = match direction {
         SplitDirection::Horizontal => Cursor::ResizeLeftRight,
         SplitDirection::Vertical => Cursor::ResizeUpDown,
@@ -1472,18 +1463,30 @@ fn create_minimalist_divider(
 
     let border_id = item.id;
     let mouse_state = item.mouse_state.clone();
-    let hoverable = Hoverable::new(item.mouse_state.clone(), |_| match direction {
-        SplitDirection::Horizontal => {
-            Container::new(divider.with_width(get_divider_thickness()).finish())
-                .with_padding_left(DIVIDER_RESIZE_PADDING)
-                .with_padding_right(DIVIDER_RESIZE_PADDING)
-                .finish()
-        }
-        SplitDirection::Vertical => {
-            Container::new(divider.with_height(get_divider_thickness()).finish())
-                .with_padding_top(DIVIDER_RESIZE_PADDING)
-                .with_padding_bottom(DIVIDER_RESIZE_PADDING)
-                .finish()
+    let hoverable = Hoverable::new(item.mouse_state.clone(), |state| {
+        let color = if crate::warp_lite::is_active() {
+            if state.is_hovered() {
+                theme.accent().with_opacity(65)
+            } else {
+                theme.surface_1()
+            }
+        } else {
+            theme.split_pane_border_color()
+        };
+        let divider = ConstrainedBox::new(Rect::new().with_background(color).finish());
+        match direction {
+            SplitDirection::Horizontal => {
+                Container::new(divider.with_width(get_divider_thickness()).finish())
+                    .with_padding_left(DIVIDER_RESIZE_PADDING)
+                    .with_padding_right(DIVIDER_RESIZE_PADDING)
+                    .finish()
+            }
+            SplitDirection::Vertical => {
+                Container::new(divider.with_height(get_divider_thickness()).finish())
+                    .with_padding_top(DIVIDER_RESIZE_PADDING)
+                    .with_padding_bottom(DIVIDER_RESIZE_PADDING)
+                    .finish()
+            }
         }
     })
     .on_mouse_down(move |ctx, _, position| {

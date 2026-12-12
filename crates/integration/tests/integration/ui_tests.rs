@@ -144,19 +144,6 @@ integration_tests! {
     test_inline_model_selector_restores_prompt_on_model_selection,
     test_inline_model_selector_restores_prompt_on_chip_toggle_close,
     test_paste_and_type_characters_before_bootstrap,
-    #[ignore = "Flaking on CI - KC looking into 3/31/26"]
-    test_code_review_scroll_anchor_preserved_when_inserting_above,
-    #[ignore = "Flaking on CI - KC looking into 3/31/26"]
-    test_code_review_scroll_anchor_unchanged_when_inserting_below,
-    #[ignore = "Flaking on CI - KC looking into 3/31/26"]
-    test_code_review_scroll_preserved_second_file,
-    #[ignore = "Flaking on CI - KC looking into 3/31/26"]
-    test_code_review_scroll_preserved_deleted_range,
-    #[ignore = "Flaking on CI - KC looking into 3/31/26"]
-    test_code_review_scroll_preserved_header_range,
-    #[ignore = "Flaking on CI - KC looking into 3/31/26"]
-    test_code_review_scroll_preserved_footer_range,
-    test_code_review_double_click_fully_expands_hidden_section,
     test_pane_group_state_single_pane,
     test_pane_group_state_multi_pane,
     test_pane_group_state_close_pane,
@@ -184,11 +171,6 @@ integration_tests! {
     // Disabled due to flakiness on CI.
     #[ignore]
     test_create_session_with_split_pane_while_bootstrapping,
-
-    // For some reason, disabling the `AgentMode` flag does not actually disable Agent Mode in the test
-    // run. Ignore for now.
-    #[ignore]
-    test_ask_warp_ai_keybinding_for_selected_block,
 
     test_create_folder_from_command_palette,
 
@@ -240,12 +222,6 @@ integration_tests! {
     test_closed_panes_cleared_on_rearrangement,
     test_tab_closes_when_last_visible_pane_closed,
 
-    test_notebook_pane_tracking,
-    test_close_notebook_tab,
-    test_open_in_warp_banner,
-    test_close_notebook_window,
-    test_backspace_inside_raw_mermaid_block_edits_text_without_removing_block,
-
     test_open_workflow_in_pane,
     test_create_personal_workflow_pane_from_command_palette,
     test_create_team_workflow_pane_from_command_palette,
@@ -278,16 +254,8 @@ integration_tests! {
     test_settings_error_banner_on_reload_with_invalid_value,
 
     // Settings sidebar navigation and search.
-    test_settings_mouse_navigation_through_umbrella,
-    test_settings_keyboard_navigation_down_into_collapsed_umbrella,
-    test_settings_keyboard_navigation_up_into_collapsed_umbrella,
-    test_settings_keyboard_navigation_after_manual_collapse,
     test_settings_search_filters_top_level_pages,
-    test_settings_search_filters_subpages,
     test_settings_search_subpage_still_renders_content,
-    test_settings_search_clear_restores_umbrella_state,
-    test_settings_search_preserved_on_sidebar_click,
-    test_settings_agent_mcp_servers_renders_standalone_page,
 
     test_copy_selection_within_ai_block,
     #[ignore = "Affected by agent_view feature flag UI changes"]
@@ -334,11 +302,7 @@ integration_tests! {
     // Middle-click-paste is only implemented for Linux right now.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     test_middle_click_paste,
-    test_agent_mode_pane_minimum_size,
-
     test_rule_creation,
-    test_rule_update,
-    test_rule_pane_opening,
     test_undo_close_stack_timeout_cleanup,
 
     test_file_tree_opens_files_in_warp,
@@ -350,7 +314,6 @@ integration_tests! {
 
     // Copy current path command-palette action
     test_copy_current_path_copies_terminal_pwd,
-    test_copy_current_path_copies_code_editor_file_path,
 
     // Go to Line tests
     test_goto_line_dialog_open_close,

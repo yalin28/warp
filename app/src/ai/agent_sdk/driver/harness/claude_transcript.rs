@@ -16,7 +16,7 @@
 //! envelopes without pulling in the rest of the harness runner.
 use std::collections::HashMap;
 use std::fs::{create_dir_all, write};
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -26,7 +26,6 @@ use uuid::Uuid;
 use warp_core::safe_warn;
 
 use super::json_utils::entries_to_jsonl;
-use crate::ai::agent::conversation::AIConversationId;
 
 /// JSON envelope sent to the server representing a complete Claude Code session.
 ///
@@ -47,25 +46,6 @@ pub(crate) struct ClaudeTranscriptEnvelope {
     pub(crate) subagents: HashMap<String, Vec<Value>>,
     /// TODO lists for each agent, keyed on the session and agent (e.g. `"<session_uuid>-agent-<agent_id>"`).
     pub(crate) todos: HashMap<String, Value>,
-}
-
-/// Everything needed to resume an existing Claude conversation.
-///
-/// Populated from a `--conversation` id after the client fetches the stored envelope from
-/// the server. Passed into `ClaudeHarnessRunner::new` so the runner reuses the existing
-/// session and server conversation ids instead of minting fresh ones.
-#[derive(Debug)]
-pub(crate) struct ClaudeResumeInfo {
-    /// The Warp server-side conversation id. The runner stores this instead of calling
-    /// `create_external_conversation` so subsequent transcript/block-snapshot uploads overwrite
-    /// the same GCS objects.
-    pub(crate) conversation_id: AIConversationId,
-    /// The Claude session uuid to pass to `claude --resume`. Matches `envelope.uuid`.
-    pub(crate) session_id: Uuid,
-    /// Envelope from the server. Its `cwd` field is rewritten to the current run's working
-    /// directory before being written to disk, so `claude --resume <uuid>` finds the jsonl under
-    /// `~/.claude/projects/<encoded(new_cwd)>/`.
-    pub(crate) envelope: ClaudeTranscriptEnvelope,
 }
 
 #[derive(Debug)]
@@ -107,89 +87,6 @@ pub(super) fn home_dir_for_claude_config() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
-/// Assemble a [`ClaudeTranscriptEnvelope`] from the Claude config directory.
-///
-/// Reads:
-/// - `<config_root>/projects/<encoded_cwd>/<session_uuid>.jsonl` - main transcript
-/// - `<config_root>/projects/<encoded_cwd>/<session_uuid>/subagents/*.jsonl` - subagents
-/// - `<config_root>/todos/<session_uuid>-agent-*.json` - per-agent todo lists
-///
-/// If the main JSONL does not exist yet (e.g. during an early periodic save)
-/// the envelope is returned with an empty `entries` list rather than an error.
-pub(crate) fn read_envelope(
-    session_uuid: Uuid,
-    cwd: &Path,
-    config_root: &Path,
-) -> Result<ClaudeTranscriptEnvelope> {
-    let encoded = encode_cwd(cwd);
-    let projects_dir = config_root.join("projects").join(&encoded);
-
-    // Main session transcript.
-    let session_file = projects_dir.join(format!("{session_uuid}.jsonl"));
-    let entries = read_jsonl(&session_file)?;
-
-    // Subagents are stored in a directory named after the session UUID.
-    let mut subagents: HashMap<String, Vec<Value>> = HashMap::new();
-    let subagents_dir = projects_dir
-        .join(session_uuid.to_string())
-        .join("subagents");
-    if subagents_dir.is_dir() {
-        for entry in std::fs::read_dir(&subagents_dir)
-            .with_context(|| format!("Failed to read subagents dir {}", subagents_dir.display()))?
-        {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                continue;
-            }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            subagents.insert(stem.to_owned(), read_jsonl(&path)?);
-        }
-    }
-
-    // Per-agent todo lists.
-    let mut todos: HashMap<String, Value> = HashMap::new();
-    let todos_dir = config_root.join("todos");
-    let todos_prefix = format!("{session_uuid}-agent-");
-    if todos_dir.is_dir() {
-        for entry in std::fs::read_dir(&todos_dir)
-            .with_context(|| format!("Failed to read todos dir {}", todos_dir.display()))?
-        {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            if !stem.starts_with(&todos_prefix) {
-                continue;
-            }
-            match std::fs::read_to_string(&path) {
-                Ok(content) => match serde_json::from_str(&content) {
-                    Ok(value) => {
-                        todos.insert(stem.to_owned(), value);
-                    }
-                    Err(e) => log::warn!("Failed to parse todos file {}: {e}", path.display()),
-                },
-                Err(e) => log::warn!("Failed to read todos file {}: {e}", path.display()),
-            }
-        }
-    }
-
-    Ok(ClaudeTranscriptEnvelope {
-        cwd: cwd.to_path_buf(),
-        uuid: session_uuid,
-        claude_version: None,
-        entries,
-        subagents,
-        todos,
-    })
-}
-
 /// Write a [`ClaudeTranscriptEnvelope`] back to disk using the same layout
 /// that Claude Code uses.
 ///
@@ -197,6 +94,7 @@ pub(crate) fn read_envelope(
 /// - `<config_root>/projects/<encoded_cwd>/<uuid>.jsonl` - main transcript
 /// - `<config_root>/projects/<encoded_cwd>/<uuid>/subagents/<stem>.jsonl` - subagents
 /// - `<config_root>/todos/<stem>.json` - per-agent todo lists
+#[cfg(test)]
 pub(crate) fn write_envelope(
     envelope: &ClaudeTranscriptEnvelope,
     config_root: &Path,
@@ -238,23 +136,6 @@ pub(crate) fn write_envelope(
     }
 
     Ok(())
-}
-
-pub(crate) fn rehydrate_claude_transcript(
-    envelope: &mut ClaudeTranscriptEnvelope,
-    local_cwd: &Path,
-) -> Result<ClaudeLocalContinuation> {
-    envelope.cwd = local_cwd.to_path_buf();
-    let session_id = envelope.uuid;
-    let config_root = claude_config_dir().context("Failed to resolve Claude config dir")?;
-    write_envelope(envelope, &config_root).context("Failed to rehydrate Claude transcript")?;
-    if let Err(e) = write_session_index_entry(session_id, local_cwd, &config_root) {
-        log::warn!("Failed to update Claude sessions-index.json: {e:#}");
-    }
-
-    Ok(ClaudeLocalContinuation {
-        command: format!("claude --resume {session_id}"),
-    })
 }
 
 /// Write a [`ClaudeTranscriptEnvelope`] to a project directory derived from `storage_cwd`,
@@ -407,41 +288,6 @@ pub(crate) fn write_session_index_entry(
     )
     .with_context(|| format!("Failed to write {}", index_path.display()))?;
     Ok(())
-}
-
-/// Read a JSONL file, returning one parsed [`Value`] per non-blank line.
-///
-/// Lines that fail to parse as JSON are skipped with a warning rather than
-/// causing the entire read to fail. A missing file returns an empty [`Vec`].
-pub(crate) fn read_jsonl(path: &Path) -> Result<Vec<Value>> {
-    let file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => {
-            return Err(
-                anyhow::Error::from(e).context(format!("Failed to open {}", path.display()))
-            );
-        }
-    };
-    let reader = BufReader::new(file);
-    let mut entries = Vec::new();
-    for line in reader.lines() {
-        let line = line.with_context(|| format!("Failed to read line from {}", path.display()))?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match serde_json::from_str(trimmed) {
-            Ok(value) => entries.push(value),
-            Err(e) => {
-                safe_warn!(
-                    safe: ("Skipping malformed JSONL entry"),
-                    full: ("Skipping malformed JSONL entry in {}: {e}", path.display())
-                );
-            }
-        }
-    }
-    Ok(entries)
 }
 
 #[cfg(test)]

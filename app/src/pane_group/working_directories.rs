@@ -14,8 +14,6 @@ use remote_server::manager::RemoteServerManager;
 use repo_metadata::repositories::DetectedRepositories;
 use warp_core::SessionId;
 #[cfg(feature = "local_fs")]
-use warp_errors::report_error;
-#[cfg(feature = "local_fs")]
 use warp_util::remote_path::RemotePath;
 #[cfg(feature = "local_fs")]
 use warpui::{AppContext, SingletonEntity as _};
@@ -24,7 +22,6 @@ use warpui::{Entity, EntityId, ModelContext, ModelHandle, ViewHandle};
 use crate::code::buffer_location::LocalOrRemotePath;
 #[cfg(feature = "local_fs")]
 use crate::code::file_tree::FileTreeView;
-use crate::code_review::code_review_view::CodeReviewView;
 use crate::code_review::comments::{
     AttachedReviewComment, PendingImportedReviewComment, ReviewCommentBatch,
 };
@@ -288,16 +285,8 @@ pub struct WorkingDirectoriesModel {
     /// Like the DiffStateModel mapping, comments are inherently tied to git diffs
     /// and are shared across all pane groups viewing the same repo.
     comment_models: HashMap<LocalOrRemotePath, ModelHandle<ReviewCommentBatch>>,
-    /// Per-pane-group mapping from repository root locations to their CodeReviewView.
-    /// This allows reusing code review views across multiple requests for the same repo.
-    code_review_views: HashMap<EntityId, HashMap<LocalOrRemotePath, ViewHandle<CodeReviewView>>>,
     /// Per-pane-group tracking of the focused repository root path.
     focused_repo: HashMap<EntityId, Option<LocalOrRemotePath>>,
-    /// Per-pane-group tracking of the repository the user has manually selected for the
-    /// code review (right) panel. This is the repo that should be restored when the user
-    /// leaves the pane group's session and returns to it later, even if the auto-selection
-    /// logic would otherwise pick a different default.
-    selected_review_repo: HashMap<EntityId, LocalOrRemotePath>,
     global_search_views: HashMap<EntityId, ViewHandle<GlobalSearchView>>,
     file_tree_views: HashMap<EntityId, ViewHandle<FileTreeView>>,
 }
@@ -435,9 +424,6 @@ impl WorkingDirectoriesModel {
                     model.stop_active_watcher(ctx);
                 });
             }
-            for views in self.code_review_views.values_mut() {
-                views.remove(&repo_key);
-            }
         }
     }
 
@@ -454,69 +440,6 @@ impl WorkingDirectoriesModel {
         let model = ctx.add_model(|_ctx| ReviewCommentBatch::default());
         self.comment_models.insert(repo_path.clone(), model.clone());
         Some(model)
-    }
-
-    /// Store a CodeReviewView for a specific repository in a pane group.
-    pub fn store_code_review_view(
-        &mut self,
-        pane_group_id: EntityId,
-        repo_path: LocalOrRemotePath,
-        view: ViewHandle<CodeReviewView>,
-    ) {
-        let pane_group_views = self.code_review_views.entry(pane_group_id).or_default();
-        pane_group_views.insert(repo_path, view);
-
-        // Remove any inactive code reviews here. This allows these to be garbage collected.
-        self.remove_inactive_code_reviews(pane_group_id);
-    }
-
-    /// Remove any code review view state that is not active in any of the terminal views that belong to this pane group.
-    fn remove_inactive_code_reviews(&mut self, pane_group_id: EntityId) {
-        let Some(code_review_views) = self.code_review_views.get_mut(&pane_group_id) else {
-            return;
-        };
-
-        let Some(terminal_mapping) = self.directory_to_terminal.get(&pane_group_id) else {
-            return;
-        };
-
-        code_review_views.retain(|path, _| terminal_mapping.contains_key(path));
-    }
-
-    /// Get an existing CodeReviewView for a specific repository in a pane group.
-    /// Returns None if no view exists for this combination.
-    pub fn get_code_review_view(
-        &self,
-        pane_group_id: EntityId,
-        repo_path: &LocalOrRemotePath,
-    ) -> Option<ViewHandle<CodeReviewView>> {
-        self.code_review_views
-            .get(&pane_group_id)
-            .and_then(|pane_group_views| pane_group_views.get(repo_path))
-            .cloned()
-    }
-
-    /// Get the repository path the user has manually selected for the code review
-    /// panel in a given pane group, if any. Used to restore the selection when the
-    /// user navigates back to the pane group's session.
-    pub fn get_selected_review_repo(&self, pane_group_id: EntityId) -> Option<&LocalOrRemotePath> {
-        self.selected_review_repo.get(&pane_group_id)
-    }
-
-    /// Persist the repository the user manually selected for the code review panel
-    /// in a given pane group. This is only called for explicit user-driven
-    /// selections (e.g. via the dropdown), not for auto-selected defaults.
-    pub fn set_selected_review_repo(
-        &mut self,
-        pane_group_id: EntityId,
-        repo_path: LocalOrRemotePath,
-    ) {
-        self.selected_review_repo.insert(pane_group_id, repo_path);
-    }
-
-    /// Clear the saved code review panel selection for a pane group.
-    pub fn clear_selected_review_repo(&mut self, pane_group_id: EntityId) {
-        self.selected_review_repo.remove(&pane_group_id);
     }
 
     pub fn store_global_search_view(
@@ -558,9 +481,7 @@ impl WorkingDirectoriesModel {
         // but need to be removed when the pane group is destroyed
         self.global_search_views.remove(&pane_group_id);
         self.file_tree_views.remove(&pane_group_id);
-        self.code_review_views.remove(&pane_group_id);
         self.focused_repo.remove(&pane_group_id);
-        self.selected_review_repo.remove(&pane_group_id);
     }
 
     fn handle_empty_pane_group(&mut self, pane_group_id: EntityId, ctx: &mut ModelContext<Self>) {
@@ -938,25 +859,11 @@ impl WorkingDirectoriesModel {
 
     pub(crate) fn insert_code_review_comments(
         &mut self,
-        pane_group_id: EntityId,
         repo_path: &LocalOrRemotePath,
         comments: &Vec<PendingImportedReviewComment>,
         diff_mode: &DiffMode,
         ctx: &mut ModelContext<Self>,
     ) {
-        match self.get_code_review_view(pane_group_id, repo_path) {
-            Some(code_review_view) => code_review_view.update(ctx, |code_review_view, ctx| {
-                code_review_view.set_diff_base(diff_mode.to_owned(), ctx);
-                code_review_view.expand_comment_list(ctx);
-            }),
-            _ => {
-                report_error!(
-                    "WorkingDirectoriesModel did not find CodeReviewView for repo path",
-                    extra: { "repo_path" => ?repo_path }
-                );
-            }
-        }
-
         if let Some(comment_batch) = self.get_or_create_code_review_comments(repo_path, ctx) {
             let comments = comments.to_owned();
             comment_batch.update(ctx, |comment_batch, ctx| {
@@ -1041,35 +948,6 @@ impl WorkingDirectoriesModel {
         None
     }
 
-    pub fn store_code_review_view(
-        &mut self,
-        _pane_group_id: EntityId,
-        _repo_path: LocalOrRemotePath,
-        _view: ViewHandle<CodeReviewView>,
-    ) {
-    }
-
-    pub fn get_code_review_view(
-        &self,
-        _pane_group_id: EntityId,
-        _repo_path: &LocalOrRemotePath,
-    ) -> Option<ViewHandle<CodeReviewView>> {
-        None
-    }
-
-    pub fn get_selected_review_repo(&self, _pane_group_id: EntityId) -> Option<&LocalOrRemotePath> {
-        None
-    }
-
-    pub fn set_selected_review_repo(
-        &mut self,
-        _pane_group_id: EntityId,
-        _repo_path: LocalOrRemotePath,
-    ) {
-    }
-
-    pub fn clear_selected_review_repo(&mut self, _pane_group_id: EntityId) {}
-
     pub fn store_global_search_view(
         &mut self,
         _pane_group_id: EntityId,
@@ -1102,7 +980,6 @@ impl WorkingDirectoriesModel {
 
     pub(crate) fn insert_code_review_comments(
         &mut self,
-        _pane_group_id: EntityId,
         _repo_path: &LocalOrRemotePath,
         _comments: &Vec<PendingImportedReviewComment>,
         _diff_mode: &DiffMode,

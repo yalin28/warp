@@ -10,6 +10,7 @@ use derivative::Derivative;
 use http::StatusCode;
 use lazy_static::lazy_static;
 use uuid::Uuid;
+use warp_core::features::FeatureFlag;
 use warp_errors::report_error;
 use warp_graphql::scalars::time::ServerTimestamp;
 use warpui::r#async::FutureId;
@@ -399,18 +400,11 @@ impl SyncQueue {
     }
 
     pub fn start_dequeueing(&mut self, ctx: &mut ModelContext<Self>) {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return;
+        }
         self.should_dequeue = true;
         self.dequeue(ctx)
-    }
-
-    // Clear the SyncQueue. This is used during Logout.
-    pub fn clear(&mut self) {
-        self.queue.clear();
-        self.waiting_response.clear();
-        self.in_flight_bulk_create_objects.clear();
-        self.queue_dependencies.clear();
-        self.client_id_to_server.clear();
-        self.server_id_to_client_hash.clear();
     }
 
     // Remove the (id, item) pair that matches `remove_id` from the SyncQueue

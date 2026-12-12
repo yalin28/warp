@@ -295,13 +295,6 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_inline_model_selector_restores_prompt_on_model_selection);
     register_test!(test_inline_model_selector_restores_prompt_on_chip_toggle_close);
     register_test!(test_paste_and_type_characters_before_bootstrap);
-    register_test!(test_code_review_scroll_anchor_preserved_when_inserting_above);
-    register_test!(test_code_review_scroll_anchor_unchanged_when_inserting_below);
-    register_test!(test_code_review_scroll_preserved_second_file);
-    register_test!(test_code_review_scroll_preserved_deleted_range);
-    register_test!(test_code_review_scroll_preserved_header_range);
-    register_test!(test_code_review_scroll_preserved_footer_range);
-    register_test!(test_code_review_double_click_fully_expands_hidden_section);
     register_test!(test_alt_screen_context_menu_with_sgr_with_mouse_reporting);
     register_test!(test_alt_screen_context_menu_with_sgr_without_mouse_reporting);
     register_test!(test_alt_screen_context_menu_without_sgr_with_mouse_reporting);
@@ -325,7 +318,6 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
 
     register_test!(test_can_auto_bootstrap);
 
-    register_test!(test_ask_warp_ai_keybinding_for_selected_block);
     register_test!(test_create_folder_from_command_palette);
 
     register_test!(test_tab_behavior_setting);
@@ -381,12 +373,6 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_closed_panes_cleared_on_rearrangement);
     register_test!(test_tab_closes_when_last_visible_pane_closed);
 
-    register_test!(test_notebook_pane_tracking);
-    register_test!(test_close_notebook_tab);
-    register_test!(test_open_in_warp_banner);
-    register_test!(test_close_notebook_window);
-    register_test!(test_backspace_inside_raw_mermaid_block_edits_text_without_removing_block);
-
     // Workflow tests
     register_test!(test_open_workflow_in_pane);
     register_test!(test_create_personal_workflow_pane_from_command_palette);
@@ -418,16 +404,8 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_settings_error_banner_on_reload_with_invalid_value);
 
     // Settings sidebar navigation and search
-    register_test!(test_settings_mouse_navigation_through_umbrella);
-    register_test!(test_settings_keyboard_navigation_down_into_collapsed_umbrella);
-    register_test!(test_settings_keyboard_navigation_up_into_collapsed_umbrella);
-    register_test!(test_settings_keyboard_navigation_after_manual_collapse);
     register_test!(test_settings_search_filters_top_level_pages);
-    register_test!(test_settings_search_filters_subpages);
     register_test!(test_settings_search_subpage_still_renders_content);
-    register_test!(test_settings_search_clear_restores_umbrella_state);
-    register_test!(test_settings_search_preserved_on_sidebar_click);
-    register_test!(test_settings_agent_mcp_servers_renders_standalone_page);
 
     register_test!(test_middle_click_paste);
 
@@ -454,7 +432,6 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_restored_ai_block_renders_mermaid_and_local_images);
     register_test!(test_cancelled_run_agents_card_renders_cancelled_state);
 
-    register_test!(test_agent_mode_pane_minimum_size);
     register_test!(test_git_prompt_chips);
 
     // These tests are only invoked manually, and not included in the
@@ -464,8 +441,6 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(make_1000_blocks_memory_benchmark);
 
     register_test!(test_rule_creation);
-    register_test!(test_rule_update);
-    register_test!(test_rule_pane_opening);
     register_test!(test_undo_close_stack_timeout_cleanup);
 
     // File tree tests
@@ -478,7 +453,6 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
 
     // Copy current path command-palette action
     register_test!(test_copy_current_path_copies_terminal_pwd);
-    register_test!(test_copy_current_path_copies_code_editor_file_path);
 
     // Go to Line tests
     register_test!(test_goto_line_dialog_open_close);
@@ -504,6 +478,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
 
     // Video recording test (manual only)
     register_test!(test_video_recording);
+    register_test!(test_lite_workspace_baseline);
 
     // Rich Input Ctrl+Enter submit toggle (issue #11588)
     // Full-stack wiring guard: toggle ON → Enter inserts newline, Ctrl+Enter submits.

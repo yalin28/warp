@@ -243,12 +243,12 @@ where
 ///   different affordance (skips Markdown and, when enabled, Jupyter notebooks)
 #[cfg(feature = "local_fs")]
 pub fn should_show_open_in_warp_link(path: &Path, app: &AppContext) -> bool {
+    use warp_util::file_type::is_binary_file;
     use warpui::SingletonEntity;
 
-    use crate::code::view::is_binary_file;
-    use crate::notebooks::file::renders_in_warp_notebook_viewer;
     use crate::util::file::external_editor::EditorSettings;
     use crate::util::file::external_editor::settings::EditorChoice;
+    use crate::util::openable_file_type::renders_in_warp_notebook_viewer;
 
     let settings = EditorSettings::as_ref(app);
 

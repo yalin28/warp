@@ -1,6 +1,5 @@
 //! Stream-based API for spawning and monitoring ambient agents.
 #![cfg_attr(target_family = "wasm", expect(dead_code))]
-
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,10 +14,6 @@ use crate::server::server_api::ai::{
     AIClient, RunFollowupRequest, SpawnAgentRequest, TaskStatusMessage,
 };
 use crate::terminal::shared_session;
-
-/// How long to poll for the agent to be ready.
-/// This should be long enough that the shared session will be joinable.
-pub const TASK_STATUS_POLLING_DURATION: Duration = Duration::from_secs(80);
 
 #[cfg(not(test))]
 const TASK_STATUS_POLL_INTERVAL: Duration = Duration::from_secs(3);

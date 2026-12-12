@@ -1394,16 +1394,16 @@ impl AppearanceSettingsPageView {
     }
 
     fn build_page(ctx: &mut ViewContext<Self>) -> PageType<Self> {
-        let mut categories = vec![
-            Category::new("Language", vec![Box::new(LanguageWidget)]),
-            Category::new(
+        let mut categories = vec![Category::new("Language", vec![Box::new(LanguageWidget)])];
+        if !crate::warp_lite::is_active() {
+            categories.push(Category::new(
                 "Themes",
                 vec![
                     Box::new(CreateCustomThemeWidget::default()),
                     Box::new(ThemeSelectWidget::default()),
                 ],
-            ),
-        ];
+            ));
+        }
 
         if AppIconSettings::as_ref(ctx).is_supported_on_current_platform() {
             categories.push(Category::new(
@@ -1473,7 +1473,9 @@ impl AppearanceSettingsPageView {
         if cfg!(feature = "local_fs") && FeatureFlag::GlobalSearch.is_enabled() {
             tools_panel_widgets.push(Box::new(ToolsPanelGlobalSearchWidget::default()));
         }
-        tools_panel_widgets.push(Box::new(ToolsPanelWarpDriveWidget::default()));
+        if !crate::warp_lite::is_active() {
+            tools_panel_widgets.push(Box::new(ToolsPanelWarpDriveWidget::default()));
+        }
         if !tools_panel_widgets.is_empty() {
             categories.push(Category::new("Tools panel", tools_panel_widgets));
         }
@@ -1501,17 +1503,18 @@ impl AppearanceSettingsPageView {
             Box::new(CompactModeWidget::default()),
             Box::new(JumpToBottomOfBlockWidget::default()),
         ];
-        if FeatureFlag::MinimalistUI.is_enabled() {
+        if crate::warp_lite::uses_continuous_terminal_chrome() {
             block_settings_widgets.push(Box::new(ShowBlockDividersWidget::default()));
         }
         categories.push(Category::new("Blocks", block_settings_widgets));
 
         let font_settings = FontSettings::as_ref(ctx);
-        let mut text_settings_widgets: Vec<Box<dyn SettingsWidget<View = Self>>> = vec![
-            Box::new(TerminalFontWidget::default()),
-            Box::new(AIFontWidget::default()),
-            Box::new(NotebookFontSizeWidget::default()),
-        ];
+        let mut text_settings_widgets: Vec<Box<dyn SettingsWidget<View = Self>>> =
+            vec![Box::new(TerminalFontWidget::default())];
+        if !crate::warp_lite::is_active() {
+            text_settings_widgets.push(Box::new(AIFontWidget::default()));
+            text_settings_widgets.push(Box::new(NotebookFontSizeWidget::default()));
+        }
         if font_settings
             .use_thin_strokes
             .is_supported_on_current_platform()
@@ -5012,7 +5015,7 @@ impl SettingsWidget for VerticalTabsWidget {
         let tab_settings = TabSettings::as_ref(app);
 
         render_body_item::<AppearancePageAction>(
-            "Use vertical tab layout".into(),
+            localization::text_owned("Tab bar position: left sidebar"),
             None,
             LocalOnlyIconState::for_setting(
                 UseVerticalTabs::storage_key(),

@@ -16,8 +16,10 @@ use repo_metadata::watcher::DirectoryWatcher;
 use session_sharing_protocol::common::SessionId;
 use shared_session::permissions_manager::SessionPermissionsManager;
 use uuid::Uuid;
+use warp_core::channel::ChannelState;
 use warp_core::features::FeatureFlag;
 use warp_server_client::iap::IapManager;
+use warp_server_client::network_logging::NetworkLogModel;
 use warpui::platform::{WindowBounds, WindowStyle};
 use warpui::windowing::WindowManager;
 use warpui::windowing::state::ApplicationStage;
@@ -69,13 +71,13 @@ use crate::context_chips::prompt::Prompt;
 use crate::network::NetworkStatus;
 use crate::notebooks::editor::keys::NotebookKeybindings;
 use crate::notebooks::manager::NotebookManager;
-use crate::notebooks::notebook::NotebookView;
 use crate::pricing::PricingInfoModel;
 use crate::resource_center::TipsCompleted;
 use crate::search::files::model::FileSearchModel;
 use crate::server::cloud_objects::listener::Listener;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::ServerId;
+use crate::server::network_log_pane_manager::NetworkLogPaneManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::sync_queue::SyncQueue;
@@ -106,9 +108,7 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_profiles::UserProfiles;
 use crate::workspaces::user_workspaces::UserWorkspaces;
-use crate::{
-    AgentNotificationsModel, GlobalResourceHandles, GlobalResourceHandlesProvider, experiments,
-};
+use crate::{GlobalResourceHandles, GlobalResourceHandlesProvider, experiments};
 
 fn initialize_app(app: &mut App) {
     initialize_app_with_history(app, Vec::new());
@@ -117,6 +117,8 @@ fn initialize_app(app: &mut App) {
 fn initialize_app_with_history(app: &mut App, conversations: Vec<AgentConversation>) {
     initialize_settings_for_tests(app);
 
+    app.add_singleton_model(|_ctx| NetworkLogModel::default());
+    app.add_singleton_model(|_| NetworkLogPaneManager::default());
     app.add_singleton_model(|_ctx| ServerApiProvider::new_for_test());
     // Disabled (`None`) IapManager so shared-session viewer code that reads the
     // singleton doesn't panic in tests; it is an inert no-op.
@@ -172,32 +174,22 @@ fn initialize_app_with_history(app: &mut App, conversations: Vec<AgentConversati
     // QueuedQueryModel subscribes to history events; register after the
     // history model is in place.
     app.add_singleton_model(QueuedQueryModel::new);
-    // Pill bar model subscribes to history events; register after the
-    // history model is in place.
-    app.add_singleton_model(|ctx| {
-        crate::ai::blocklist::agent_view::orchestration_pill_bar_model::OrchestrationPillBarModel::new(
-            Default::default(),
-            ctx,
-        )
-    });
     app.add_singleton_model(|_| CLIAgentSessionsModel::new());
     app.add_singleton_model(OrchestrationEventService::new);
     app.add_singleton_model(LocalAgentTaskSyncModel::new);
     app.add_singleton_model(OrchestrationEventStreamer::new);
     app.add_singleton_model(|_| ActiveAgentViewsModel::new());
     app.add_singleton_model(crate::ai::blocklist::BlocklistAIPermissions::new);
-    app.add_singleton_model(AgentNotificationsModel::new);
     app.add_singleton_model(|ctx| {
         AIExecutionProfilesModel::new(&crate::LaunchMode::new_for_unit_test(), ctx)
     });
     app.add_singleton_model(|ctx| {
-        AIRequestUsageModel::new_for_test(ServerApiProvider::as_ref(ctx).get_ai_client(), ctx)
+        AIRequestUsageModel::new_for_test(ServerApiProvider::as_ref(ctx).get_ai_client())
     });
     app.add_singleton_model(SessionPermissionsManager::new);
     app.add_singleton_model(LLMPreferences::new);
     app.add_singleton_model(HarnessAvailabilityModel::new);
-    #[cfg(feature = "voice_input")]
-    app.add_singleton_model(voice_input::VoiceInput::new);
+
     #[cfg(feature = "local_fs")]
     app.add_singleton_model(RepoMetadataModel::new);
     app.add_singleton_model(SkillManager::new);
@@ -212,14 +204,12 @@ fn initialize_app_with_history(app: &mut App, conversations: Vec<AgentConversati
     });
     app.add_singleton_model(|ctx| PersistedWorkspace::new(vec![], HashMap::new(), None, ctx));
     app.add_singleton_model(|_| ProjectContextModel::default());
-    app.add_singleton_model(|ctx| crate::ai::agent_tips::AITipModel::new_for_agent_tips(ctx));
     app.add_singleton_model(|_| RestoredAgentConversations::new_seeded(vec![]));
     app.add_singleton_model(OneTimeModalModel::new);
     app.add_singleton_model(|_| WorkspaceRegistry::new());
     app.add_singleton_model(UndoCloseStack::new);
     app.add_singleton_model(|_| IgnoredSuggestionsModel::new(vec![]));
     app.add_singleton_model(|_| PricingInfoModel::new());
-    app.add_singleton_model(crate::ai::pricing_promotion::PricingPromotionState::new);
     app.add_singleton_model(AIDocumentModel::new);
     app.add_singleton_model(|_| History::new(vec![]));
     app.add_singleton_model(|_| GitHubAuthNotifier::new());
@@ -280,10 +270,6 @@ fn split_pane_state(panes: &PaneGroup, pane_id: PaneId, ctx: &AppContext) -> Spl
 
 fn is_active_session(panes: &PaneGroup, pane_id: PaneId, ctx: &AppContext) -> bool {
     panes.active_session_id(ctx).map(Into::into) == Some(pane_id)
-}
-
-fn new_notebook(ctx: &mut ViewContext<PaneGroup>) -> ViewHandle<NotebookView> {
-    ctx.add_typed_action_view(NotebookView::new)
 }
 
 fn new_ambient_agent_task_id() -> AmbientAgentTaskId {
@@ -856,30 +842,6 @@ fn test_swapping_to_child_agent_from_maximized_pane_keeps_maximized_state() {
     });
 }
 #[test]
-fn test_insert_hidden_ambient_child_agent_pane_suppresses_details_auto_open() {
-    App::test((), |mut app| async move {
-        initialize_app(&mut app);
-        let pane_group = mock_pane_group(&mut app, Default::default());
-
-        pane_group.update(&mut app, |panes, ctx| {
-            let parent_pane_id = get_newly_created_pane_id(panes, &[]);
-            let child_pane_id =
-                panes.insert_ambient_agent_pane_hidden_for_child_agent(parent_pane_id, ctx);
-
-            let terminal_view = panes
-                .terminal_view_from_pane_id(child_pane_id, ctx)
-                .expect("hidden ambient child pane should have a terminal view");
-            assert!(
-                terminal_view
-                    .as_ref(ctx)
-                    .is_initial_conversation_details_panel_auto_open_suppressed_for_test(),
-                "hidden ambient child panes opened from the parent orchestration UI should not \
-                 auto-open details during environment setup or session readiness"
-            );
-        });
-    });
-}
-#[test]
 fn test_hidden_child_creation_applies_ambient_task_id_to_controller() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -1008,17 +970,6 @@ fn test_restored_remote_hidden_child_pane_enters_existing_ambient_session() {
                 "placeholder AIConversationId must stay the child_agent_panes key after Fix B \
                  hydration",
             );
-
-            let terminal_view = panes
-                .terminal_view_from_pane_id(child_pane_id, ctx)
-                .expect("remote child pane should have a terminal view");
-            assert!(
-                terminal_view
-                    .as_ref(ctx)
-                    .is_initial_conversation_details_panel_auto_open_suppressed_for_test(),
-                "remote child panes opened from the parent orchestration UI should not auto-open \
-                 details when the ambient session becomes ready"
-            );
         });
     });
 }
@@ -1076,10 +1027,6 @@ fn test_restored_remote_hidden_child_pane_pending_when_task_data_unavailable() {
                 .expect("pending child pane has a terminal view");
             let view = terminal_view.as_ref(ctx);
             assert!(view.ambient_agent_view_model().is_none());
-            assert!(
-                !view.has_agent_view_zero_state_for_test(),
-                "pending child must not expose the cloud composition zero state",
-            );
             assert_eq!(
                 view.active_conversation_id(ctx),
                 Some(child_conversation_id)
@@ -1192,10 +1139,6 @@ fn test_restored_viewer_hidden_child_pane_terminal_loads_transcript() {
                 view.ambient_agent_view_model().is_none(),
                 "passive viewer transcripts must not retain a configuring cloud-agent model",
             );
-            assert!(
-                !view.has_agent_view_zero_state_for_test(),
-                "viewer child placeholders must not insert new-cloud composition zero state",
-            );
             let model = view.model.lock();
             assert!(model.is_conversation_transcript_viewer());
             assert!(model.is_read_only());
@@ -1237,11 +1180,7 @@ fn completed_shared_session_child_with_edit_access_uses_continuation_pane() {
             merged.set_server_metadata(test_server_conversation_metadata(Some(task_id)));
 
             let loading_pane_id = panes
-                .create_child_loading_placeholder(
-                    child,
-                    AgentViewEntryOrigin::SharedSessionSelection,
-                    ctx,
-                )
+                .create_child_loading_placeholder(child, ctx)
                 .expect("viewer child loading pane");
             panes.replace_child_loading_with_continuation_pane(
                 loading_pane_id,
@@ -1349,11 +1288,8 @@ fn failed_viewer_child_session_stays_unavailable_without_retrying_same_session()
 /// in `app/src/ai/blocklist/history_model_tests.rs`. `agent_display_name_from_id`
 /// resolution for restored children is covered by
 /// `participant_for_restored_child_run_id_resolves_to_agent_name` in
-/// `app/src/ai/blocklist/block/view_impl/orchestration_tests.rs`. The pill
-/// bar data-layer coverage is in
-/// `pill_bar_data_layer_finds_restored_children_before_pane_creation` in
-/// `app/src/ai/blocklist/agent_view/orchestration_pill_bar_tests.rs`. This
-/// test ties those three boundaries together at the PaneGroup integration
+/// `app/src/ai/blocklist/block/view_impl/orchestration_tests.rs`. This
+/// test ties those boundaries together at the PaneGroup integration
 /// layer.
 #[test]
 fn test_pane_group_restore_loop_keeps_orchestration_topology_and_materializes_child_pane() {
@@ -1433,10 +1369,9 @@ fn test_pane_group_restore_loop_keeps_orchestration_topology_and_materializes_ch
         pane_group.read(&app, |panes, ctx| {
             let history = BlocklistAIHistoryModel::as_ref(ctx);
 
-            // (a) Topology — direct children index and the transitive walker
-            // used by `OrchestrationPillBar::pill_specs` must both find the
-            // child immediately, even though the hidden child pane has not
-            // been created yet.
+            // (a) Topology — the direct children index and the transitive walker
+            // must both find the child immediately, even though the hidden child
+            // pane has not been created yet.
             assert_eq!(
                 history.child_conversation_ids_of(&parent_conversation_id),
                 &[child_conversation_id],
@@ -2461,7 +2396,7 @@ fn test_restore_closed_pane_restores_hidden_child_when_parent_is_already_fullscr
             let parent_pane_id = get_newly_created_pane_id(panes, &[]);
             panes.add_pane_with_direction(
                 Direction::Right,
-                NotebookPane::new(new_notebook(ctx), ctx),
+                NetworkLogPane::new(ctx),
                 false,
                 ctx,
             );
@@ -2800,7 +2735,7 @@ fn test_active_session_id_reset_on_last_pane_close() {
             // Add a non-terminal pane (Notebook) so the pane group remains alive when terminal is closed.
             panes.add_pane_with_direction(
                 Direction::Right,
-                NotebookPane::new(new_notebook(ctx), ctx),
+                NetworkLogPane::new(ctx),
                 false, /* focus_new_pane */
                 ctx,
             );
@@ -2853,7 +2788,7 @@ fn test_focus_notebook() {
             // Add a notebook to the left.
             panes.add_pane_with_direction(
                 Direction::Left,
-                NotebookPane::new(new_notebook(ctx), ctx),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );
@@ -2934,7 +2869,7 @@ fn test_group_without_terminals() {
             // Add a notebook to the left.
             panes.add_pane_with_direction(
                 Direction::Left,
-                NotebookPane::new(new_notebook(ctx), ctx),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );
@@ -2967,7 +2902,7 @@ fn test_close_active_session() {
             // Add a notebook to the left.
             panes.add_pane_with_direction(
                 Direction::Left,
-                NotebookPane::new(new_notebook(ctx), ctx),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );
@@ -3069,6 +3004,8 @@ fn test_update_session_visibility() {
 fn test_initial_widths_are_computed_correctly() {
     use launch_config::PaneTemplateType::*;
 
+    // Mockito must start its runtime before the app starts background tasks.
+    drop(ChannelState::mock_server());
     App::test((), |mut app| async move {
         initialize_app(&mut app);
 
@@ -3148,7 +3085,7 @@ fn test_initial_widths_are_computed_correctly() {
 
         let pane_group_width = window_width - 2.0 * workspace::WORKSPACE_PADDING;
         let pane_group_height =
-            window_height - workspace::TOTAL_TAB_BAR_HEIGHT - 2.0 * workspace::WORKSPACE_PADDING;
+            window_height - workspace::total_tab_bar_height() - 2.0 * workspace::WORKSPACE_PADDING;
 
         pane_group.read(&app, |pane_group, ctx| {
             // Make assertions about the expected widths of the various
@@ -3543,11 +3480,12 @@ fn test_close_pane_clears_transitively_shared_child_entry_on_non_undo_branch() {
 // Ensures that we always show the pane header for terminal panes, regardless of split state.
 #[test]
 fn test_terminal_pane_headers() {
+    // Mockito must start its runtime before the app starts background tasks.
+    drop(ChannelState::mock_server());
     App::test((), |mut app| async move {
         initialize_app(&mut app);
         let pane_group = mock_pane_group(&mut app, Default::default());
 
-        // There should be a single terminal pane to start and the pane header should not be shown.
         pane_group.read(&app, |pane_group, ctx| {
             assert_eq!(pane_group.pane_contents.len(), 1);
 
@@ -3612,7 +3550,7 @@ fn test_terminal_pane_headers() {
         pane_group.update(&mut app, |pane_group, ctx| {
             pane_group.add_pane_with_direction(
                 Direction::Left,
-                NotebookPane::new(new_notebook(ctx), ctx),
+                NetworkLogPane::new(ctx),
                 true, /* focus_new_pane */
                 ctx,
             );
@@ -3863,93 +3801,6 @@ fn test_focused_pane_is_synchronized_with_application_focus() {
             // effect queue doesn't get processed or further modified before we
             // enqueue this event on the effect queue.
             ctx.emit(Event::OpenPromptEditor);
-        });
-    });
-}
-
-/// APP-5243: closing a file pane only hides it while undo-close is available, and the same view is
-/// reattached without reopening its file. Releasing the file on close would therefore leave a
-/// restored pane rendering content that can never update again. The file is released only once the
-/// pane is permanently discarded.
-#[cfg(feature = "local_fs")]
-#[test]
-fn test_undo_close_keeps_a_file_pane_watching_its_file() {
-    use warp_files::FileModel;
-
-    let _undo_closed_panes = FeatureFlag::UndoClosedPanes.override_enabled(true);
-
-    App::test((), |mut app| async move {
-        initialize_app(&mut app);
-        app.add_singleton_model(FileModel::new);
-        let pane_group = mock_pane_group(&mut app, Default::default());
-
-        let directory = tempfile::tempdir().expect("temp dir");
-        let path = directory.path().join("notes.md");
-        std::fs::write(&path, "# before").expect("write file");
-
-        pane_group.update(&mut app, |panes, ctx| {
-            let pane = FilePane::new(
-                Some(LocalOrRemotePath::Local(path.clone())),
-                None,
-                None,
-                ctx,
-            );
-            panes.add_pane_with_direction(Direction::Right, pane, true, ctx);
-        });
-
-        let (file_pane_id, file_view) = pane_group.read(&app, |panes, ctx| {
-            panes
-                .file_notebook_panes(ctx)
-                .next()
-                .expect("the file pane should exist")
-        });
-
-        // Let the read settle so the pane is fully loaded and watching.
-        let loaded = file_view.update(&mut app, |view, ctx| {
-            let file_id = view.file_id_for_test().expect("the file should be open");
-            let future_handle = FileModel::as_ref(ctx)
-                .get_future_handle(file_id)
-                .expect("Loading future should be present");
-            ctx.await_spawned_future(future_handle.future_id())
-        });
-        loaded.await;
-
-        // Close the way the pane header's close button does, which is the path that reaches
-        // `BackingView::close` before the pane group hides the pane.
-        file_view.update(&mut app, BackingView::close);
-        pane_group.update(&mut app, |panes, ctx| {
-            assert!(
-                panes.is_pane_hidden_for_close(file_pane_id),
-                "closing should hide the pane for undo rather than discard it"
-            );
-            assert!(
-                panes.restore_closed_pane(file_pane_id, ctx),
-                "the closed pane should be restorable"
-            );
-        });
-
-        app.read(|ctx| {
-            let file_id = file_view
-                .as_ref(ctx)
-                .file_id_for_test()
-                .expect("a restored pane should still hold its file open");
-            assert!(
-                FileModel::as_ref(ctx).file_path(file_id).is_some(),
-                "a restored pane should still be tracked by the file model"
-            );
-        });
-
-        // Permanently discarding the pane does release it.
-        pane_group.update(&mut app, |panes, ctx| {
-            panes.close_pane(file_pane_id, ctx);
-            panes.cleanup_closed_pane(file_pane_id, ctx);
-        });
-
-        app.read(|ctx| {
-            assert!(
-                file_view.as_ref(ctx).file_id_for_test().is_none(),
-                "a permanently discarded pane should release its file"
-            );
         });
     });
 }

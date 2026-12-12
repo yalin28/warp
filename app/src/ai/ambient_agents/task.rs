@@ -1,8 +1,6 @@
 //! Ambient agent task types and utilities.
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-#[cfg(not(target_family = "wasm"))]
-pub use cloud_object_models::HarnessModelConfig;
 pub use cloud_object_models::{AgentConfigSnapshot, HarnessAuthSecretsConfig, HarnessConfig};
 use iso8601_duration::Duration as Iso8601Duration;
 use serde::{Deserialize, Serialize};
@@ -284,21 +282,6 @@ pub struct AttachmentInput {
     pub file_name: String,
     pub mime_type: String,
     pub data: String, // base64-encoded data
-}
-
-/// Information about a task attachment retrieved from the server
-#[derive(Clone, Debug)]
-pub struct TaskAttachment {
-    pub file_id: String,
-    pub filename: String,
-    pub download_url: String,
-    pub mime_type: String,
-}
-
-/// Returns the trimmed orchestrator agent name, or `None` when empty / whitespace-only.
-pub fn normalize_orchestrator_agent_name(raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 impl AmbientAgentTask {

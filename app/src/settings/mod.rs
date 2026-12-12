@@ -13,7 +13,6 @@ mod editor;
 mod emacs_bindings;
 pub mod font;
 mod gpu;
-pub mod import;
 mod init;
 pub mod initializer;
 mod input;
@@ -24,7 +23,6 @@ mod local_control;
 pub mod macros;
 pub mod manager;
 pub mod native_preference;
-mod onboarding;
 mod pane;
 mod privacy;
 mod same_line_prompt_block;
@@ -37,7 +35,6 @@ mod ssh;
 mod theme;
 mod tui_autoupdate;
 mod tui_theme;
-mod tui_voice;
 mod tui_zero_state;
 mod vim_banner;
 
@@ -64,7 +61,6 @@ pub use input_mode::*;
 pub use linux::*;
 pub use local_control::*;
 pub use native_preference::*;
-pub(crate) use onboarding::*;
 pub use pane::*;
 pub use privacy::*;
 pub use same_line_prompt_block::*;
@@ -77,7 +73,6 @@ pub use ssh::*;
 pub use theme::*;
 pub use tui_autoupdate::*;
 pub use tui_theme::*;
-pub use tui_voice::*;
 pub use tui_zero_state::*;
 pub use vim_banner::*;
 use warp_core::user_preferences::GetUserPreferences as _;
@@ -141,7 +136,6 @@ use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use settings::Setting as _;
-use warp_core::features::FeatureFlag;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::keymap::Keystroke;
 use warpui::{AppContext, DisplayIdx, SingletonEntity};
@@ -157,8 +151,6 @@ pub const RESTORE_SESSION: &str = "RestoreSession";
 pub const INPUT_MODE: &str = "InputMode";
 pub const ACTIVATION_HOTKEY_ENABLED: &str = "ActivationHotkeyEnabled";
 pub const ACTIVATION_HOTKEY_KEYBINDING: &str = "ActivationHotkeyKeybinding";
-pub const DISMISSED_AI_ASSISTANT_WELCOME_KEY: &str = "DismissedWarpAIWarmWelcome";
-
 pub const TIMES_TO_SHOW_AUTOSUGGESTION_HINT: i8 = 2;
 pub const QUAKE_WINDOW_AUTOHIDE_SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
 
@@ -569,7 +561,7 @@ impl TerminalSpacing {
             prompt_to_editor_padding: 10.,
             editor_bottom_padding: 20.,
             block_borders_enabled: *BlockListSettings::as_ref(ctx).show_block_dividers.value()
-                || !FeatureFlag::MinimalistUI.is_enabled(),
+                || !crate::warp_lite::uses_continuous_terminal_chrome(),
             overflow_offset: 12.,
             // Subshell separators are actually hidden in normal spacing b/c they are meant to be
             // shown inside the block padding instead.
@@ -588,7 +580,7 @@ impl TerminalSpacing {
             prompt_to_editor_padding: 0.,
             editor_bottom_padding: 4.,
             block_borders_enabled: *BlockListSettings::as_ref(ctx).show_block_dividers.value()
-                || !FeatureFlag::MinimalistUI.is_enabled(),
+                || !crate::warp_lite::uses_continuous_terminal_chrome(),
             overflow_offset: 6.,
             subshell_separator_height: 1.1,
         }

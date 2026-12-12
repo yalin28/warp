@@ -1,21 +1,18 @@
 use std::time::Duration;
 
 use regex::Regex;
+use warpui::async_assert_eq;
 use warpui::integration::{AssertionOutcome, TestStep};
-use warpui::{async_assert, async_assert_eq};
 
 use super::util::{remote_server_ssh_command, remote_server_user_host, ssh_command, user_host};
-use crate::integration_testing::step::assert_no_pending_model_events;
 use crate::integration_testing::terminal::util::ExpectedExitStatus;
 use crate::integration_testing::terminal::{
     assert_long_running_block_executing_for_single_terminal_in_tab,
     execute_command_for_single_terminal_in_tab, validate_block_output,
     wait_until_bootstrapped_pane,
 };
-use crate::integration_testing::view_getters::{single_terminal_view, terminal_view};
+use crate::integration_testing::view_getters::terminal_view;
 use crate::terminal::model::rich_content::RichContentType;
-use crate::terminal::view::WithinBlockBanner;
-
 /// Sets environment variables needed by the Google Cloud SDK.
 pub fn setup_gcloud_sdk() -> TestStep {
     execute_command_for_single_terminal_in_tab(
@@ -88,26 +85,6 @@ pub fn enter_local_subshell_command(shell: &str) -> TestStep {
     TestStep::new(&format!("Enter local subshell command for {shell}"))
         .with_input_string(shell, Some(&["enter"]))
         // Wait for shell line editor to become active before moving to next test step.
-        .set_post_step_pause(Duration::from_millis(50))
-}
-
-pub fn assert_subshell_banner_is_showing() -> TestStep {
-    TestStep::new("Assert the Warpify banner is visible")
-        .add_assertion(move |app, window_id| {
-            let terminal_view = single_terminal_view(app, window_id);
-            terminal_view.read(app, |view, _ctx| {
-                async_assert!(matches!(
-                    view.model
-                        .lock()
-                        .block_list_mut()
-                        .active_block()
-                        .block_banner(),
-                    Some(WithinBlockBanner::WarpifyBanner(..))
-                ))
-            })
-        })
-        // Wait for outstanding model events to finish before moving to the next step
-        .add_named_assertion("no pending model events", assert_no_pending_model_events())
         .set_post_step_pause(Duration::from_millis(50))
 }
 

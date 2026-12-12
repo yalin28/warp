@@ -1,4 +1,3 @@
-pub(super) mod ask_user_question;
 pub(super) mod call_mcp_tool;
 pub(super) mod create_documents;
 pub(super) mod edit_documents;
@@ -11,8 +10,6 @@ pub(super) mod read_mcp_resource;
 pub(super) mod read_skill;
 pub(super) mod request_computer_use;
 pub(super) mod request_file_edits;
-pub(super) mod run_agents;
-pub(super) mod search_codebase;
 pub(super) mod send_message;
 pub(super) mod shell_command;
 pub(super) mod start_agent;
@@ -29,8 +26,10 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ai::agent::action_result::{InsertReviewCommentsResult, RequestCommandOutputResult};
-pub use ask_user_question::AskUserQuestionExecutor;
+use ai::agent::action_result::{
+    AskUserQuestionResult, InsertReviewCommentsResult, RequestCommandOutputResult, RunAgentsResult,
+    SearchCodebaseFailureReason, SearchCodebaseResult,
+};
 use call_mcp_tool::CallMCPToolExecutor;
 pub(crate) use call_mcp_tool::coerce_integer_args;
 use create_documents::CreateDocumentsExecutor;
@@ -55,9 +54,6 @@ pub use request_file_edits::{
     RequestFileEditsExecutor, RequestFileEditsFormatKind, RequestFileEditsTelemetryEvent,
 };
 pub(crate) use request_file_edits::{FileReadResult, MalformedFinalLineProxyEvent, apply_edits};
-pub use run_agents::{RunAgentsExecutor, RunAgentsExecutorEvent, RunAgentsSpawningSnapshot};
-#[cfg(test)]
-pub use run_agents::{compose_run_agents_child_prompt, run_agents_to_start_agent_mode};
 pub use send_message::SendMessageToAgentExecutor;
 use serde::{Deserialize, Serialize};
 pub use shell_command::{ShellCommandExecutor, ShellCommandExecutorEvent};
@@ -83,7 +79,6 @@ use warp_util::file_type::is_buffer_binary;
 use warpui::r#async::{Spawnable, SpawnableOutput};
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
-use self::search_codebase::SearchCodebaseExecutor;
 use crate::BlocklistAIHistoryModel;
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::{
@@ -94,10 +89,8 @@ use crate::ai::agent::{
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::action_model::recording_controller::RecordingController;
 use crate::ai::blocklist::telemetry::send_run_agents_completed_telemetry;
-use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
 #[cfg(feature = "local_fs")]
 use crate::ai::{agent::AnyFileContent, paths::host_native_absolute_path};
-use crate::server::team_scope::RequestTeamScope;
 use crate::terminal::model::session::active_session::ActiveSession;
 use crate::terminal::model::session::command_executor::shell_quote_arg;
 use crate::terminal::model::session::{ExecuteCommandOptions, Session};
@@ -255,7 +248,6 @@ pub struct BlocklistAIActionExecutor {
     shell_command_executor: ModelHandle<ShellCommandExecutor>,
     read_files_executor: ModelHandle<ReadFilesExecutor>,
     upload_artifact_executor: ModelHandle<UploadArtifactExecutor>,
-    search_codebase_executor: ModelHandle<SearchCodebaseExecutor>,
     request_file_edits_executor: ModelHandle<RequestFileEditsExecutor>,
     grep_executor: ModelHandle<GrepExecutor>,
     file_glob_executor: ModelHandle<FileGlobExecutor>,
@@ -273,9 +265,7 @@ pub struct BlocklistAIActionExecutor {
     read_skill_executor: ModelHandle<ReadSkillExecutor>,
     fetch_conversation_executor: ModelHandle<FetchConversationExecutor>,
     start_agent_executor: ModelHandle<StartAgentExecutor>,
-    run_agents_executor: ModelHandle<RunAgentsExecutor>,
     send_message_executor: ModelHandle<SendMessageToAgentExecutor>,
-    ask_user_question_executor: ModelHandle<AskUserQuestionExecutor>,
     wait_for_events_executor: ModelHandle<WaitForEventsExecutor>,
     /// The actions currently executing asynchronously, keyed by action ID.
     /// We track them per action rather than as a single slot so multiple actions from the same
@@ -292,7 +282,6 @@ impl BlocklistAIActionExecutor {
         terminal_model: Arc<FairMutex<TerminalModel>>,
         active_session: ModelHandle<ActiveSession>,
         model_event_dispatcher: &ModelHandle<ModelEventDispatcher>,
-        get_relevant_files_controller: ModelHandle<GetRelevantFilesController>,
         terminal_view_id: EntityId,
         team_context_resolver: TeamContextResolver,
         ctx: &mut ModelContext<Self>,
@@ -301,14 +290,6 @@ impl BlocklistAIActionExecutor {
             ctx.add_model(|_| ReadFilesExecutor::new(active_session.clone(), terminal_view_id));
         let upload_artifact_executor = ctx
             .add_model(|_| UploadArtifactExecutor::new(active_session.clone(), terminal_view_id));
-        let search_codebase_executor = ctx.add_model(|ctx| {
-            SearchCodebaseExecutor::new(
-                active_session.clone(),
-                get_relevant_files_controller,
-                terminal_view_id,
-                ctx,
-            )
-        });
         let shell_command_executor = ctx.add_model(|ctx| {
             ShellCommandExecutor::new(
                 active_session.clone(),
@@ -344,18 +325,13 @@ impl BlocklistAIActionExecutor {
         let read_skill_executor = ctx.add_model(|_| ReadSkillExecutor::new(active_session.clone()));
         let fetch_conversation_executor = ctx.add_model(|_| FetchConversationExecutor::new());
         let start_agent_executor = ctx.add_model(StartAgentExecutor::new);
-        let run_agents_executor = ctx
-            .add_model(|_| RunAgentsExecutor::new(start_agent_executor.clone(), terminal_view_id));
         let send_message_executor = ctx.add_model(|_| SendMessageToAgentExecutor::new());
-        let ask_user_question_executor =
-            ctx.add_model(|_| AskUserQuestionExecutor::new(terminal_view_id));
         let wait_for_events_executor =
             ctx.add_model(|ctx| WaitForEventsExecutor::new(terminal_view_id, ctx));
         Self {
             shell_command_executor,
             read_files_executor,
             upload_artifact_executor,
-            search_codebase_executor,
             request_file_edits_executor,
             grep_executor,
             file_glob_executor,
@@ -376,9 +352,7 @@ impl BlocklistAIActionExecutor {
             read_skill_executor,
             fetch_conversation_executor,
             start_agent_executor,
-            run_agents_executor,
             send_message_executor,
-            ask_user_question_executor,
             wait_for_events_executor,
         }
     }
@@ -420,10 +394,6 @@ impl BlocklistAIActionExecutor {
         &self.request_file_edits_executor
     }
 
-    pub fn search_codebase_executor(&self) -> &ModelHandle<SearchCodebaseExecutor> {
-        &self.search_codebase_executor
-    }
-
     pub fn suggest_new_conversation_executor(
         &self,
     ) -> &ModelHandle<SuggestNewConversationExecutor> {
@@ -436,10 +406,6 @@ impl BlocklistAIActionExecutor {
 
     pub fn start_agent_executor(&self) -> &ModelHandle<StartAgentExecutor> {
         &self.start_agent_executor
-    }
-
-    pub fn run_agents_executor(&self) -> &ModelHandle<RunAgentsExecutor> {
-        &self.run_agents_executor
     }
 
     pub fn action_phase(&self, action: &AIAgentAction, ctx: &AppContext) -> RunningActionPhase {
@@ -464,10 +430,6 @@ impl BlocklistAIActionExecutor {
             }
             _ => RunningActionPhase::Serial,
         }
-    }
-
-    pub fn ask_user_question_executor(&self) -> &ModelHandle<AskUserQuestionExecutor> {
-        &self.ask_user_question_executor
     }
 
     pub fn set_ambient_agent_task_id(
@@ -513,9 +475,7 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::UploadArtifact(..) => self
                 .upload_artifact_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
-            AIAgentActionType::SearchCodebase(..) => self
-                .search_codebase_executor
-                .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
+            AIAgentActionType::SearchCodebase(..) => futures::future::ready(()).boxed(),
             AIAgentActionType::Grep { .. } => self
                 .grep_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
@@ -574,12 +534,8 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::SendMessageToAgent { .. } => self
                 .send_message_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
-            AIAgentActionType::AskUserQuestion { .. } => self
-                .ask_user_question_executor
-                .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
-            AIAgentActionType::RunAgents(_) => self
-                .run_agents_executor
-                .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
+            AIAgentActionType::AskUserQuestion { .. } => futures::future::ready(()).boxed(),
+            AIAgentActionType::RunAgents(_) => futures::future::ready(()).boxed(),
             AIAgentActionType::WaitForEvents { .. } => self
                 .wait_for_events_executor
                 .update(ctx, |executor, ctx| executor.preprocess_action(input, ctx)),
@@ -691,15 +647,12 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::UploadArtifact(..) => self
                 .upload_artifact_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx)),
-            AIAgentActionType::SearchCodebase(..) => {
-                let team_context_resolver = self.team_context_resolver.clone();
-                self.search_codebase_executor
-                    .update(ctx, |executor, ctx| {
-                        let team_scope = RequestTeamScope::from_scope(&team_context_resolver(ctx));
-                        executor.execute(input, team_scope, ctx)
-                    })
-                    .into()
-            }
+            AIAgentActionType::SearchCodebase(..) => AnyActionExecution::Sync(
+                AIAgentActionResultType::SearchCodebase(SearchCodebaseResult::Failed {
+                    reason: SearchCodebaseFailureReason::CodebaseNotIndexed,
+                    message: "Codebase search is not available.".to_string(),
+                }),
+            ),
             AIAgentActionType::Grep { .. } => self
                 .grep_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx))
@@ -770,14 +723,16 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::SendMessageToAgent { .. } => self
                 .send_message_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx)),
-            AIAgentActionType::AskUserQuestion { .. } => self
-                .ask_user_question_executor
-                .update(ctx, |executor, ctx| executor.execute(input, ctx))
-                .into(),
-            AIAgentActionType::RunAgents(_) => self
-                .run_agents_executor
-                .update(ctx, |executor, ctx| executor.execute(input, ctx))
-                .into(),
+            AIAgentActionType::AskUserQuestion { .. } => AnyActionExecution::Sync(
+                AIAgentActionResultType::AskUserQuestion(AskUserQuestionResult::Error(
+                    "Asking the user questions is not available.".to_string(),
+                )),
+            ),
+            AIAgentActionType::RunAgents(_) => AnyActionExecution::Sync(
+                AIAgentActionResultType::RunAgents(RunAgentsResult::Denied {
+                    reason: "Running agents is not available.".to_string(),
+                }),
+            ),
             AIAgentActionType::WaitForEvents { .. } => self
                 .wait_for_events_executor
                 .update(ctx, |executor, ctx| executor.execute(input, ctx))
@@ -881,14 +836,6 @@ impl BlocklistAIActionExecutor {
                 self.shell_command_executor.update(ctx, |executor, ctx| {
                     executor.cancel_execution(&running.action.id, ctx);
                 });
-            } else if matches!(running.action.action, AIAgentActionType::SearchCodebase(..)) {
-                self.search_codebase_executor.update(ctx, |executor, ctx| {
-                    executor.cancel_execution(&running.action.id, ctx);
-                });
-            } else if matches!(running.action.action, AIAgentActionType::RunAgents(..)) {
-                self.run_agents_executor.update(ctx, |executor, ctx| {
-                    executor.cancel_execution(&running.action.id, ctx);
-                });
             } else if matches!(
                 running.action.action,
                 AIAgentActionType::StartRecording { .. }
@@ -986,11 +933,7 @@ impl BlocklistAIActionExecutor {
                     executor.should_autoexecute(input, &team_context_resolver(ctx), ctx)
                 })
             }
-            AIAgentActionType::SearchCodebase(_) => {
-                self.search_codebase_executor.update(ctx, |executor, ctx| {
-                    executor.should_autoexecute(input, &team_context_resolver(ctx), ctx)
-                })
-            }
+            AIAgentActionType::SearchCodebase(_) => true,
             AIAgentActionType::RequestFileEdits { .. } => {
                 self.request_file_edits_executor
                     .update(ctx, |executor, ctx| {
@@ -1053,12 +996,8 @@ impl BlocklistAIActionExecutor {
             AIAgentActionType::SendMessageToAgent { .. } => self
                 .send_message_executor
                 .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),
-            AIAgentActionType::AskUserQuestion { .. } => self
-                .ask_user_question_executor
-                .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),
-            AIAgentActionType::RunAgents(_) => self
-                .run_agents_executor
-                .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),
+            AIAgentActionType::AskUserQuestion { .. } => true,
+            AIAgentActionType::RunAgents(_) => true,
             AIAgentActionType::WaitForEvents { .. } => self
                 .wait_for_events_executor
                 .update(ctx, |executor, ctx| executor.should_autoexecute(input, ctx)),

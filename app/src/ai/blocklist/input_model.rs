@@ -48,8 +48,6 @@ pub enum InputTypeAutoDetectionSource {
     AgentQueryAutosuggestionAccepted,
     /// Empty-buffer conversation context render forced AI so conversation context renders.
     ConversationContextRender,
-    /// "Continue conversation" button forced AI mode.
-    ContinueConversation,
     /// Onboarding tutorial agent prompt forced AI mode.
     OnboardingAgentPrompt,
     /// Locking the input for a CLI subagent's terminal-control handoff.
@@ -57,10 +55,6 @@ pub enum InputTypeAutoDetectionSource {
     /// post-agent reset only restores autodetection when the lock was installed
     /// for agent terminal control.
     AgentTerminalControl,
-    /// Starting a new agent conversation forced AI mode.
-    StartNewConversation,
-    /// Ask-AI flow (text/block selection, programmatic Ask-AI lock) forced AI mode.
-    AskAi,
     /// Detected/composing slash or skill command forced AI mode.
     SlashCommand,
     /// Entering inline agent view force-locked AI without an explicit user toggle.
@@ -81,8 +75,6 @@ pub enum InputTypeAutoDetectionSource {
     RestoreSavedConfig,
     /// `set_input_config_for_classic_mode` reset (CtrlC, delete-all-left, etc.).
     ClassicModeReset,
-    /// Toggling voice input forced AI mode.
-    VoiceInputToggle,
     /// Inserting from the AI `@` context menu forced AI mode.
     AtContextMenuInsert,
 }
@@ -92,8 +84,6 @@ impl From<InputClassifierDecisionSource> for InputTypeAutoDetectionSource {
         Self::InputClassifierDecisionSource(value)
     }
 }
-
-use warp_errors::report_if_error;
 
 use super::ConversationSelectionHandle;
 use super::context_model::BlocklistAIContextModel;
@@ -455,6 +445,10 @@ impl BlocklistAIInputModel {
         decision_source: Option<InputTypeAutoDetectionSource>,
         ctx: &mut ModelContext<Self>,
     ) -> bool {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return false;
+        }
+
         // Locking the input to AI is only allowed when the view's policy permits it (e.g. the
         // GUI only allows it inside an agent view or an open CLI agent rich input session).
         if new_config.input_type.is_ai()
@@ -475,17 +469,6 @@ impl BlocklistAIInputModel {
             self.last_ai_autodetection_ts = Some(Instant::now());
         } else {
             self.last_ai_autodetection_ts = None;
-        }
-
-        if new_config.input_type.is_ai() {
-            AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                let new_num_times = *settings.entered_agent_mode_num_times + 1;
-                report_if_error!(
-                    settings
-                        .entered_agent_mode_num_times
-                        .set_value(new_num_times, ctx)
-                );
-            });
         }
 
         self.input_config = new_config;
@@ -544,6 +527,9 @@ impl BlocklistAIInputModel {
     /// Returns whether autodetection is enabled for the current context, layering view-agnostic
     /// guards (agent in control, pending attachments) over the view policy's setting lookup.
     pub fn is_autodetection_enabled_for_current_context(&self, app: &AppContext) -> bool {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return false;
+        }
         // If the agent is in control or tagged in, don't run autodetection.
         if self.is_terminal_use_active_or_pending() {
             return false;

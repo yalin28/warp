@@ -40,7 +40,6 @@ pub struct Window {
     pub voltron_width: Option<f32>,
     pub warp_drive_index_width: Option<f32>,
     pub fullscreen_state: i32,
-    pub agent_management_filters: Option<String>,
     pub left_panel_open: Option<bool>,
     pub vertical_tabs_panel_open: Option<bool>,
     pub team_uid: Option<String>,
@@ -340,7 +339,6 @@ pub struct NewWindow {
     pub voltron_width: Option<f32>,
     pub warp_drive_index_width: Option<f32>,
     pub fullscreen_state: i32,
-    pub agent_management_filters: Option<String>,
     pub left_panel_open: Option<bool>,
     pub vertical_tabs_panel_open: Option<bool>,
     pub team_uid: Option<String>,
@@ -577,9 +575,6 @@ pub const MCP_SERVER_PANE_KIND: &str = "mcp_server";
 
 /// The [`pane_leaves::kind`] value for code review panes.
 pub const CODE_REVIEW_PANE_KIND: &str = "code_review";
-
-/// The [`pane_leaves::kind`] value for execution profile editor panes.
-pub const EXECUTION_PROFILE_EDITOR_PANE_KIND: &str = "execution_profile_editor";
 
 /// The [`pane_leaves::kind`] value for the get-started pane.
 pub const GET_STARTED_PANE_KIND: &str = "get_started";

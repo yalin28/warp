@@ -52,7 +52,7 @@ use crate::drive::workflows::arguments::ArgumentsState;
 use crate::editor::InteractionState;
 use crate::features::FeatureFlag;
 use crate::menu::MenuItemFields;
-use crate::notebooks::file::MarkdownDisplayMode;
+use crate::notebooks::editor::MarkdownDisplayMode;
 use crate::notebooks::styles::block_footer_action_button;
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo};
 use crate::settings::FontSettings;
@@ -166,6 +166,7 @@ pub struct NotebookCommand {
     handle: WeakModelHandle<Self>,
 }
 
+#[allow(dead_code)]
 impl NotebookCommand {
     /// Create a new `NotebookCommand` model to back the runnable command between `start` and `end`.
     pub fn new(

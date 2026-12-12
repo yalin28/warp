@@ -20,9 +20,7 @@ use crate::server::telemetry::TelemetryAgentViewEntryOrigin;
 use crate::terminal::TerminalView;
 use crate::terminal::input::message_bar::{Message, MessageItem};
 use crate::terminal::model::rich_content::RichContentType;
-use crate::terminal::view::load_ai_conversation::{
-    RestoreConversationEntryBehavior, RestoredAIConversation,
-};
+use crate::terminal::view::load_ai_conversation::RestoredAIConversation;
 use crate::terminal::view::{
     AgentViewEntryMetadata, RichContentInsertionPosition, RichContentMetadata,
 };
@@ -85,40 +83,6 @@ impl TerminalView {
         self.redetermine_global_focus(ctx);
     }
 
-    // Enters the agent view for a restored CLI agent transcript, setting the title using the
-    // restored CLI conversation metadata if we have it.
-    pub(crate) fn enter_agent_view_for_restored_cli_agent(
-        &mut self,
-        fallback_title: String,
-        ctx: &mut ViewContext<Self>,
-    ) -> Option<AIConversationId> {
-        let origin = AgentViewEntryOrigin::ThirdPartyCloudAgent;
-
-        match self.try_enter_agent_view(None, origin.clone(), None, ctx) {
-            Ok(conversation_id) => {
-                let title = fallback_title.trim();
-                if !title.is_empty() {
-                    BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, _| {
-                        if let Some(conversation) = history.conversation_mut(&conversation_id) {
-                            conversation.set_fallback_display_title(title.to_owned());
-                        }
-                    });
-                }
-                self.redetermine_global_focus(ctx);
-                Some(conversation_id)
-            }
-            Err(e) => {
-                report_error!(
-                    anyhow::Error::new(e).context("Failed to enter agent view for restored CLI agent"),
-                    extra: { "origin" => ?origin }
-                );
-                self.show_error_toast(e.to_string(), ctx);
-                self.redetermine_global_focus(ctx);
-                None
-            }
-        }
-    }
-
     pub fn enter_agent_view_for_conversation(
         &mut self,
         initial_prompt: Option<String>,
@@ -154,7 +118,6 @@ impl TerminalView {
             self.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(conversation),
                 false,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
                 ctx,
             );
             if let Err(e) = self.try_enter_agent_view(
@@ -215,7 +178,6 @@ impl TerminalView {
                 me.restore_conversation_and_directory_context(
                     conversation,
                     false,
-                    RestoreConversationEntryBehavior::PreserveAgentViewState,
                     is_local,
                     on_restored,
                     ctx,
@@ -378,13 +340,6 @@ impl TerminalView {
         let agent_view_block =
             ctx.add_typed_action_view(|ctx| AgentViewEntryBlock::new(params, ctx));
         ctx.subscribe_to_view(&agent_view_block, |me, _, event, ctx| match event {
-            AgentViewEntryBlockEvent::EnterAgentView { conversation_id } => me
-                .enter_agent_view_for_conversation(
-                    None,
-                    AgentViewEntryOrigin::AgentViewBlock,
-                    *conversation_id,
-                    ctx,
-                ),
             AgentViewEntryBlockEvent::OpenConversationContextMenu {
                 conversation_id,
                 agent_view_entry_block_id,

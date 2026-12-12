@@ -3,11 +3,9 @@
 //! to be run.
 
 mod agent_mode;
-mod ai_assistant;
 mod ai_document;
 mod block_filtering;
 mod bootstrapping;
-mod code_review;
 mod copy_current_path;
 mod ctrl_d;
 mod file_tree;
@@ -16,7 +14,6 @@ mod history;
 mod input;
 mod keyboard_protocol;
 mod launch_configs;
-mod notebooks;
 mod osc8_hyperlinks;
 mod pane_restoration;
 #[cfg(target_os = "macos")]
@@ -48,12 +45,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub use agent_mode::*;
-pub use ai_assistant::*;
 pub use ai_document::*;
 use anyhow::{Result, anyhow};
 pub use block_filtering::*;
 pub use bootstrapping::*;
-pub use code_review::*;
 pub use copy_current_path::*;
 pub use ctrl_d::*;
 pub use file_tree::*;
@@ -63,7 +58,6 @@ pub use history::*;
 pub use input::*;
 pub use keyboard_protocol::*;
 pub use launch_configs::*;
-pub use notebooks::*;
 pub use osc8_hyperlinks::*;
 pub use pane_restoration::*;
 use parking_lot::Mutex;
@@ -94,6 +88,7 @@ pub use typeahead::*;
 use version_compare::Cmp;
 pub use video_recording::*;
 use warp::appearance::Appearance;
+use warp::cmd_or_ctrl_shift;
 use warp::features::FeatureFlag;
 use warp::integration_testing::assertions::{
     assert_binding_display_string, go_offline, go_online, join_a_workspace,
@@ -115,9 +110,7 @@ use warp::integration_testing::navigation_palette::{
     RecentSession, check_recency, navigate_to_other_session_step, open_navigation_palette_step,
 };
 use warp::integration_testing::pane_group::assert_focused_pane_index;
-use warp::integration_testing::settings::{
-    assert_theme_chooser_contains, set_window_custom_size, toggle_setting,
-};
+use warp::integration_testing::settings::{assert_theme_chooser_contains, toggle_setting};
 use warp::integration_testing::step::{
     assert_no_pending_model_events, new_step_with_default_assertions,
     new_step_with_default_assertions_for_pane,
@@ -148,7 +141,6 @@ use warp::integration_testing::terminal::{
 use warp::integration_testing::view_getters::{
     pane_group_view, single_input_suggestions_view_for_tab, single_input_view_for_tab,
     single_terminal_pane_view_for_tab, single_terminal_view, single_terminal_view_for_tab,
-    workspace_view,
 };
 use warp::integration_testing::warp_drive::{
     assert_is_left_panel_open, assert_warp_drive_is_closed, assert_warp_drive_is_open,
@@ -159,13 +151,10 @@ use warp::integration_testing::window::{
 };
 use warp::integration_testing::workspace::assert_tab_count;
 use warp::integration_testing::{self, view_of_type};
-use warp::pane_group::AGENT_MODE_PANE_DEFAULT_MINIMUM_WIDTH;
-use warp::settings::{
-    CompletionsOpenWhileTyping, CtrlTabBehavior, INPUT_MODE, MonospaceFontSize, TabBehavior,
-};
+use warp::settings::{CtrlTabBehavior, INPUT_MODE, InputSettings, MonospaceFontSize, TabBehavior};
 use warp::settings_view::keybindings::KeybindingsView;
 use warp::settings_view::{FeaturesPageAction, SettingsAction, SettingsSection, SettingsView};
-use warp::terminal::alt_screen_reporting::MouseReportingEnabled;
+use warp::terminal::alt_screen_reporting::AltScreenReporting;
 use warp::terminal::available_shells::AvailableShells;
 use warp::terminal::block_list_viewport::{InputMode, ScrollLines, ScrollPosition};
 use warp::terminal::find::TerminalFindModel;
@@ -184,10 +173,7 @@ use warp::terminal::view::{
 use warp::terminal::{TerminalView, shell};
 use warp::util::bindings::CustomAction;
 use warp::workflows::categories::CategoriesView;
-use warp::workspace::{
-    NEW_SESSION_MENU_BUTTON_POSITION_ID, NEW_TAB_BUTTON_POSITION_ID, Workspace, WorkspaceAction,
-};
-use warp::{AgentModeEntrypoint, cmd_or_ctrl_shift};
+use warp::workspace::{NEW_SESSION_MENU_BUTTON_POSITION_ID, NEW_TAB_BUTTON_POSITION_ID, Workspace};
 use warpui_core::event::KeyState;
 use warpui_core::integration::{AssertionOutcome, StepData, TestStep};
 use warpui_core::keymap::{Keystroke, PerPlatformKeystroke, Trigger};
@@ -1020,14 +1006,22 @@ pub fn test_waterfall_input_text_selection() -> Builder {
             })
         }))
         .with_step(
-            // Drag from the top left to the bottom right.  The exact numbers are overshoots here but
-            // are big enough to capture all of the blocks.
             new_step_with_default_assertions("start selecting")
-                .with_event(Event::LeftMouseDown {
-                    position: Vector2F::new(415., 50.),
-                    modifiers: Default::default(),
-                    click_count: 1,
-                    is_first_mouse: false,
+                .with_event_fn(|app, window_id| {
+                    let terminal = single_terminal_view(app, window_id);
+                    let bounds = terminal.read(app, |view, ctx| {
+                        ctx.element_position_by_id_at_last_frame(
+                            window_id,
+                            view.terminal_position_id(),
+                        )
+                        .expect("terminal should be visible")
+                    });
+                    Event::LeftMouseDown {
+                        position: bounds.origin() + Vector2F::new(36., 12.),
+                        modifiers: Default::default(),
+                        click_count: 1,
+                        is_first_mouse: false,
+                    }
                 })
                 .with_event(Event::MouseMoved {
                     position: Vector2F::new(400., 300.),
@@ -4783,6 +4777,18 @@ pub fn test_cmd_enter() -> Builder {
         )
 }
 
+fn enable_completions_while_typing() -> TestStep {
+    new_step_with_default_assertions("Enable completions while typing").with_action(|app, _, _| {
+        InputSettings::handle(app).update(app, |settings, ctx| {
+            settings
+                .completions_open_while_typing
+                .set_value(true, ctx)
+                .unwrap();
+            assert!(*settings.completions_open_while_typing.value());
+        });
+    })
+}
+
 pub fn test_completions_as_you_type() -> Builder {
     new_builder()
         .with_setup(|utils| {
@@ -4795,11 +4801,8 @@ pub fn test_completions_as_you_type() -> Builder {
             );
             write_rc_files_for_test(dir, "New-Alias gittest git", [ShellRcType::PowerShell]);
         })
-        .with_user_defaults(HashMap::from([(
-            CompletionsOpenWhileTyping::storage_key().to_string(),
-            true.to_string(),
-        )]))
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(enable_completions_while_typing())
         .with_step(
             new_step_with_default_assertions("One letter is too short to open the menu")
                 .with_typed_characters(&["g"])
@@ -4954,11 +4957,8 @@ pub fn test_completions_as_you_type_one_matching_entry_tab() -> Builder {
             );
             write_rc_files_for_test(dir, "New-Alias gittest git", [ShellRcType::PowerShell]);
         })
-        .with_user_defaults(HashMap::from([(
-            CompletionsOpenWhileTyping::storage_key().to_string(),
-            true.to_string(),
-        )]))
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(enable_completions_while_typing())
         .with_step(
             new_step_with_default_assertions("One letter is too short to open the menu")
                 .with_typed_characters(&["g"])
@@ -5093,11 +5093,8 @@ pub fn test_completions_as_you_type_execute_on_enter() -> Builder {
                 .expect("Should be able to convert test dir to str");
             write_all_rc_files_for_test(&dir, format!("cd {dir_string}"));
         })
-        .with_user_defaults(HashMap::from([(
-            CompletionsOpenWhileTyping::storage_key().to_string(),
-            true.to_string(),
-        )]))
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(enable_completions_while_typing())
         .with_step(execute_command_for_single_terminal_in_tab(
             0,
             "mkdir app apples && touch test_file test_file_2".to_string(),
@@ -6381,17 +6378,36 @@ pub fn test_escape_sequences_sent_to_focused_terminal() -> Builder {
         )
 }
 
+fn alt_screen_mouse_test(enabled: bool) -> Builder {
+    new_builder()
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(
+            TestStep::new("Configure mouse reporting").with_action(move |app, _, _| {
+                AltScreenReporting::handle(app).update(app, |settings, ctx| {
+                    settings
+                        .mouse_reporting_enabled
+                        .set_value(enabled, ctx)
+                        .unwrap();
+                    assert_eq!(*settings.mouse_reporting_enabled.value(), enabled);
+                });
+            }),
+        )
+}
+
+fn right_click_terminal() -> TestStep {
+    TestStep::new("Right click inside the active terminal").with_right_click_on_saved_position_fn(
+        |app, window_id| {
+            single_terminal_view(app, window_id).read(app, |view, _| view.terminal_position_id())
+        },
+    )
+}
+
 // When SGR_MOUSE is set, that means we'll only intercept the mouse event
 // if mouse reporting is disabled. Since it's enabled in this case, that means
 // we shouldn't intercept (vim should handle the right-click) so we don't want to
 // open the context-menu on right-click in this case.
 pub fn test_alt_screen_context_menu_with_sgr_with_mouse_reporting() -> Builder {
-    let mut builder = new_builder()
-        .with_user_defaults(HashMap::from([(
-            MouseReportingEnabled::storage_key().to_owned(),
-            serde_json::to_string(&true).expect("bool should convert to string"),
-        )]))
-        .with_step(wait_until_bootstrapped_single_pane_for_tab(0));
+    let mut builder = alt_screen_mouse_test(true);
 
     let exit_step = TestStep::new("Close vim")
         .with_keystrokes(&["escape"])
@@ -6407,14 +6423,7 @@ pub fn test_alt_screen_context_menu_with_sgr_with_mouse_reporting() -> Builder {
                 .with_typed_characters(&[":set mouse=a"])
                 .with_keystrokes(&["enter"])
                 .add_assertion(assert_model_term_mode(TermMode::SGR_MOUSE, true)),
-            TestStep::new("Right click to try to open context menu but it shouldn't open")
-                .with_event(Event::RightMouseDown {
-                    position: Vector2F::new(500., 100.),
-                    cmd: false,
-                    shift: false,
-                    click_count: 1,
-                })
-                .add_assertion(assert_context_menu_is_open(false)),
+            right_click_terminal().add_assertion(assert_context_menu_is_open(false)),
         ],
     );
 
@@ -6426,12 +6435,7 @@ pub fn test_alt_screen_context_menu_with_sgr_with_mouse_reporting() -> Builder {
 // if mouse reporting is disabled. Thus, we want to open the context-menu
 // on right-click in this case.
 pub fn test_alt_screen_context_menu_with_sgr_without_mouse_reporting() -> Builder {
-    let mut builder = new_builder()
-        .with_user_defaults(HashMap::from([(
-            MouseReportingEnabled::storage_key().to_owned(),
-            serde_json::to_string(&false).expect("bool should convert to string"),
-        )]))
-        .with_step(wait_until_bootstrapped_single_pane_for_tab(0));
+    let mut builder = alt_screen_mouse_test(false);
 
     let exit_step = TestStep::new("Close vim")
         .with_keystrokes(&["escape"])
@@ -6447,14 +6451,7 @@ pub fn test_alt_screen_context_menu_with_sgr_without_mouse_reporting() -> Builde
                 .with_typed_characters(&[":set mouse=a"])
                 .with_keystrokes(&["enter"])
                 .add_assertion(assert_model_term_mode(TermMode::SGR_MOUSE, true)),
-            TestStep::new("Right click to open context menu")
-                .with_event(Event::RightMouseDown {
-                    position: Vector2F::new(400., 100.),
-                    cmd: false,
-                    shift: false,
-                    click_count: 1,
-                })
-                .add_assertion(assert_context_menu_is_open(true)),
+            right_click_terminal().add_assertion(assert_context_menu_is_open(true)),
             TestStep::new("Close the menu with escape")
                 .with_keystrokes(&["escape"])
                 .add_assertion(assert_context_menu_is_open(false)),
@@ -6468,12 +6465,7 @@ pub fn test_alt_screen_context_menu_with_sgr_without_mouse_reporting() -> Builde
 // When SGR_MOUSE is not set, we always intercept the mouse events
 // so we definitely want to open the context-menu on right-click.
 pub fn test_alt_screen_context_menu_without_sgr_with_mouse_reporting() -> Builder {
-    let mut builder = new_builder()
-        .with_user_defaults(HashMap::from([(
-            MouseReportingEnabled::storage_key().to_owned(),
-            serde_json::to_string(&true).expect("bool should convert to string"),
-        )]))
-        .with_step(wait_until_bootstrapped_single_pane_for_tab(0));
+    let mut builder = alt_screen_mouse_test(true);
 
     let exit_step = TestStep::new("Close vim")
         .with_keystrokes(&["escape"])
@@ -6489,14 +6481,7 @@ pub fn test_alt_screen_context_menu_without_sgr_with_mouse_reporting() -> Builde
                 .with_typed_characters(&[":set mouse="])
                 .with_keystrokes(&["enter"])
                 .add_assertion(assert_model_term_mode(TermMode::SGR_MOUSE, false)),
-            TestStep::new("Right click to open context menu")
-                .with_event(Event::RightMouseDown {
-                    position: Vector2F::new(400., 100.),
-                    cmd: false,
-                    shift: false,
-                    click_count: 1,
-                })
-                .add_assertion(assert_context_menu_is_open(true)),
+            right_click_terminal().add_assertion(assert_context_menu_is_open(true)),
             TestStep::new("Close the menu with escape")
                 .with_keystrokes(&["escape"])
                 .add_assertion(assert_context_menu_is_open(false)),
@@ -6510,12 +6495,7 @@ pub fn test_alt_screen_context_menu_without_sgr_with_mouse_reporting() -> Builde
 // When SGR_MOUSE is not set, we always intercept the mouse events
 // so we definitely want to open the context-menu on right-click.
 pub fn test_alt_screen_context_menu_without_sgr_without_mouse_reporting() -> Builder {
-    let mut builder = new_builder()
-        .with_user_defaults(HashMap::from([(
-            MouseReportingEnabled::storage_key().to_owned(),
-            serde_json::to_string(&false).expect("bool should convert to string"),
-        )]))
-        .with_step(wait_until_bootstrapped_single_pane_for_tab(0));
+    let mut builder = alt_screen_mouse_test(false);
 
     let exit_step = TestStep::new("Close vim")
         .with_keystrokes(&["escape"])
@@ -6531,14 +6511,7 @@ pub fn test_alt_screen_context_menu_without_sgr_without_mouse_reporting() -> Bui
                 .with_typed_characters(&[":set mouse="])
                 .with_keystrokes(&["enter"])
                 .add_assertion(assert_model_term_mode(TermMode::SGR_MOUSE, false)),
-            TestStep::new("Right click to open context menu")
-                .with_event(Event::RightMouseDown {
-                    position: Vector2F::new(400., 100.),
-                    cmd: false,
-                    shift: false,
-                    click_count: 1,
-                })
-                .add_assertion(assert_context_menu_is_open(true)),
+            right_click_terminal().add_assertion(assert_context_menu_is_open(true)),
             TestStep::new("Close the menu with escape")
                 .with_keystrokes(&["escape"])
                 .add_assertion(assert_context_menu_is_open(false)),
@@ -6726,92 +6699,6 @@ pub fn test_pane_group_state_clear_blocks() -> Builder {
         )
 }
 
-/// Create a small window and enough terminal panes inside it so that a new pane would normally have
-/// a narrow width. Check that the Agent Mode pane is wide enough regardless.
-pub fn test_agent_mode_pane_minimum_size() -> Builder {
-    const WINDOW_ID_KEY: &str = "small_window_id";
-
-    new_builder()
-        .with_step(set_window_custom_size(40, 120))
-        .with_step(add_and_save_window(WINDOW_ID_KEY))
-        .with_step(
-            new_step_with_default_assertions("Check the new window size")
-                .add_named_assertion_with_data_from_prior_step(
-                    "Validate window size",
-                    move |app, _, step_data_map| {
-                        let window_id = step_data_map
-                            .get(WINDOW_ID_KEY)
-                            .expect("Window ID for new window should exist");
-
-                        let size = app
-                            .window_bounds(window_id)
-                            .expect("Window should exist")
-                            .size();
-                        // This doesn't correspond clearly to the given rows and columns due to line
-                        // height and padding. There's also some platform-specific variance and room
-                        // for floating-point error.
-                        assert_approx_eq!(f32, size.x(), 992., epsilon = 2.);
-                        assert_approx_eq!(f32, size.y(), 644., epsilon = 2.);
-                        AssertionOutcome::Success
-                    },
-                ),
-        )
-        .with_step(
-            new_step_with_default_assertions("Create a new empty pane")
-                .with_keystrokes(&[cmd_or_ctrl_shift("d")]),
-        )
-        .with_step(
-            new_step_with_default_assertions("Create an Agent Mode pane and check its width")
-                .with_action(move |app, _, step_data_map| {
-                    let window_id = step_data_map
-                        .get(WINDOW_ID_KEY)
-                        .expect("Window ID for new window should exist");
-
-                    let workspace_view_id = workspace_view(app, *window_id).id();
-
-                    app.dispatch_typed_action(
-                        *window_id,
-                        &[workspace_view_id],
-                        &WorkspaceAction::NewPaneInAgentMode {
-                            entrypoint: AgentModeEntrypoint::TabBar,
-                            zero_state_prompt_suggestion_type: None,
-                        },
-                    );
-                })
-                .add_named_assertion_with_data_from_prior_step(
-                    "Check Agent Mode pane width",
-                    |app, _, step_data_map| {
-                        let window_id = step_data_map
-                            .get(WINDOW_ID_KEY)
-                            .expect("Window ID for new window should exist");
-
-                        let pane_group = pane_group_view(app, *window_id, 0);
-                        pane_group.read(app, |view, app| {
-                            let Some(agent_mode_pane) = view.terminal_view_at_pane_index(2, app)
-                            else {
-                                return AssertionOutcome::failure(
-                                    "no terminal pane at pane_index 2".to_owned(),
-                                );
-                            };
-
-                            let pane_width =
-                                agent_mode_pane.as_ref(app).size_info().pane_size_px().x();
-
-                            // Approx equality to handle pane borders, etc.
-                            assert_approx_eq!(
-                                f32,
-                                pane_width - AGENT_MODE_PANE_DEFAULT_MINIMUM_WIDTH,
-                                0.,
-                                epsilon = 4.
-                            );
-
-                            AssertionOutcome::Success
-                        })
-                    },
-                ),
-        )
-}
-
 // cheating a little bit in this test; it's hard to tell if the create folder dialog is open from
 // the workspace view, but we DO force warp drive open to show the dialog, so we can look for that
 pub fn test_create_folder_from_command_palette() -> Builder {
@@ -6988,6 +6875,130 @@ pub fn test_undo_close_stack_timeout_cleanup() -> Builder {
                 .add_assertion(|app, _| {
                     // Simple stability check - ensure we still have 1 window
                     async_assert_eq!(app.window_ids().len(), 1)
+                }),
+        )
+}
+
+/// Manual macOS reference frames for the Lite workspace.
+pub fn test_lite_workspace_baseline() -> Builder {
+    use warp::workspace::tab_settings::TabSettings;
+
+    FeatureFlag::WarpLite.set_enabled(true);
+    FeatureFlag::VerticalTabs.set_enabled(true);
+    let tabs = |vertical| {
+        TestStep::new("Set tab orientation").with_action(move |app, _, _| {
+            assert!(FeatureFlag::WarpLite.is_enabled());
+            TabSettings::handle(app).update(app, |settings, ctx| {
+                settings.use_vertical_tabs.set_value(vertical, ctx).unwrap();
+            });
+        })
+    };
+    let capture = |file: &'static str| TestStep::new(file).with_take_screenshot(file);
+    let mut builder = new_builder()
+        .with_real_display()
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(tabs(false).add_assertion(assert_input_mode(InputMode::Waterfall)))
+        .with_step(clear_blocklist_to_remove_bootstrapped_blocks())
+        .with_step(warp::integration_testing::terminal::execute_echo_str(
+            0,
+            "Warp Lite",
+        ))
+        .with_step(capture("single.png"))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "printf 'one\\ntwo\\nthree\\n'".to_owned(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "echo 本地终端".to_owned(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(capture("output.png"))
+        .with_step(enable_completions_while_typing())
+        .with_step(
+            TestStep::new("Show completions")
+                .with_typed_characters(&["g", "i"])
+                .add_assertion(|app, window_id| {
+                    single_input_view_for_tab(app, window_id, 0).read(app, |view, ctx| {
+                        async_assert!(matches!(
+                            view.suggestions_mode_model().as_ref(ctx).mode(),
+                            &InputSuggestionsMode::CompletionSuggestions { .. }
+                        ))
+                    })
+                }),
+        )
+        .with_step(capture("completion.png"))
+        .with_step(TestStep::new("Clear draft").with_keystrokes(&["escape", "ctrl-c"]));
+    for index in 1..4 {
+        builder = builder
+            .with_step(TestStep::new("New tab").with_keystrokes(&[cmd_or_ctrl_shift("t")]))
+            .with_step(wait_until_bootstrapped_single_pane_for_tab(index));
+    }
+    builder
+        .with_step(TestStep::new("Split right").with_click_on_saved_position("lite_split_right"))
+        .with_step(wait_until_bootstrapped_pane(3, 1))
+        .with_step(TestStep::new("Split down").with_keystrokes(&["cmdorctrl-shift-D"]))
+        .with_step(wait_until_bootstrapped_pane(3, 2))
+        .with_step(warp::integration_testing::terminal::execute_command(
+            3,
+            2,
+            "stty size".to_owned(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(capture("split.png"))
+        .with_step(
+            TestStep::new("Maximize active pane")
+                .with_click_on_saved_position("lite_zoom_pane")
+                .add_assertion(|app, window_id| {
+                    pane_group_view(app, window_id, 3).read(app, |group, ctx| {
+                        async_assert!(group.is_focused_pane_maximized(ctx))
+                    })
+                }),
+        )
+        .with_step(capture("zoom.png"))
+        .with_step(
+            TestStep::new("Restore split layout")
+                .with_click_on_saved_position("lite_zoom_pane")
+                .add_assertion(|app, window_id| {
+                    pane_group_view(app, window_id, 3).read(app, |group, ctx| {
+                        async_assert!(
+                            !group.is_focused_pane_maximized(ctx)
+                                && group.visible_pane_count() == 3
+                        )
+                    })
+                }),
+        )
+        .with_step(tabs(true))
+        .with_step(TestStep::new("Refresh tabs").add_assertion(assert_tab_count(4)))
+        .with_step(capture("vertical.png"))
+        .with_step(
+            TestStep::new("Open settings")
+                .with_keystrokes(&["cmdorctrl-,"])
+                .add_assertion(assert_tab_count(5)),
+        )
+        .with_step(
+            TestStep::new("Search settings")
+                .with_keystrokes(&["cmdorctrl-f"])
+                .with_typed_characters(&["font"]),
+        )
+        .with_step(capture("settings.png"))
+        .with_step(TestStep::new("Return to first tab").with_keystrokes(&["cmd-1"]))
+        .with_step(
+            TestStep::new("Split single terminal down")
+                .with_click_on_saved_position("lite_split_down"),
+        )
+        .with_step(wait_until_bootstrapped_pane(0, 1))
+        .with_step(
+            TestStep::new("Close focused pane")
+                .with_click_on_saved_position("lite_close_pane")
+                .add_assertion(|app, window_id| {
+                    pane_group_view(app, window_id, 0).read(app, |group, _| {
+                        async_assert_eq!(group.visible_pane_count(), 1)
+                    })
                 }),
         )
 }

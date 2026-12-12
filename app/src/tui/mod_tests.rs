@@ -1,7 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use warp_core::channel::ChannelState;
 use warp_core::telemetry::testing::MockTelemetryContextProvider;
 use warpui::{App, SingletonEntity};
 
@@ -9,7 +8,7 @@ use super::telemetry::TuiOnboardingTelemetry;
 use super::{
     TuiAuthBrowserFlow, TuiLoginEvent, TuiLoginModel, TuiLoginPhase, handle_auth_manager_event,
     has_validated_identity, initial_login_phase, set_logged_out_phase, set_login_phase,
-    start_tui_device_login, tui_verification_url,
+    start_tui_device_login,
 };
 use crate::auth::AuthStateProvider;
 use crate::auth::auth_manager::{AuthManager, AuthManagerEvent};
@@ -61,53 +60,6 @@ fn missing_credentials_and_identity_start_signed_out() {
         initial_login_phase(&auth_state),
         TuiLoginPhase::SignedOutWelcome
     ));
-}
-
-#[test]
-fn tags_tui_verification_url_without_losing_existing_query_parameters() {
-    let url = tui_verification_url(
-        "https://app.warp.dev/device?user_code=ABCD-EFGH&existing=value#fragment",
-        "ABCD-EFGH",
-    );
-    let url = url::Url::parse(&url).unwrap();
-
-    assert_eq!(url.fragment(), Some("fragment"));
-    assert_eq!(
-        url.query_pairs().collect::<Vec<_>>(),
-        vec![
-            ("user_code".into(), "ABCD-EFGH".into()),
-            ("existing".into(), "value".into()),
-            ("source".into(), "warp-agent-cli".into()),
-        ]
-    );
-}
-
-#[test]
-fn leaves_invalid_verification_url_unchanged() {
-    assert_eq!(
-        tui_verification_url("not a URL", "ABCD-EFGH"),
-        "not a URL".to_owned()
-    );
-}
-
-#[test]
-fn adds_user_code_when_complete_verification_url_is_unavailable() {
-    let url = tui_verification_url("https://app.warp.dev/device", "ABCD-EFGH");
-    let url = url::Url::parse(&url).unwrap();
-
-    assert_eq!(
-        url.query_pairs()
-            .find(|(key, _)| key == "user_code")
-            .map(|(_, value)| value.into_owned()),
-        Some("ABCD-EFGH".to_owned())
-    );
-
-    assert_eq!(
-        url.query_pairs()
-            .filter(|(key, _)| key == "return_to")
-            .count(),
-        0
-    );
 }
 
 #[test]
@@ -167,44 +119,6 @@ fn explicit_start_device_login_preserves_pending_logout_on_retry() {
     });
 }
 #[test]
-fn stores_device_fallback_before_opening_browser() {
-    App::test((), |mut app| async move {
-        app.add_singleton_model(|_| {
-            login_model(TuiLoginPhase::AwaitingLogin { browser_url: None })
-        });
-
-        let browser_opened = Rc::new(Cell::new(false));
-        let browser_opened_for_callback = browser_opened.clone();
-        app.update(|ctx| {
-            ctx.set_before_open_url(move |url, ctx| {
-                assert!(matches!(
-                    TuiLoginModel::as_ref(ctx).phase(),
-                    TuiLoginPhase::AwaitingLogin {
-                        browser_url: Some(browser_url),
-                    } if browser_url == url
-                ));
-                browser_opened_for_callback.set(true);
-                url.to_owned()
-            });
-            let verification_url = format!(
-                "{}/device",
-                ChannelState::server_root_url().trim_end_matches('/')
-            );
-            handle_auth_manager_event(
-                &AuthManagerEvent::ReceivedDeviceAuthorizationCode {
-                    verification_url,
-                    verification_url_complete: None,
-                    user_code: "ABCD-EFGH".to_owned(),
-                },
-                ctx,
-            );
-        });
-
-        assert!(browser_opened.get());
-    });
-}
-
-#[test]
 fn opens_only_the_current_retained_url() {
     App::test((), |mut app| async move {
         let browser_url =
@@ -238,54 +152,6 @@ fn opens_only_the_current_retained_url() {
     });
 }
 
-#[test]
-fn post_logout_device_auth_opens_logout_with_device_continuation() {
-    App::test((), |mut app| async move {
-        app.add_singleton_model(|_| TuiLoginModel {
-            phase: TuiLoginPhase::AwaitingLogin { browser_url: None },
-            browser_flow: TuiAuthBrowserFlow::LogoutThenDeviceAuthorizationPending,
-            telemetry: TuiOnboardingTelemetry::new(true),
-        });
-
-        app.update(|ctx| {
-            ctx.set_before_open_url(|url, ctx| {
-                let logout_url = url::Url::parse(url).unwrap();
-                assert_eq!(logout_url.path(), "/logout");
-                let continuation = logout_url
-                    .query_pairs()
-                    .find(|(key, _)| key == "continue")
-                    .map(|(_, value)| value.into_owned())
-                    .unwrap();
-                let continuation = url::Url::parse(&continuation).unwrap();
-                assert_eq!(continuation.path(), "/device");
-                assert_eq!(
-                    continuation
-                        .query_pairs()
-                        .find(|(key, _)| key == "source")
-                        .map(|(_, value)| value.into_owned()),
-                    Some("warp-agent-cli".to_owned())
-                );
-                assert!(matches!(
-                    TuiLoginModel::as_ref(ctx).browser_flow,
-                    TuiAuthBrowserFlow::LogoutThenDeviceAuthorizationOpened
-                ));
-                url.to_owned()
-            });
-            let verification_url = format!(
-                "{}/device",
-                ChannelState::server_root_url().trim_end_matches('/')
-            );
-            handle_auth_manager_event(
-                &AuthManagerEvent::ReceivedDeviceAuthorizationCode {
-                    verification_url,
-                    verification_url_complete: None,
-                    user_code: "ABCD-EFGH".to_owned(),
-                },
-                ctx,
-            );
-        });
-    });
-}
 #[test]
 fn renders_device_code_request_timeout_without_id_token_prefix() {
     App::test((), |mut app| async move {

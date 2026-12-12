@@ -57,7 +57,7 @@ use crate::terminal::model::index::{Point, VisibleRow};
 use crate::terminal::model::iterm_image::ITermImage;
 use crate::terminal::model::secrets::ObfuscateSecrets;
 use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
-use crate::terminal::view::{InlineBannerId, InlineBannerItem, SeparatorId, WithinBlockBanner};
+use crate::terminal::view::{InlineBannerId, InlineBannerItem, SeparatorId};
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo, SizeUpdate};
 
 #[cfg(feature = "local_fs")]
@@ -956,9 +956,6 @@ impl BlockList {
             cursor.slice(&BlockIndex(self.blocks.len()), SeekBias::Left)
         };
 
-        // If the active block is visible, insert the gap _after_ the block.
-        // If the active block is hidden, insert the gap _before_ the active block so the next
-        // visible content is after the gap.
         let gap_height = if let Some(height) = self.next_gap_height() {
             height
         } else {
@@ -971,10 +968,11 @@ impl BlockList {
         };
 
         let gap = BlockHeightItem::Gap(gap_height.into());
-        let transcript_scope = self.transcript_scope;
-        let active_block_height = self.active_block_mut().height(&transcript_scope).into();
+        let active_block_height = self.active_block().height(&self.transcript_scope).into();
 
-        if active_block_height > BlockHeight::zero() {
+        // The shell's clear hook can arrive before the executing block has a visible height.
+        // Keep that command above the gap, but leave an idle prompt below it for Ctrl-L.
+        if active_block_height > BlockHeight::zero() || self.active_block().is_executing() {
             self.block_heights
                 .push(BlockHeightItem::Block(active_block_height));
             self.block_heights.push(gap);
@@ -1638,16 +1636,6 @@ impl BlockList {
         }
     }
 
-    /// The setter for Block::block_banner needs to update the block_heights SumTree in order to
-    /// keep that data structure in sync.
-    pub(in crate::terminal) fn set_active_block_banner(
-        &mut self,
-        block_banner: Option<WithinBlockBanner>,
-    ) {
-        self.active_block_mut().block_banner = block_banner;
-        self.update_active_block_height();
-    }
-
     pub fn active_block_mut(&mut self) -> &mut Block {
         self.blocks
             .last_mut()
@@ -1772,9 +1760,7 @@ impl BlockList {
                     && rich_content.content_type.is_some_and(|content_type| {
                         matches!(
                             content_type,
-                            RichContentType::AIBlock
-                                | RichContentType::EnterAgentView
-                                | RichContentType::InlineAgentViewHeader
+                            RichContentType::AIBlock | RichContentType::EnterAgentView
                         )
                     })
                 {

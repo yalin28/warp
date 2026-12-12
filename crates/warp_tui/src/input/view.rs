@@ -34,15 +34,9 @@ use warp::tui_export::{
 use warp_editor::model::CoreEditorModel;
 use warpui::SingletonEntity as _;
 use warpui_core::elements::MouseStateHandle;
-#[cfg(feature = "voice_input")]
-use warpui_core::elements::animation::AnimationClock;
 use warpui_core::elements::tui::{TuiContainer, TuiElement, TuiFlex, TuiHoverable, TuiText};
-#[cfg(feature = "voice_input")]
-use warpui_core::event::KeyState;
 use warpui_core::keymap::macros::*;
 use warpui_core::keymap::{self, EditableBinding, FixedBinding, Keystroke};
-#[cfg(feature = "voice_input")]
-use warpui_core::platform::keyboard::KeyCode;
 use warpui_core::text::{byte_offset_for_char_offset, count_chars_up_to_byte};
 use warpui_core::{
     AppContext, BlurContext, Entity, FocusContext, ModelHandle, TuiView, TypedActionView,
@@ -67,10 +61,6 @@ use crate::mcp_install_flow::TuiMcpInstallFlowAction;
 use crate::read_only_menu::TuiReadOnlyMenuKind;
 use crate::terminal_session_view::state::TuiTerminalSessionStateModel;
 use crate::tui_builder::TuiUiBuilder;
-#[cfg(feature = "voice_input")]
-use crate::voice_input::{
-    TuiVoiceInputEvent, TuiVoiceInputModel, TuiVoiceInputState, VoiceInputStartSource,
-};
 
 /// Keymap-context flag set while the input has contextual Escape behavior.
 ///
@@ -165,7 +155,6 @@ pub enum TuiInputViewEvent {
     AcceptedConversation(warp::tui_export::AgentConversationEntryId),
     /// The user selected a model menu item.
     AcceptedModel(LLMId),
-    AcceptedTeam(warp::tui_export::ServerId),
     /// The user selected an action from the MCP menu.
     AcceptedMcp(TuiMcpAction),
     /// The user advanced the explicit MCP installation flow.
@@ -254,9 +243,7 @@ pub struct TuiInputView {
     keyboard_enhancement_supported: bool,
     /// Consults the owner live before an inline-menu Enter can accept an item.
     can_accept_inline_menu: Rc<dyn Fn(&AppContext) -> bool>,
-    /// TUI voice state used for Escape routing and shell-gutter suppression.
-    #[cfg(feature = "voice_input")]
-    voice_input: ModelHandle<TuiVoiceInputModel>,
+
     /// Vim model (shared FSA + event dispatch layer). Always present but only
     /// active when `AppEditorSettings::vim_mode_enabled()` returns `true`.
     /// Wired via `VimSubscriber` to dispatch `VimEvent`s to `VimHandler` impls
@@ -340,8 +327,6 @@ impl TuiInputView {
         session_state: ModelHandle<TuiTerminalSessionStateModel>,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
-        #[cfg(feature = "voice_input")]
-        let voice_input = ctx.add_model(|ctx| TuiVoiceInputModel::new(input_mode.clone(), ctx));
         let vim_model = ctx.add_model(|_| VimModel::new());
         // Subscribe to vim events: VimSubscriber blanket impl (TuiInputView: VimHandler)
         // dispatches each VimEvent to the appropriate VimHandler method.
@@ -355,18 +340,6 @@ impl TuiInputView {
         // on the config (shell-mode gutter/border), so every event re-renders.
         ctx.subscribe_to_model(&input_mode, |_, _, _, ctx| ctx.notify());
         ctx.subscribe_to_model(&suggestions_mode, |_, _, _, ctx| ctx.notify());
-        #[cfg(feature = "voice_input")]
-        {
-            // Only the voice lifecycle state reaches this view's render (the
-            // suppressed shell gutter and the Escape keymap flag). Transcribed text
-            // arrives through `insert_text`, and failure or cancellation notices
-            // render in the session footer, so neither repaints the input.
-            ctx.subscribe_to_model(&voice_input, |_, _, event, ctx| {
-                if matches!(event, TuiVoiceInputEvent::StateChanged(_)) {
-                    ctx.notify();
-                }
-            });
-        }
 
         Self {
             model,
@@ -380,8 +353,7 @@ impl TuiInputView {
             session_state,
             keyboard_enhancement_supported: false,
             can_accept_inline_menu: Rc::new(|_| true),
-            #[cfg(feature = "voice_input")]
-            voice_input,
+
             vim_model,
             yank_buffer: String::new(),
             yank_motion_type: MotionType::Charwise,
@@ -446,68 +418,6 @@ impl TuiInputView {
         input_mode_policy::is_shell_mode(self.input_mode.as_ref(ctx))
     }
 
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn voice_is_active(&self, ctx: &AppContext) -> bool {
-        self.voice_input.as_ref(ctx).is_active()
-    }
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn voice_input_model(&self) -> &ModelHandle<TuiVoiceInputModel> {
-        &self.voice_input
-    }
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn voice_state(&self, ctx: &AppContext) -> TuiVoiceInputState {
-        self.voice_input.as_ref(ctx).state()
-    }
-
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn voice_animation_clock(&self, ctx: &AppContext) -> AnimationClock {
-        self.voice_input.as_ref(ctx).animation_clock()
-    }
-
-    /// The physical modifier holding the current recording open, set only while
-    /// a hold-to-talk press started it.
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn voice_hold_key(&self, ctx: &AppContext) -> Option<KeyCode> {
-        self.voice_input.as_ref(ctx).hold_key()
-    }
-
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn start_voice_input(
-        &mut self,
-        available: bool,
-        source: VoiceInputStartSource,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        self.voice_input.update(ctx, |voice_input, ctx| {
-            voice_input.start(available, source, ctx)
-        })
-    }
-
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn stop_voice_input(&mut self, ctx: &mut ViewContext<Self>) {
-        self.voice_input
-            .update(ctx, |voice_input, ctx| voice_input.stop(ctx));
-    }
-
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn stop_active_voice_hold(&mut self, ctx: &mut ViewContext<Self>) {
-        self.voice_input
-            .update(ctx, |voice_input, ctx| voice_input.stop_hold(ctx));
-    }
-
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn handle_voice_hold_key(
-        &mut self,
-        key: KeyCode,
-        state: KeyState,
-        available: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.voice_input.update(ctx, |voice_input, ctx| {
-            voice_input.handle_hold_key(key, state, available, ctx);
-        });
-    }
-
     /// Returns a handle to the backing [`CodeEditorModel`].
     pub fn model(&self) -> &ModelHandle<CodeEditorModel> {
         &self.model
@@ -530,17 +440,6 @@ impl TuiInputView {
         // viewport back to the top.
         self.follow_cursor(ctx);
         ctx.notify();
-    }
-
-    /// Inserts normalized text at the current cursor without submitting it.
-    #[cfg(feature = "voice_input")]
-    pub(crate) fn insert_text(&mut self, text: &str, ctx: &mut ViewContext<Self>) {
-        let text = self.editor_behavior.normalize_text(text);
-        if !text.is_empty() {
-            self.model.update(ctx, |m, ctx| m.user_insert(text, ctx));
-            self.follow_cursor(ctx);
-            ctx.notify();
-        }
     }
 
     /// Builds this frame's core editor element: editable, scroll-windowed, and
@@ -673,10 +572,7 @@ impl TuiView for TuiInputView {
         let inline_menu_owns_input = self
             .active_inline_menu_input_ownership(ctx)
             .inline_menu_owns_input();
-        #[cfg(feature = "voice_input")]
-        if self.voice_is_active(ctx) && !inline_menu_owns_input {
-            return self.render_input(ctx);
-        }
+
         let (prefix, prefix_style) = if self.is_shell_mode(ctx) && !inline_menu_owns_input {
             ("!", builder.shell_command_accent_style())
         } else {
@@ -716,16 +612,6 @@ impl TuiView for TuiInputView {
             input_handles_escape: self.active_inline_menu(ctx).is_some()
                 || suggestions_mode.read_only_menu().is_some()
                 || self.is_shell_mode(ctx)
-                || {
-                    #[cfg(feature = "voice_input")]
-                    {
-                        self.voice_is_active(ctx)
-                    }
-                    #[cfg(not(feature = "voice_input"))]
-                    {
-                        false
-                    }
-                }
                 || (vim_mode_enabled
                     && (!matches!(vim_state.mode, VimMode::Normal)
                         || !vim_state.showcmd.is_empty())),
@@ -876,10 +762,7 @@ impl TypedActionView for TuiInputView {
                 self.close_read_only_menu(ctx);
                 // In vim normal/visual/replace mode, Enter still submits so the
                 // prompt behaves like a command line (same as bash/zsh vi-mode).
-                #[cfg(feature = "voice_input")]
-                if self.handle_voice_submit(ctx) {
-                    return;
-                }
+
                 {
                     self.submit(ctx);
                 }
@@ -1339,19 +1222,6 @@ impl TuiInputView {
         ctx.emit(TuiInputViewEvent::Submitted(text));
     }
 
-    #[cfg(feature = "voice_input")]
-    fn handle_voice_submit(&mut self, ctx: &mut ViewContext<Self>) -> bool {
-        match self.voice_input.as_ref(ctx).state() {
-            TuiVoiceInputState::Listening => {
-                self.voice_input
-                    .update(ctx, |voice_input, ctx| voice_input.stop(ctx));
-                true
-            }
-            TuiVoiceInputState::Transcribing => true,
-            TuiVoiceInputState::Idle => false,
-        }
-    }
-
     pub(crate) fn route_inline_menu_acceptance(
         &mut self,
         accepted: TuiInlineMenuAccepted,
@@ -1366,9 +1236,6 @@ impl TuiInputView {
             }
             TuiInlineMenuAccepted::Model(id) => {
                 ctx.emit(TuiInputViewEvent::AcceptedModel(id));
-            }
-            TuiInlineMenuAccepted::Team(team_uid) => {
-                ctx.emit(TuiInputViewEvent::AcceptedTeam(team_uid));
             }
             TuiInlineMenuAccepted::Mcp(action) => {
                 ctx.emit(TuiInputViewEvent::AcceptedMcp(action));
@@ -1455,23 +1322,6 @@ impl TuiInputView {
             inline_menu.dismiss(ctx);
             ctx.notify();
             return true;
-        }
-
-        #[cfg(feature = "voice_input")]
-        {
-            match self.voice_input.as_ref(ctx).state() {
-                TuiVoiceInputState::Listening => {
-                    self.voice_input
-                        .update(ctx, |voice_input, ctx| voice_input.stop(ctx));
-                    return true;
-                }
-                TuiVoiceInputState::Transcribing => {
-                    self.voice_input
-                        .update(ctx, |voice_input, ctx| voice_input.cancel(ctx));
-                    return true;
-                }
-                TuiVoiceInputState::Idle => {}
-            }
         }
 
         // In vim mode, Escape transitions between modes (Insert→Normal,

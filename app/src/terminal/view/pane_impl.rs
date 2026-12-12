@@ -3,14 +3,12 @@
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
 use warpui::elements::{
-    ConstrainedBox, CrossAxisAlignment, Empty, Flex, MainAxisAlignment, MainAxisSize,
-    ParentElement, Shrinkable,
+    Align, ConstrainedBox, CrossAxisAlignment, Expanded, Flex, MainAxisAlignment, MainAxisSize,
+    ParentElement, SavePosition, Shrinkable, Text,
 };
 use warpui::prelude::{ChildView, Container};
 use warpui::text_layout::ClipConfig;
 use warpui::ui_components::components::UiComponent;
-#[cfg(not(target_arch = "wasm32"))]
-use warpui::ui_components::components::UiComponentStyles;
 use warpui::{
     AppContext, Element, ModelHandle, SingletonEntity, TypedActionView, ViewContext,
     WeakModelHandle,
@@ -18,7 +16,7 @@ use warpui::{
 
 use super::ambient_agent::is_cloud_agent_pre_first_exchange;
 use super::shared_session::adapter::Kind as SharedSessionKind;
-use super::{Event, PaneConfiguration, TerminalAction, TerminalViewState, Viewer};
+use super::{Event, PADDING_LEFT, PaneConfiguration, TerminalAction, TerminalViewState, Viewer};
 use crate::ai::agent::conversation::{
     AIConversation, ConversationStatus, ServerAIConversationMetadata,
 };
@@ -35,7 +33,7 @@ use crate::pane_group::pane::view::header::components::{
     CenteredHeaderEdgeWidth, header_edge_min_width, render_pane_header_buttons,
     render_pane_header_title_text, render_three_column_header,
 };
-use crate::pane_group::pane::view::header::{PANE_HEADER_HEIGHT, render_pane_header_draggable};
+use crate::pane_group::pane::view::header::render_pane_header_draggable;
 use crate::pane_group::pane::{PaneStack, view};
 use crate::pane_group::{BackingView, SplitPaneState, TOGGLE_MAXIMIZE_PANE_BINDING_NAME};
 use crate::settings::app_installation_detection::{
@@ -109,7 +107,7 @@ impl TerminalView {
     }
 
     pub fn refresh_pane_header(&mut self, ctx: &mut ViewContext<Self>) {
-        let is_active_session = self.is_active_session(ctx);
+        let is_active_session = !crate::warp_lite::is_active() && self.is_active_session(ctx);
         self.pane_configuration
             .update(ctx, move |pane_config, ctx| {
                 pane_config.set_show_active_pane_indicator(is_active_session, ctx);
@@ -292,7 +290,6 @@ impl TerminalView {
             ClipConfig::start()
         };
 
-        let should_render_ambient_agent_indicator = self.is_cloud_agent_session(app);
         let theme = appearance.theme();
         let render_agent_circle = |variant| {
             render_icon_with_status(
@@ -303,46 +300,47 @@ impl TerminalView {
                 theme.background(),
             )
         };
-        let pane_indicator = if should_render_ambient_agent_indicator {
-            // Shared/viewed ambient session: route through the shared helper so the pane header
-            // renders the same brand-color circle + cloud lobe + status as the vertical tab.
-            terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
-        } else if let Some(shared_session) = self.shared_session.as_ref() {
-            if let Some(Viewer {
-                sharer: Some(sharer),
-                ..
-            }) = shared_session.kind().as_viewer()
-            {
-                Some(
-                    Container::new(ChildView::new(&sharer.avatar).finish())
-                        .with_margin_right(4.)
-                        .finish(),
-                )
-            } else {
-                Some(
-                    ConstrainedBox::new(
-                        icons::Icon::Sharing
-                            .to_warpui_icon(shared_session_indicator_color(appearance).into())
+        let pane_indicator = if crate::warp_lite::is_active() {
+            self.render_terminal_mode_indicator(app)
+        } else {
+            let should_render_ambient_agent_indicator = self.is_cloud_agent_session(app);
+            if should_render_ambient_agent_indicator {
+                terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
+            } else if let Some(shared_session) = self.shared_session.as_ref() {
+                if let Some(Viewer {
+                    sharer: Some(sharer),
+                    ..
+                }) = shared_session.kind().as_viewer()
+                {
+                    Some(
+                        Container::new(ChildView::new(&sharer.avatar).finish())
+                            .with_margin_right(4.)
                             .finish(),
                     )
-                    .with_height(appearance.ui_font_size())
-                    .with_width(appearance.ui_font_size())
-                    .finish(),
-                )
+                } else {
+                    Some(
+                        ConstrainedBox::new(
+                            icons::Icon::Sharing
+                                .to_warpui_icon(shared_session_indicator_color(appearance).into())
+                                .finish(),
+                        )
+                        .with_height(appearance.ui_font_size())
+                        .with_width(appearance.ui_font_size())
+                        .finish(),
+                    )
+                }
+            } else if self.is_using_conversation_for_pane_header_title
+                || (self.is_long_running()
+                    && self
+                        .ai_context_model
+                        .as_ref(app)
+                        .selected_conversation(app)
+                        .is_some())
+            {
+                terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
+            } else {
+                self.render_terminal_mode_indicator(app)
             }
-        } else if self.is_using_conversation_for_pane_header_title
-            || (self.is_long_running()
-                && self
-                    .ai_context_model
-                    .as_ref(app)
-                    .selected_conversation(app)
-                    .is_some())
-        {
-            // Conversation-bound terminal: same shared helper — produces an OzAgent variant for
-            // local conversations and a CLIAgent variant for the (rare) CLI-backed terminal.
-            terminal_view_agent_icon_variant(self, app).map(render_agent_circle)
-        } else {
-            self.render_terminal_mode_indicator(app)
         };
 
         let is_pane_dragging = header_ctx.draggable_state.is_dragging();
@@ -409,34 +407,8 @@ impl TerminalView {
                 .ambient_agent_view_model
                 .as_ref()
                 .is_some_and(|model| model.as_ref(app).is_waiting_for_session());
-        // The gate and the render path are split by target: on desktop the panel is pane-level
-        // and `can_show_conversation_details_ui` is correct. On WASM the panel is
-        // workspace-level; the pane-header button is shown only for surfaces that lack a tab-bar
-        // affordance — i.e. ambient cloud tasks where `get_simplified_wasm_tab_bar_content`
-        // returns `None`. Transcript viewers and shared sessions already show the simplified WASM
-        // tab-bar `(i)` button via `should_show_conversation_details_panel`, so the pane header
-        // must not add a second identical button on those pages.
-        let show_details_button = {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                self.can_show_conversation_details_ui(app)
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                self.should_show_wasm_pane_header_details_button(app)
-            }
-        };
         let button_element = if is_waiting_for_session {
             Some(self.render_ambient_agent_cancel_button(app))
-        } else if show_details_button {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                Some(self.render_conversation_details_toggle_button(app))
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                Some(self.render_wasm_conversation_details_toggle_button(app))
-            }
         } else {
             None
         };
@@ -508,48 +480,7 @@ impl TerminalView {
         &self,
         header: Box<dyn Element>,
         parent_conversation_header_card: Option<Box<dyn Element>>,
-        app: &AppContext,
     ) -> Box<dyn Element> {
-        // The pill bar is shown for the orchestrator and swap-target child panes.
-        // Split-off panes ("Open in new pane" / "Open in new tab") render a
-        // breadcrumb row instead. When no children have arrived yet,
-        // `OrchestrationPillBar::pill_specs` returns `None` and the pill
-        // bar's `render` short-circuits to `Empty`.
-        if FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(app).is_fullscreen()
-        {
-            // The wrapping `Flex::column` would otherwise pass an infinite
-            // vertical max constraint down to its non-flex children. That
-            // breaks the title's vertical centering: with infinite max.y,
-            // the centered `Align` inside `render_three_column_header`
-            // collapses to the title's own (small) line-box height, and
-            // the outer row's `CrossAxisAlignment::Stretch` then pins the
-            // title to the top of the row. Pinning the header to its
-            // standard `PANE_HEADER_HEIGHT` here restores the finite
-            // vertical constraint the centering logic relies on, while
-            // letting the pill bar / breadcrumb row sit immediately below
-            // at its own height.
-            let pinned_header = ConstrainedBox::new(header)
-                .with_height(PANE_HEADER_HEIGHT)
-                .finish();
-            let secondary_row: Box<dyn Element> = if self.is_orchestration_split_off() {
-                crate::ai::blocklist::agent_view::render_orchestration_breadcrumbs(
-                    self.agent_view_controller.as_ref(app),
-                    self.mouse_states.parent_conversation_header_link.clone(),
-                    self.mouse_states.breadcrumbs_horizontal_scroll.clone(),
-                    app,
-                )
-                .unwrap_or_else(|| Empty::new().finish())
-            } else {
-                ChildView::new(&self.orchestration_pill_bar).finish()
-            };
-            return Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_child(pinned_header)
-                .with_child(secondary_row)
-                .finish();
-        }
-
         if let Some(parent_card) = parent_conversation_header_card {
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -566,6 +497,114 @@ impl TerminalView {
         } else {
             header
         }
+    }
+
+    fn render_lite_header(
+        &self,
+        header_ctx: &view::HeaderRenderContext,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        let appearance = Appearance::as_ref(app);
+        let theme = appearance.theme();
+        let shell = self
+            .active_session_shell_type(app)
+            .map_or("Terminal", |shell| shell.name());
+        let directory = self.display_working_directory(app).unwrap_or_default();
+        let mut row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_spacing(6.)
+            .with_child(
+                Text::new_inline(
+                    shell,
+                    appearance.ui_font_family(),
+                    appearance.ui_font_size(),
+                )
+                .with_color(theme.main_text_color(theme.background()).into())
+                .finish(),
+            )
+            .with_child(
+                Expanded::new(
+                    1.,
+                    Align::new(render_pane_header_title_text(
+                        directory,
+                        appearance,
+                        ClipConfig::start(),
+                    ))
+                    .left()
+                    .finish(),
+                )
+                .finish(),
+            );
+        let pane = self.split_pane_state(app);
+        if pane.is_focused() {
+            let mut add_button =
+                |icon,
+                 label: &'static str,
+                 position: &'static str,
+                 state,
+                 action: PaneHeaderAction<TerminalAction, TerminalAction>| {
+                    let builder = appearance.ui_builder().clone();
+                    let button = icon_button_with_color(
+                        appearance,
+                        icon,
+                        false,
+                        state,
+                        theme.sub_text_color(theme.background()),
+                    )
+                    .with_tooltip(move || {
+                        builder
+                            .tool_tip(crate::localization::text_owned(label))
+                            .build()
+                            .finish()
+                    })
+                    .build()
+                    .on_click(move |ctx, _, _| ctx.dispatch_typed_action(action.clone()))
+                    .finish();
+                    row.add_child(SavePosition::new(button, position).finish());
+                };
+            if !pane.is_maximized() {
+                add_button(
+                    icons::Icon::SplitRight,
+                    "Split pane right",
+                    "lite_split_right",
+                    self.mouse_states.split_right.clone(),
+                    PaneHeaderAction::CustomAction(TerminalAction::SplitRight(None)),
+                );
+                add_button(
+                    icons::Icon::SplitDown,
+                    "Split pane down",
+                    "lite_split_down",
+                    self.mouse_states.split_down.clone(),
+                    PaneHeaderAction::CustomAction(TerminalAction::SplitDown(None)),
+                );
+            }
+            if pane.is_in_split_pane() {
+                let (icon, label) = if pane.is_maximized() {
+                    (icons::Icon::Minimize, "Restore pane")
+                } else {
+                    (icons::Icon::Maximize, "Maximize pane")
+                };
+                add_button(
+                    icon,
+                    label,
+                    "lite_zoom_pane",
+                    self.mouse_states.maximize_pane.clone(),
+                    PaneHeaderAction::CustomAction(TerminalAction::ToggleMaximizePane),
+                );
+                add_button(
+                    icons::Icon::X,
+                    "Close pane",
+                    "lite_close_pane",
+                    header_ctx.close_button_mouse_state.clone(),
+                    PaneHeaderAction::Close,
+                );
+            }
+        }
+        Container::new(row.finish())
+            .with_padding_left(header_ctx.header_left_inset + *PADDING_LEFT)
+            .with_padding_right(2.)
+            .finish()
     }
 
     fn render_terminal_pane_header(
@@ -592,21 +631,15 @@ impl TerminalView {
             header_ctx.header_left_inset,
             header_ctx.draggable_state.is_dragging(),
         );
-        // Make only the title row draggable; the secondary row (pill
-        // bar / breadcrumbs / navigation card) sits outside the drag
-        // region so its own mouse-driven widgets (notably the pill
-        // bar's scrollbar thumb) keep their hit-targets.
+        // Make only the title row draggable; a parent navigation card sits
+        // outside the drag region.
         let draggable_header = render_pane_header_draggable::<TerminalView>(
             self.pane_configuration.clone(),
             header,
             header_ctx.draggable_state.clone(),
             app,
         );
-        self.maybe_add_parent_navigation_card(
-            draggable_header,
-            parent_conversation_header_card,
-            app,
-        )
+        self.maybe_add_parent_navigation_card(draggable_header, parent_conversation_header_card)
     }
 }
 
@@ -651,6 +684,10 @@ impl BackingView for TerminalView {
         &self,
         ctx: &AppContext,
     ) -> Vec<MenuItem<Self::PaneHeaderOverflowMenuAction>> {
+        if crate::warp_lite::is_active() {
+            return Vec::new();
+        }
+
         let model = self.model.lock();
         let mut items = vec![];
         let source = SharedSessionActionSource::PaneHeader;
@@ -725,6 +762,9 @@ impl BackingView for TerminalView {
     }
 
     fn should_render_header(&self, app: &AppContext) -> bool {
+        if crate::warp_lite::is_active() {
+            return true;
+        }
         let is_shared = self
             .model
             .lock()
@@ -743,6 +783,12 @@ impl BackingView for TerminalView {
         header_ctx: &view::HeaderRenderContext<'_>,
         app: &AppContext,
     ) -> view::HeaderContent {
+        if crate::warp_lite::is_active() {
+            return view::HeaderContent::Custom {
+                element: self.render_lite_header(header_ctx, app),
+                has_custom_draggable_behavior: false,
+            };
+        }
         view::HeaderContent::Custom {
             element: self.render_terminal_pane_header(header_ctx, app),
             // We wrap only the title row in the drag handler ourselves;
@@ -786,113 +832,6 @@ impl TerminalView {
             ctx.dispatch_typed_action::<PaneHeaderAction<TerminalAction, TerminalAction>>(
                 PaneHeaderAction::CustomAction(TerminalAction::CancelAmbientAgentTask),
             );
-        })
-        .finish()
-    }
-
-    /// Render the info button for toggling the conversation details panel.
-    /// Only available on non-WASM platforms; on WASM the workspace-level transcript panel is used,
-    /// toggled via `render_wasm_conversation_details_toggle_button`.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn render_conversation_details_toggle_button(&self, app: &AppContext) -> Box<dyn Element> {
-        let appearance = Appearance::as_ref(app);
-        let theme = appearance.theme();
-        let is_open = self.is_conversation_details_panel_open;
-        let ui_builder = appearance.ui_builder().clone();
-
-        // Use main text color when panel is open (hover-like appearance), sub color when closed
-        let icon_color = if is_open {
-            blended_colors::text_main(theme, theme.background()).into()
-        } else {
-            blended_colors::text_sub(theme, theme.background()).into()
-        };
-
-        let button = icon_button_with_color(
-            appearance,
-            icons::Icon::Info,
-            is_open, // show active background when panel is open
-            self.conversation_details_panel_toggle_mouse_state.clone(),
-            icon_color,
-        );
-
-        // Add explicit background when panel is open
-        let button = if is_open {
-            button.with_style(UiComponentStyles::default().set_background(theme.surface_2().into()))
-        } else {
-            button
-        };
-
-        button
-            .with_tooltip(move || {
-                let tooltip_text = if is_open {
-                    "Hide details"
-                } else {
-                    "Show details"
-                };
-                ui_builder
-                    .tool_tip(tooltip_text.to_string())
-                    .build()
-                    .finish()
-            })
-            .build()
-            .on_click(|ctx, _, _| {
-                ctx.dispatch_typed_action::<PaneHeaderAction<TerminalAction, TerminalAction>>(
-                    PaneHeaderAction::CustomAction(TerminalAction::ToggleConversationDetailsPanel),
-                );
-            })
-            .finish()
-    }
-
-    /// Render the info button for toggling the workspace-level conversation details panel on WASM.
-    /// Shown only for ambient cloud tasks without a tab-bar affordance. Derives open state from
-    /// the authoritative `WorkspaceState` at render time so it stays accurate across pane/tab
-    /// focus changes without any per-view mirroring. Icon color tracks open state (main text when
-    /// open, sub text when closed), matching the desktop button's color logic.
-    #[cfg(target_arch = "wasm32")]
-    fn render_wasm_conversation_details_toggle_button(&self, app: &AppContext) -> Box<dyn Element> {
-        let appearance = Appearance::as_ref(app);
-        let theme = appearance.theme();
-        // Derive open state from the authoritative workspace state at render time rather than
-        // mirroring it into a TerminalView field, which would become stale on focus changes.
-        let is_open = WorkspaceRegistry::as_ref(app)
-            .get(self.window_id, app)
-            .as_ref()
-            .is_some_and(|workspace| {
-                workspace
-                    .as_ref(app)
-                    .current_workspace_state
-                    .is_transcript_details_panel_open
-            });
-        let ui_builder = appearance.ui_builder().clone();
-
-        // Use main text color when panel is open (hover-like appearance), sub color when closed
-        let icon_color = if is_open {
-            blended_colors::text_main(theme, theme.background()).into()
-        } else {
-            blended_colors::text_sub(theme, theme.background()).into()
-        };
-
-        icon_button_with_color(
-            appearance,
-            icons::Icon::Info,
-            is_open, // show active background when panel is open
-            self.conversation_details_panel_toggle_mouse_state.clone(),
-            icon_color,
-        )
-        .with_tooltip(move || {
-            let tooltip_text = if is_open {
-                "Hide details"
-            } else {
-                "Show details"
-            };
-            ui_builder
-                .tool_tip(tooltip_text.to_string())
-                .build()
-                .finish()
-        })
-        .build()
-        .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(WorkspaceAction::ToggleConversationTranscriptDetailsPanel);
         })
         .finish()
     }

@@ -1,4 +1,3 @@
-pub mod block;
 pub mod cloud_objects;
 pub mod experiments;
 pub mod graphql;
@@ -15,6 +14,5 @@ pub mod sync_queue;
 pub mod team_scope;
 pub mod telemetry;
 pub(crate) mod telemetry_ext;
-pub mod voice_transcriber;
 
 pub use warp_core::operating_system_info::OperatingSystemInfo;

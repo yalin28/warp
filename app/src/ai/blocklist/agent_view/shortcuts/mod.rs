@@ -13,9 +13,6 @@ use warpui::keymap::Keystroke;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::{AppContext, Element, SingletonEntity};
 
-use crate::ai::blocklist::agent_view::{
-    ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE, ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE,
-};
 use crate::cmd_or_ctrl_shift;
 use crate::terminal::{self, TOGGLE_AUTOEXECUTE_MODE_KEYBINDING};
 use crate::ui_components::blended_colors;
@@ -185,22 +182,6 @@ pub fn render_agent_shortcuts_view(
         ShortcutProps {
             keystroke: Keystroke::parse(cmd_or_ctrl_shift("y")).expect("is valid keystroke"),
             text: "search and continue conversations".into(),
-            ..Default::default()
-        },
-        app,
-    ));
-
-    // Use cloud keystroke (cmd+opt+enter) for cloud mode, regular keystroke (cmd+enter) otherwise.
-    let new_conversation_keystroke = if context.is_cloud_agent {
-        ENTER_CLOUD_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE.clone()
-    } else {
-        ENTER_AGENT_VIEW_NEW_CONVERSATION_KEYSTROKE.clone()
-    };
-
-    shortcuts.push(render_shortcut(
-        ShortcutProps {
-            keystroke: new_conversation_keystroke.clone(),
-            text: "start a new conversation".into(),
             ..Default::default()
         },
         app,

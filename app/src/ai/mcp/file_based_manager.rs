@@ -560,6 +560,7 @@ impl FileBasedMCPManager {
     }
 
     /// Returns all detected file-based MCP server installations.
+    #[cfg(test)]
     pub fn file_based_servers(&self) -> Vec<&TemplatableMCPServerInstallation> {
         self.file_based_servers.values().collect()
     }
@@ -602,37 +603,6 @@ impl FileBasedMCPManager {
     #[cfg(any(feature = "tui", test))]
     pub fn installation_by_hash(&self, hash: u64) -> Option<&TemplatableMCPServerInstallation> {
         self.file_based_servers.get(&hash)
-    }
-
-    /// Returns the installation with the given UUID, if any.
-    pub fn get_installation_by_uuid(
-        &self,
-        uuid: Uuid,
-    ) -> Option<&TemplatableMCPServerInstallation> {
-        self.file_based_servers
-            .values()
-            .find(|server| server.uuid() == uuid)
-    }
-
-    /// Returns all root paths for the given installation scoped to a specific provider.
-    pub fn directory_paths_for_installation_and_provider(
-        &self,
-        uuid: Uuid,
-        provider: MCPProvider,
-    ) -> Vec<PathBuf> {
-        let Some(hash) = self.get_hash_by_uuid(uuid) else {
-            return vec![];
-        };
-        self.file_based_servers_by_root
-            .iter()
-            .filter(|(_, provider_map)| {
-                provider_map
-                    .get(&provider)
-                    .is_some_and(|hashes| hashes.contains(&hash))
-            })
-            .map(|(root, _)| root.clone())
-            .sorted()
-            .collect()
     }
 
     /// Returns the directory a file-based MCP installation should be spawned from
@@ -737,9 +707,11 @@ pub enum FileBasedMCPManagerEvent {
         installation_hashes: Vec<u64>,
     },
     CloudEnvMcpScanComplete {
+        #[cfg_attr(not(test), allow(dead_code))]
         repo_path: PathBuf,
         #[allow(dead_code)]
         detected_servers: Vec<CloudEnvMcpScanServer>,
+        #[cfg_attr(not(test), allow(dead_code))]
         wait_server_uuids: Vec<Uuid>,
     },
 }

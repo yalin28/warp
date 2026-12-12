@@ -1,8 +1,8 @@
 use warp::tui_export::{
-    AIConversationId, BlocklistAIHistoryModel, CloudAgentStartupBlocker, CloudAgentStartupFailure,
-    CloudAgentStartupIssue, ConversationStatus, Harness, OrchestrationEventStreamerEvent,
-    RenderableAIError, StartAgentExecutionMode, StartAgentExecutor, StartAgentExecutorEvent,
-    StartAgentOutcome, StartAgentRequest, register_tui_session_view_test_singletons,
+    AIConversationId, BlocklistAIHistoryModel, ConversationStatus, Harness,
+    OrchestrationEventStreamerEvent, StartAgentExecutionMode, StartAgentExecutor,
+    StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest,
+    register_tui_session_view_test_singletons,
 };
 use warp_core::features::FeatureFlag;
 use warpui::platform::WindowStyle;
@@ -118,15 +118,27 @@ fn add_remote_child_session(
     let surface_id = child.session_id.surface_id();
     let cloud_run_state = child.cloud_run_state.clone();
     let conversation_id = app.update(|ctx| {
-        TuiOrchestrationModel::handle(ctx).update(ctx, |model, ctx| {
-            model.initialize_remote_child_session(
-                &child,
-                request,
+        let conversation_id = BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
+            let conversation_id = history.start_new_child_conversation(
+                surface_id,
                 display_name,
-                orchestration_harness,
+                request.parent_conversation_id,
+                Some(orchestration_harness),
+                true,
                 ctx,
-            )
-        })
+            );
+            history.set_active_conversation_id(conversation_id, surface_id, ctx);
+            conversation_id
+        });
+        cloud_run_state.update(ctx, |state, ctx| {
+            state.set_conversation_id(conversation_id, ctx)
+        });
+        TuiOrchestrationModel::handle(ctx).update(ctx, |model, _| {
+            model
+                .child_session_by_conversation
+                .insert(conversation_id, child.session_id);
+        });
+        conversation_id
     });
     (conversation_id, surface_id, cloud_run_state)
 }
@@ -169,22 +181,14 @@ fn add_dispatching_session(
 }
 /// Creates a standalone executor and relays its frontend materialization
 /// events into the coordinator.
-fn add_relayed_executor(
-    app: &mut App,
-    parent_session_id: TuiSessionId,
-) -> ModelHandle<StartAgentExecutor> {
+fn add_relayed_executor(app: &mut App) -> ModelHandle<StartAgentExecutor> {
     let executor = app.add_model(StartAgentExecutor::new);
     app.update(|ctx| {
         let orchestration = TuiOrchestrationModel::handle(ctx);
         ctx.subscribe_to_model(&executor, move |_, event, ctx| {
             orchestration.update(ctx, |orchestration, ctx| match event {
                 StartAgentExecutorEvent::CreateAgent(request) => {
-                    orchestration.dispatch_create_agent(
-                        parent_session_id,
-                        (**request).clone(),
-                        None,
-                        ctx,
-                    );
+                    orchestration.dispatch_create_agent((**request).clone(), ctx);
                 }
                 StartAgentExecutorEvent::CleanupFailedChildLaunch { conversation_id } => {
                     orchestration.cleanup_child(conversation_id, ctx);
@@ -270,7 +274,7 @@ fn local_harness_children_fail_cleanly() {
     App::test((), |mut app| async move {
         let fixture = orchestration_fixture(&mut app);
         let session_id = add_dispatching_session(&mut app, &fixture, true);
-        let executor = add_relayed_executor(&mut app, session_id);
+        let executor = add_relayed_executor(&mut app);
 
         let (parent_conversation_id, outcome) = dispatch_and_recv(
             &mut app,
@@ -281,116 +285,8 @@ fn local_harness_children_fail_cleanly() {
                 model_id: None,
             },
         );
-        assert_error_containing(outcome, "aren't supported in Warp Agent CLI yet");
+        assert_error_containing(outcome, "Local child agents are not available.");
         assert_failed_launch_cleaned_up(&app, &fixture, parent_conversation_id, 1);
-    });
-}
-
-#[test]
-fn github_auth_blocker_keeps_the_remote_session_and_actionable_url() {
-    App::test((), |mut app| async move {
-        let fixture = orchestration_fixture(&mut app);
-        let parent_session_id = add_dispatching_session(&mut app, &fixture, true);
-        let parent_conversation_id = app.read(|ctx| {
-            BlocklistAIHistoryModel::as_ref(ctx)
-                .active_conversation(parent_session_id.surface_id())
-                .unwrap()
-                .id()
-        });
-        let request = remote_request(parent_conversation_id);
-        let (conversation_id, surface_id, cloud_run_state) = add_remote_child_session(
-            &mut app,
-            &fixture,
-            parent_session_id,
-            &request,
-            "cloud-researcher".to_string(),
-            Harness::Oz,
-        );
-        app.update(|ctx| {
-            TuiOrchestrationModel::handle(ctx).update(ctx, |model, ctx| {
-                model.finish_remote_child_launch(
-                    conversation_id,
-                    surface_id,
-                    cloud_run_state.clone(),
-                    Err(CloudAgentStartupIssue::Blocked(
-                        CloudAgentStartupBlocker::GitHubAuthRequired {
-                            message: "GitHub authentication required".to_string(),
-                            auth_url: "https://example.com/auth".to_string(),
-                        },
-                    )),
-                    ctx,
-                );
-            });
-        });
-        app.read(|ctx| {
-            assert!(
-                TuiSessions::as_ref(ctx)
-                    .session_id_for_surface(surface_id)
-                    .is_some()
-            );
-            assert_eq!(
-                BlocklistAIHistoryModel::as_ref(ctx)
-                    .conversation(&conversation_id)
-                    .unwrap()
-                    .status(),
-                &ConversationStatus::Blocked {
-                    blocked_action: "GitHub authentication required".to_string(),
-                }
-            );
-            let TuiCloudRunStartup::Blocked(blocker) = cloud_run_state.as_ref(ctx).startup() else {
-                panic!("expected blocked cloud startup state");
-            };
-            assert_eq!(blocker.primary_url(), "https://example.com/auth");
-        });
-    });
-}
-
-#[test]
-fn failed_remote_launch_records_cloud_startup_error_for_tui_rendering() {
-    App::test((), |mut app| async move {
-        let fixture = orchestration_fixture(&mut app);
-        let parent_session_id = add_dispatching_session(&mut app, &fixture, true);
-        let parent_conversation_id = app.read(|ctx| {
-            BlocklistAIHistoryModel::as_ref(ctx)
-                .active_conversation(parent_session_id.surface_id())
-                .unwrap()
-                .id()
-        });
-        let request = remote_request(parent_conversation_id);
-        let (conversation_id, surface_id, cloud_run_state) = add_remote_child_session(
-            &mut app,
-            &fixture,
-            parent_session_id,
-            &request,
-            "cloud-researcher".to_string(),
-            Harness::Oz,
-        );
-        app.update(|ctx| {
-            TuiOrchestrationModel::handle(ctx).update(ctx, |model, ctx| {
-                model.finish_remote_child_launch(
-                    conversation_id,
-                    surface_id,
-                    cloud_run_state,
-                    Err(CloudAgentStartupIssue::Failed(
-                        CloudAgentStartupFailure::Other {
-                            message: "Environment failed to start".to_string(),
-                        },
-                    )),
-                    ctx,
-                );
-            });
-        });
-        app.read(|ctx| {
-            let conversation = BlocklistAIHistoryModel::as_ref(ctx)
-                .conversation(&conversation_id)
-                .expect("remote child conversation");
-            assert_eq!(conversation.status(), &ConversationStatus::Error);
-            assert!(matches!(
-                conversation.status_error(),
-                Some(RenderableAIError::CloudStartupFailed(message))
-                    if message == "Environment failed to start"
-            ));
-        });
     });
 }
 
@@ -785,7 +681,7 @@ fn failed_launch_cleanup_preserves_other_sessions() {
         let fixture = orchestration_fixture(&mut app);
         let _ = add_dispatching_session(&mut app, &fixture, true);
         let background_session_id = add_dispatching_session(&mut app, &fixture, false);
-        let executor = add_relayed_executor(&mut app, background_session_id);
+        let executor = add_relayed_executor(&mut app);
 
         let (parent_conversation_id, outcome) = dispatch_and_recv(
             &mut app,
@@ -796,7 +692,7 @@ fn failed_launch_cleanup_preserves_other_sessions() {
                 model_id: None,
             },
         );
-        assert_error_containing(outcome, "aren't supported in Warp Agent CLI yet");
+        assert_error_containing(outcome, "Local child agents are not available.");
         assert_failed_launch_cleaned_up(&app, &fixture, parent_conversation_id, 2);
     });
 }

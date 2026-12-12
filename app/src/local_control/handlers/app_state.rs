@@ -21,7 +21,6 @@ use warpui::SingletonEntity;
 use warpui::{AppContext, ModelContext, TypedActionView};
 
 #[cfg(feature = "local_fs")]
-use crate::code::editor_management::CodeSource;
 use crate::local_control::LocalControlBridge;
 use crate::local_control::handlers::ack;
 use crate::local_control::handlers::layout::create_tab;
@@ -91,14 +90,6 @@ pub(crate) fn handle(
             target,
             ctx,
         ),
-        ActionKind::SurfaceAgentManagementOpen => surface_workspace_action(
-            instance_id,
-            action,
-            SurfaceDestination::AgentManagement,
-            WorkspaceAction::OpenAgentManagementView,
-            target,
-            ctx,
-        ),
         ActionKind::SessionNext => workspace_action(
             instance_id,
             action,
@@ -133,13 +124,6 @@ pub(crate) fn handle(
             instance_id,
             action,
             WorkspaceAction::ToggleResourceCenter,
-            target,
-            ctx,
-        ),
-        ActionKind::SurfaceAiAssistantToggle => workspace_action(
-            instance_id,
-            action,
-            WorkspaceAction::ToggleAIAssistant,
             target,
             ctx,
         ),
@@ -687,12 +671,6 @@ fn settings_section(page: String) -> Result<SettingsSection, ControlError> {
             format!("surface.settings.open cannot resolve settings page {page:?}"),
         )
     })?;
-    if section == SettingsSection::WarpDrive {
-        return Err(ControlError::new(
-            ErrorCode::UnsupportedAction,
-            "surface.settings.open does not open Warp Drive settings",
-        ));
-    }
     Ok(section)
 }
 
@@ -764,17 +742,7 @@ fn file_open(
         let file_target =
             resolve_file_target_to_open_in_warp(&path, EditorSettings::as_ref(ctx), layout);
         workspace.update(ctx, |workspace, ctx| {
-            workspace.open_file_with_target(
-                path.clone(),
-                file_target,
-                line_and_column,
-                CodeSource::Link {
-                    path,
-                    range_start: None,
-                    range_end: None,
-                },
-                ctx,
-            );
+            workspace.open_file_with_target(path, file_target, line_and_column, ctx);
         });
         Ok(ack(instance_id, ActionKind::FileOpen))
     }

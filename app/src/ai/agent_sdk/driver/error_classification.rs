@@ -1,8 +1,8 @@
 use warp_graphql::ai::{AgentTaskState, PlatformErrorCode};
 
 use super::AgentDriverError;
+#[cfg(test)]
 use super::terminal::ShareSessionError;
-use crate::ai::blocklist::local_agent_task_sync_model::classify_renderable_error;
 use crate::server::server_api::ai::TaskStatusUpdate;
 
 /// Classify an `AgentDriverError` into a task state and a `TaskStatusUpdate`
@@ -10,13 +10,22 @@ use crate::server::server_api::ai::TaskStatusUpdate;
 pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskStatusUpdate) {
     match error {
         // --- Warp-side errors (task → ERROR) ---
-        AgentDriverError::TerminalUnavailable | AgentDriverError::InvalidRuntimeState => (
+        #[cfg(test)]
+        AgentDriverError::TerminalUnavailable => (
             AgentTaskState::Error,
             TaskStatusUpdate::with_error_code(
                 "An internal error occurred. Please try running your task again. If the issue persists, contact support.",
                 PlatformErrorCode::InternalError,
             ),
         ),
+        AgentDriverError::InvalidRuntimeState => (
+            AgentTaskState::Error,
+            TaskStatusUpdate::with_error_code(
+                "An internal error occurred. Please try running your task again. If the issue persists, contact support.",
+                PlatformErrorCode::InternalError,
+            ),
+        ),
+        #[cfg(test)]
         AgentDriverError::BootstrapFailed { error } => (
             AgentTaskState::Error,
             TaskStatusUpdate::with_error_code(
@@ -24,11 +33,9 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::InternalError,
             ),
         ),
+        #[cfg(test)]
         AgentDriverError::ShareSessionFailed { error: share_err } => {
             let message = match share_err {
-                ShareSessionError::Internal(_) => {
-                    "Failed to share agent session due to an internal error. Please try running your task again.".to_string()
-                }
                 ShareSessionError::Failed(reason) => {
                     // The reason string comes from the session-sharing layer and is aimed at
                     // interactive users (e.g. "try sharing again"). Provide a cloud-agent-
@@ -41,15 +48,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                      an administrator has disabled session sharing for your team. Please \
                      verify that session sharing is enabled in your team settings, or try \
                      running without the --share flag."
-                    .to_string()
-                }
-                ShareSessionError::Timeout => {
-                    "Failed to share agent session: timed out waiting for the session sharing \
-                     server to respond. Please check your network connection and try again."
-                    .to_string()
-                }
-                ShareSessionError::Interrupted => {
-                    "Session sharing was interrupted before it could complete. Please try running your task again.".to_string()
+                        .to_string()
                 }
             };
             (
@@ -63,6 +62,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 ),
             )
         }
+        #[cfg(test)]
         AgentDriverError::WarpDriveSyncFailed => (
             AgentTaskState::Error,
             TaskStatusUpdate::with_error_code(
@@ -70,6 +70,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::InternalError,
             ),
         ),
+        #[cfg(test)]
         AgentDriverError::NotLoggedIn => {
             let bin = warp_cli::binary_name().unwrap_or_else(|| "warp".to_string());
             (
@@ -82,15 +83,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 ),
             )
         }
-        AgentDriverError::CloudProviderSetupFailed(err) => (
-            AgentTaskState::Error,
-            TaskStatusUpdate::with_error_code(
-                format!("Error configuring cloud access: {err:#}"),
-                PlatformErrorCode::InternalError,
-            ),
-        ),
-
-        // --- User-side errors (task → FAILED) ---
+        #[cfg(test)]
         AgentDriverError::MCPServerNotFound(uuid) => (
             AgentTaskState::Failed,
             TaskStatusUpdate::with_error_code(
@@ -100,6 +93,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::EnvironmentSetupFailed,
             ),
         ),
+        #[cfg(test)]
         AgentDriverError::ManagedMcpResolutionFailed { uid, message } => (
             AgentTaskState::Failed,
             TaskStatusUpdate::with_error_code(
@@ -107,6 +101,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::EnvironmentSetupFailed,
             ),
         ),
+        #[cfg(test)]
         AgentDriverError::MCPStartupFailed { details } => {
             let server_lines = details
                 .iter()
@@ -123,20 +118,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 ),
             )
         }
-        AgentDriverError::MCPJsonParseError(msg) => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Failed to parse MCP server JSON configuration: {msg}"),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
-        AgentDriverError::MCPMissingVariables => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                "MCP server configuration is missing required variables. Provide all required environment variables or template values.",
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
+        #[cfg(test)]
         AgentDriverError::ProfileError(name) => (
             AgentTaskState::Failed,
             TaskStatusUpdate::with_error_code(
@@ -146,15 +128,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::ResourceNotFound,
             ),
         ),
-        AgentDriverError::AIWorkflowNotFound(id) => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!(
-                    "Saved prompt not found for ID {id}. Verify the prompt exists in your Warp Drive."
-                ),
-                PlatformErrorCode::ResourceNotFound,
-            ),
-        ),
+        #[cfg(test)]
         AgentDriverError::EnvironmentNotFound(id) => (
             AgentTaskState::Failed,
             TaskStatusUpdate::with_error_code(
@@ -183,104 +157,19 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::EnvironmentSetupFailed,
             ),
         ),
-        AgentDriverError::InvalidWorkingDirectory { path, .. } => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!(
-                    "Working directory '{}' does not exist or is not a directory. Verify the path in your environment configuration.",
-                    path.display()
-                ),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
-
-        // --- Conversation errors ---
-        // Delegate to classify_renderable_error for proper ERROR vs FAILED
-        // distinction and PlatformErrorCode. This is a belt-and-suspenders
-        // fallback — LocalAgentTaskSyncModel handles most conversation errors,
-        // but the driver catches them too if the conversation ends with an error.
-        AgentDriverError::ConversationError { error } => {
-            let (state, update) = classify_renderable_error(error);
-            (
-                state,
-                update.unwrap_or_else(|| {
-                    TaskStatusUpdate::with_error_code(
-                        error.to_string(),
-                        PlatformErrorCode::InternalError,
-                    )
-                }),
-            )
-        }
-
-        // --- Cancellation / Blocked (no error code) ---
+        #[cfg(test)]
         AgentDriverError::ConversationCancelled { .. } => (
             AgentTaskState::Cancelled,
             TaskStatusUpdate::message("Task cancelled."),
         ),
+        #[cfg(test)]
         AgentDriverError::ConversationBlocked { blocked_action } => (
             AgentTaskState::Blocked,
             TaskStatusUpdate::message(format!(
                 "The agent got stuck waiting for user confirmation on the action: {blocked_action}"
             )),
         ),
-
-        // --- Setup errors ---
-        AgentDriverError::TeamMetadataRefreshTimeout => (
-            AgentTaskState::Error,
-            TaskStatusUpdate::with_error_code(
-                "Timed out refreshing team metadata. Please check your network connection and try again.",
-                PlatformErrorCode::InternalError,
-            ),
-        ),
-        AgentDriverError::SkillResolutionFailed(msg) => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Skill resolution failed: {msg}"),
-                PlatformErrorCode::ResourceNotFound,
-            ),
-        ),
-        AgentDriverError::ConfigBuildFailed(err) => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Failed to build agent configuration: {err}"),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
-        AgentDriverError::PromptResolutionFailed(err) => (
-            AgentTaskState::Error,
-            TaskStatusUpdate::with_error_code(
-                format!("Failed to resolve prompt for the run: {err}"),
-                PlatformErrorCode::InternalError,
-            ),
-        ),
-        AgentDriverError::SecretsFetchFailed(err) => (
-            AgentTaskState::Error,
-            TaskStatusUpdate::with_error_code(
-                format!("Failed to fetch task secrets: {err}"),
-                PlatformErrorCode::InternalError,
-            ),
-        ),
-        AgentDriverError::TaskMetadataFetchFailed(err) => (
-            AgentTaskState::Error,
-            TaskStatusUpdate::with_error_code(
-                format!("Failed to fetch task metadata: {err}"),
-                PlatformErrorCode::InternalError,
-            ),
-        ),
-        AgentDriverError::AwsBedrockCredentialsFailed(msg) => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Failed to initialize AWS Bedrock credentials: {msg}"),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
-        AgentDriverError::ConversationLoadFailed(msg) => (
-            AgentTaskState::Error,
-            TaskStatusUpdate::with_error_code(
-                format!("Failed to load conversation: {msg}"),
-                PlatformErrorCode::InternalError,
-            ),
-        ),
+        #[cfg(test)]
         AgentDriverError::ConversationHarnessMismatch {
             conversation_id,
             expected,
@@ -295,20 +184,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::EnvironmentSetupFailed,
             ),
         ),
-        AgentDriverError::TaskHarnessMismatch {
-            task_id,
-            expected,
-            got,
-        } => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!(
-                    "Task {task_id} was created with the {expected} harness, but --harness {got} was requested. \
-                     Re-run with --harness {expected} (or omit --harness) to continue this task."
-                ),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
+        #[cfg(test)]
         AgentDriverError::ConversationResumeStateMissing {
             harness,
             conversation_id,
@@ -322,27 +198,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 PlatformErrorCode::ResourceNotFound,
             ),
         ),
-        AgentDriverError::HarnessCommandFailed { exit_code } => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Harness command exited with code {exit_code}"),
-                PlatformErrorCode::InternalError,
-            ),
-        ),
-        AgentDriverError::HarnessSetupFailed { harness, reason } => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Harness '{harness}' validation failed: {reason}"),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
-        AgentDriverError::HarnessConfigSetupFailed { harness, error } => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::with_error_code(
-                format!("Harness '{harness}' config setup failed: {error}"),
-                PlatformErrorCode::EnvironmentSetupFailed,
-            ),
-        ),
+        #[cfg(test)]
         AgentDriverError::HarnessAuthCheckFailed { harness, .. } => {
             let message = format!(
                 "Harness '{harness}' authentication check failed: login credentials \
@@ -357,6 +213,7 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 ),
             )
         }
+        #[cfg(test)]
         AgentDriverError::HarnessRuntimeFailureDetected {
             harness,
             pattern,
@@ -376,21 +233,12 @@ pub fn classify_driver_error(error: &AgentDriverError) -> (AgentTaskState, TaskS
                 ),
             )
         }
-
         // The sandbox deadline is either a fixed limit (free plan) the user can
         // remove by upgrading, or a configurable limit (paid plan) they can adjust.
         // Either way, it's a task outcome: the user's work didn't fit in the allowed
         // time, so report as FAILED with no error code.
+        #[cfg(test)]
         AgentDriverError::SandboxDeadlineReached { .. } => (
-            AgentTaskState::Failed,
-            TaskStatusUpdate::message(error.to_string()),
-        ),
-
-        // SIGTERM reaches the client from externally-originating shutdowns —
-        // server-initiated instance teardown, container-runtime stops, self-hosted
-        // worker termination — and the client cannot distinguish which initiated
-        // it. Not a Warp-side defect the user can act on, so report FAILED.
-        AgentDriverError::TerminatedBySignal => (
             AgentTaskState::Failed,
             TaskStatusUpdate::message(error.to_string()),
         ),

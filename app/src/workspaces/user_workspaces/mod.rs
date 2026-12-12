@@ -47,6 +47,7 @@ use crate::workspaces::workspace::{
 };
 pub(crate) mod billing_workspace_settings;
 pub(crate) mod team_workspace_settings;
+#[cfg(test)]
 pub(crate) use team_workspace_settings::TeamContextForOperation;
 #[cfg(test)]
 pub(crate) use team_workspace_settings::TeamlessScopeForTest;
@@ -359,28 +360,6 @@ impl UserWorkspaces {
         self.window_team_uids.get(&window_id).copied().flatten()
     }
 
-    pub fn switch_window_to_team(
-        &mut self,
-        window_id: WindowId,
-        team_uid: ServerId,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        if self.team_uid_for_window(window_id) == Some(team_uid) {
-            return;
-        }
-        self.window_team_uids.insert(window_id, Some(team_uid));
-        ctx.emit(UserWorkspacesEvent::WindowTeamChanged { window_id });
-        ctx.notify();
-    }
-
-    /// Returns `true` when the user belongs to more than one team in the current
-    /// workspace, meaning the team-switcher pill and dropdown should be shown.
-    /// Single-team and no-workspace users return `false` so their UI is unchanged.
-    pub fn can_switch_teams(&self) -> bool {
-        self.current_workspace()
-            .map(|ws| ws.teams.len() > 1)
-            .unwrap_or(false)
-    }
     pub fn team_for_window(&self, window_id: WindowId) -> Option<&Team> {
         self.team_uid_for_window(window_id)
             .and_then(|team_uid| self.team_from_uid(team_uid))
@@ -966,16 +945,6 @@ impl UserWorkspaces {
                 report_error!(e.context("Failed to load user workspaces"));
             }
         }
-    }
-
-    pub fn team_created(
-        &mut self,
-        create_team_response: &CreateTeamResponse,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.workspaces.push(create_team_response.workspace.clone());
-        self.set_current_workspace_uid(create_team_response.workspace.uid, ctx);
-        self.notify_and_emit_teams_changed(ctx);
     }
 
     fn on_remove_user_from_team(

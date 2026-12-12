@@ -15,13 +15,11 @@ use crate::ai::agent::{
     AIAgentContext, AIAgentInput, CancellationReason, CloneRepositoryURL, EntrypointType,
     InvokeSkillUserQuery, RequestMetadata,
 };
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::context_model::{
     BlocklistAIContextModel, PendingAttachment, PendingFile,
 };
 use crate::ai::blocklist::queued_query::{QueuedQueryId, QueuedQueryModel};
 use crate::search::slash_command_menu::static_commands::commands;
-use crate::terminal::input::slash_commands::SlashCommandTrigger;
 
 pub enum SlashCommandRequest {
     CreateNewProject {
@@ -128,28 +126,8 @@ impl SlashCommandRequest {
         let active_conversation_id = BlocklistAIHistoryModel::as_ref(ctx)
             .active_conversation_id(controller.terminal_surface_id);
 
-        // If no existing conversation, create a new one.
-        // When AgentView is enabled, enter agent view which creates the conversation
-        // and ensures AI blocks render correctly in the agent view.
-        let Some(conversation_id) = conversation_id.or_else(|| {
-            if FeatureFlag::AgentView.is_enabled() {
-                controller.context_model.update(ctx, |context_model, ctx| {
-                    context_model
-                        .try_start_new_conversation(
-                            AgentViewEntryOrigin::SlashCommand {
-                                trigger: SlashCommandTrigger::input(),
-                            },
-                            ctx,
-                        )
-                        .ok()
-                })
-            } else {
-                Some(controller.start_new_conversation_for_request(ctx).id())
-            }
-        }) else {
-            report_error!("Failed to get conversation ID for slash command request");
-            return;
-        };
+        let conversation_id = conversation_id
+            .unwrap_or_else(|| controller.start_new_conversation_for_request(ctx).id());
 
         let cancellation_reason = CancellationReason::FollowUpSubmitted {
             is_for_same_conversation: active_conversation_id

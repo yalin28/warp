@@ -1655,6 +1655,17 @@ impl<'a> TabComponent<'a> {
                 .with_uniform_margin(3.)
                 .finish(),
             ),
+            Indicator::None
+                if crate::warp_lite::uses_capsule_tab_bar()
+                    && self.locator.pane_id.is_terminal_pane() =>
+            {
+                let theme = self.appearance.theme();
+                Some(
+                    Icon::Terminal
+                        .to_warpui_icon(theme.sub_text_color(theme.background()))
+                        .finish(),
+                )
+            }
             Indicator::None => None,
             Indicator::Synced => Some(
                 Icon::LinkHorizontal
@@ -1793,7 +1804,25 @@ impl<'a> TabComponent<'a> {
         let is_active = self.is_active_tab();
         let is_in_multi_tab_selection = self.is_in_multi_tab_selection;
 
-        let (background_color, border_fill) = if FeatureFlag::NewTabStyling.is_enabled() {
+        let (background_color, border_fill) = if crate::warp_lite::uses_capsule_tab_bar()
+            && self.styles.background.is_none()
+            && !self.grouped_member
+            && !is_in_multi_tab_selection
+        {
+            if is_active {
+                (
+                    theme.background().into(),
+                    internal_colors::fg_overlay_2(theme),
+                )
+            } else if is_hovered {
+                (
+                    internal_colors::fg_overlay_1(theme).into(),
+                    theme.foreground().with_opacity(0),
+                )
+            } else {
+                (Fill::None, theme.foreground().with_opacity(0))
+            }
+        } else if FeatureFlag::NewTabStyling.is_enabled() {
             // If there is a custom tab background, we overlay it with varying opacities.
             let bg = if let Some(custom_background) = self.styles.background {
                 let base_opacity = if is_active || (is_in_multi_tab_selection && is_hovered) {
@@ -2096,7 +2125,13 @@ impl<'a> TabComponent<'a> {
         let mut tab = Container::new(stack)
             .with_vertical_padding(2.)
             .with_background(background_color);
-        if FeatureFlag::NewTabStyling.is_enabled() {
+        if crate::warp_lite::uses_capsule_tab_bar() {
+            tab = tab
+                .with_horizontal_margin(2.)
+                .with_vertical_margin(6.)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(15.)))
+                .with_border(Border::all(1.).with_border_fill(border_fill));
+        } else if FeatureFlag::NewTabStyling.is_enabled() {
             let is_first_tab = self.tab_index == 0;
             tab = tab.with_border(
                 Border::all(1.)

@@ -1,8 +1,7 @@
 //! Notifier for GitHub authentication state changes.
 //!
-//! This singleton emits events when GitHub OAuth completes, allowing
-//! any component in the app (e.g., `UpdateEnvironmentForm`) to react to
-//! auth state changes without relying on window activation timing.
+//! This singleton emits events when GitHub OAuth completes, so listeners can
+//! react to auth state changes without relying on window activation timing.
 
 use warpui::{Entity, ModelContext, SingletonEntity};
 

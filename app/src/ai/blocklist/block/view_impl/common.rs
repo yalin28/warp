@@ -89,7 +89,6 @@ use crate::code::editor_management::CodeSource;
 use crate::notebooks::editor::{markdown_table_appearance, rich_text_styles};
 use crate::search::slash_command_menu::static_commands::commands;
 use crate::settings::{FontSettings, InputSettings};
-use crate::settings_view::SettingsSection;
 use crate::terminal::find::TerminalFindModel;
 use crate::terminal::grid_renderer::{FOCUSED_MATCH_COLOR, MATCH_COLOR};
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
@@ -2881,7 +2880,6 @@ pub fn render_code_output_section<A: Action>(
                             crate::workspace::WorkspaceAction::InsertInInput {
                                 content: insert_text,
                                 replace_buffer: false,
-                                ensure_agent_mode: false,
                             },
                         );
                     }))
@@ -2950,7 +2948,6 @@ pub fn render_code_output_section<A: Action>(
                                 crate::workspace::WorkspaceAction::InsertInInput {
                                     content: insert_text,
                                     replace_buffer: false,
-                                    ensure_agent_mode: false,
                                 },
                             );
                         }))
@@ -3304,12 +3301,7 @@ fn render_invalid_api_key_error(
         .with_text_label("Edit API Keys".to_string())
         .with_cursor(Some(Cursor::PointingHand))
         .build()
-        .on_click(move |ctx, _, _| {
-            ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                search_query: "api keys".to_string(),
-                section: Some(SettingsSection::WarpAgent),
-            });
-        })
+        .on_click(move |_ctx, _, _| {})
         .finish();
 
     Flex::column()
@@ -3609,10 +3601,10 @@ pub(super) fn query_prefix_highlight_len(
 
     if displayed_query.starts_with(commands::CREATE_ENVIRONMENT.name) {
         Some(commands::CREATE_ENVIRONMENT.name.len())
-    } else if displayed_query.starts_with(commands::AGENT.name) {
-        Some(commands::AGENT.name.len())
-    } else if displayed_query.starts_with(commands::NEW.name) {
-        Some(commands::NEW.name.len())
+    } else if displayed_query.starts_with("/agent") {
+        Some("/agent".len())
+    } else if displayed_query.starts_with("/new") {
+        Some("/new".len())
     } else {
         match input {
             AIAgentInput::InvokeSkill { skill, .. } => Some(1 + skill.name.len()),

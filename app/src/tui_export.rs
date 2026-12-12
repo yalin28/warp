@@ -11,11 +11,6 @@ pub use ::ai::agent::{
 pub use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
 pub use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 pub use repo_metadata::repositories::RepoDetectionSource;
-#[cfg(feature = "voice_input")]
-pub use voice_input::{
-    StartListeningError, VoiceInput, VoiceInputLifecycle, VoiceInputLifecycleState,
-    VoiceInputState, VoiceInputToggledFrom, VoiceSession, VoiceSessionResult,
-};
 pub use warp_cli::agent::Harness;
 use warp_completer::completer::{CompletionContext as _, TopLevelCommandCaseSensitivity};
 use warp_completer::signatures::CommandRegistry;
@@ -56,6 +51,8 @@ pub use crate::ai::blocklist::agent_view::{
     AgentViewController, AgentViewDisplayMode, AgentViewEntryOrigin, EnterAgentViewError,
     EphemeralMessageModel,
 };
+#[cfg(all(not(target_family = "wasm"), feature = "tui"))]
+pub use crate::ai::blocklist::apply_child_agent_model_override;
 pub use crate::ai::blocklist::block::cli_controller::{
     CLISubagentController, CLISubagentEvent, CLISubagentTarget, LongRunningCommandControlState,
     UserTakeOverReason,
@@ -78,8 +75,7 @@ pub use crate::ai::blocklist::handoff::{
     HandoffCommitFailure, HandoffCommitOutcome, HandoffCreated, HandoffLaunchAttachments,
     HandoffPrepareError, HandoffPrepareInput, HandoffPresentationSnapshot, HandoffRestoration,
     HandoffTargetMaterialization, MaterializeHandoffTarget, PendingCloudLaunch, PendingHandoff,
-    SnapshotUploadTarget, execute_handoff, handoff_dispatch_error, prepare_handoff,
-    suggest_handoff_environment,
+    execute_handoff, handoff_dispatch_error, prepare_handoff, suggest_handoff_environment,
 };
 pub use crate::ai::blocklist::history_model::{
     AIQueryHistory, BlocklistAIHistoryEvent, BlocklistAIHistoryModel, CloudConversationData,
@@ -101,27 +97,20 @@ pub use crate::ai::blocklist::orchestration_topology::{
 pub use crate::ai::blocklist::telemetry::{
     BlocklistOrchestrationTelemetryEvent, OrchestrationEnteredEvent, OrchestrationEntrySource,
     PillBarActionKind, PillBarInteractionEvent, PillBarPillKind, PillSwitchOutcome,
-    RunAgentsCardDecision, run_agents_card_decision_event,
 };
 pub use crate::ai::blocklist::view_util::{
     FAILED_OUTPUT_USAGE_NOTICE_TEXT, FailedOutputPresentation, OUT_OF_CREDITS_SUBSCRIBE_LABEL,
     failed_output_presentation, format_credits, should_show_failed_output_usage_notice,
 };
 pub use crate::ai::blocklist::{
-    AIActionStatus, AskUserQuestionExecutor, AttachmentType, BlocklistAIActionEvent,
-    BlocklistAIActionModel, BlocklistAIContextEvent, BlocklistAIContextModel,
-    BlocklistAIController, BlocklistAIInputModel, InputConfig, InputModePolicy,
-    InputModePolicyHandle, InputType, InputTypeAutoDetectionSource, NewConversationDecision,
-    PendingAttachment, PendingAttachmentSummary, PolicyConfigUpdate, QueuedQueryEvent,
-    QueuedQueryModel, RequestFileEditsExecutor, RunAgentsExecutor, RunAgentsExecutorEvent,
-    RunAgentsSpawningSnapshot, ShellCommandExecutor, ShellCommandExecutorEvent, StartAgentExecutor,
-    StartAgentExecutorEvent, StartAgentOutcome, StartAgentRequest, StartAgentRequestId,
-    block_context_from_terminal_model, inherit_child_agent_settings,
-    maybe_build_ai_query_upsert_event,
-};
-#[cfg(not(target_family = "wasm"))]
-pub use crate::ai::blocklist::{
-    PreparedLocalOzChildLaunch, apply_child_agent_model_override, prepare_local_oz_child_launch,
+    AIActionStatus, AttachmentType, BlocklistAIActionEvent, BlocklistAIActionModel,
+    BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIController, BlocklistAIInputModel,
+    InputConfig, InputModePolicy, InputModePolicyHandle, InputType, InputTypeAutoDetectionSource,
+    NewConversationDecision, PendingAttachment, PendingAttachmentSummary, PolicyConfigUpdate,
+    QueuedQueryEvent, QueuedQueryModel, RequestFileEditsExecutor, ShellCommandExecutor,
+    ShellCommandExecutorEvent, StartAgentExecutor, StartAgentExecutorEvent, StartAgentOutcome,
+    StartAgentRequest, StartAgentRequestId, block_context_from_terminal_model,
+    inherit_child_agent_settings, maybe_build_ai_query_upsert_event,
 };
 pub use crate::ai::cloud_environments::{
     CloudEnvironment, CloudEnvironmentCatalog, CloudEnvironmentCatalogEvent, OZ_ENVIRONMENTS_URL,
@@ -143,18 +132,10 @@ pub use crate::ai::llms::{
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
 pub use crate::ai::orchestration::{
-    AuthSecretSelection, CloudAgentStartupAuthFlow, CloudAgentStartupBlocker,
-    CloudAgentStartupFailure, CloudAgentStartupIssue, CloudAgentStartupPresentation,
-    ORCHESTRATION_ENV_NONE_LABEL, ORCHESTRATION_WARP_WORKER_HOST, OptionBadge, OptionFooter,
-    OptionRow, OptionSnapshot, OptionSourceStatus, OrchestrationConfigState,
-    OrchestrationEditState, PrepareRemoteChildLaunchError, PreparedRemoteChildLaunch,
-    RemoteChildLaunchConfig, accept_disabled_reason_with_auth, api_key_snapshot,
-    auth_secret_selection_required, classify_cloud_agent_startup_error,
-    empty_env_recommendation_message, environment_snapshot, harness_is_selectable,
-    harness_snapshot, host_snapshot, location_snapshot, model_snapshot, oz_model_snapshot,
-    oz_run_url, persist_environment_selection, persist_host_selection, prepare_remote_child_launch,
-    resolve_auth_secret_selection_for_harness, resolve_default_environment_id,
-    resolve_default_host_slug, should_show_auth_secret_picker,
+    CloudAgentStartupAuthFlow, CloudAgentStartupBlocker, CloudAgentStartupFailure,
+    CloudAgentStartupIssue, CloudAgentStartupPresentation, OptionBadge, OptionFooter, OptionRow,
+    OptionSnapshot, OptionSourceStatus, classify_cloud_agent_startup_error, oz_model_snapshot,
+    oz_run_url,
 };
 pub use crate::ai::request_usage_model::{AIRequestUsageModel, BonusGrantType};
 pub use crate::ai::skills::{SkillManager, SkillManagerEvent, SkillReference};
@@ -163,9 +144,7 @@ pub use crate::ai::tui_api_keys::notify_tui_api_keys_changed;
 pub use crate::appearance::Appearance;
 pub use crate::auth::AuthStateProvider;
 pub use crate::banner::BannerState;
-pub use crate::changelog_model::{
-    ChangelogModel, ChangelogRequestType, ChangelogState, Event as ChangelogModelEvent,
-};
+pub use crate::changelog_model::ChangelogModel;
 pub use crate::code::DiffResult;
 pub use crate::code_review::git_repo_model::{
     GitRepoModels, GitRepoStatusModel, GitStatusMetadata,
@@ -185,8 +164,6 @@ pub use crate::search::slash_command_menu::static_commands::{
 pub use crate::search::slash_command_menu::{SlashCommandId, StaticCommand};
 pub use crate::server::ids::{ServerId, SyncId};
 pub use crate::server::server_api::ServerApiProvider;
-#[cfg(feature = "voice_input")]
-pub use crate::server::server_api::TranscribeError;
 pub use crate::server::server_api::ai::{
     AIClient, AgentConfigSnapshot, AttachmentInput, SpawnAgentRequest, SpawnAgentResponse,
 };
@@ -274,8 +251,6 @@ pub use crate::util::image::{
 };
 pub use crate::util::repo_detection::{RepoDetectionSessionType, detect_possible_git_repo};
 pub use crate::util::time_format::format_elapsed_seconds;
-#[cfg(feature = "voice_input")]
-pub use crate::voice::transcriber::{Transcriber, VoiceTranscriber};
 pub use crate::workspaces::user_workspaces::{
     TeamContext, TeamContextResolver, TeamScope, UserWorkspaces, UserWorkspacesEvent,
 };

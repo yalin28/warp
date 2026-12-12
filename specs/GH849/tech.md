@@ -134,7 +134,7 @@ Each numbered invariant in `specs/GH849/product.md` maps to at least one test or
   - a block image whose file is removed falls back to the alt string, not the raw markdown, when alt is non-empty
 
 ### Manual validation
-- Author a dogfood AI response that includes `![A dog](docs/dog.png "Rex, my dog")` and confirm the image renders and hovering shows "Rex, my dog" in the Warp tooltip (invariant 6).
+- Author a dogfood AI response that includes `![A dog](docs/dog.png "Buddy, my dog")` and confirm the image renders and hovering shows "Buddy, my dog" in the Warp tooltip (invariant 6).
 - Trigger all three delimiter forms (`"…"`, `'…'`, `(…)`) and verify the tooltip text matches the authored title (invariant 3).
 - Trigger an empty title (`""`) and verify no tooltip appears (invariants 4, 6).
 - Point the image at a missing file and verify the inline fallback shows the alt string when alt is non-empty and the raw markdown when alt is empty (invariant 7).

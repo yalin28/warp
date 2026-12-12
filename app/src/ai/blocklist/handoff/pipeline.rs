@@ -10,13 +10,12 @@
 //! environment selection. Passing it to [`execute_handoff`] ends that editing
 //! phase. Execution revalidates mutable global state, then returns an owned
 //! future that performs the server conversation fork, invokes the frontend's
-//! destination-materialization callback, uploads the workspace snapshot, and
-//! spawns exactly one cloud run. No app or view context is held across awaits.
+//! destination-materialization callback, and spawns exactly one cloud run. No
+//! app or view context is held across awaits. The spawn does not upload a
+//! workspace snapshot.
 //!
 //! [`HandoffCommitOutcome`] separates pre-execution rejection from failures
-//! after external work begins and from successful run creation. Snapshot upload
-//! errors are recorded in the outcome but deliberately degrade to a spawn
-//! without workspace state.
+//! after external work begins and from successful run creation.
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -31,8 +30,6 @@ use warp_errors::report_error;
 use warp_util::standardized_path::StandardizedPath;
 use warpui::{AppContext, EntityId, ModelHandle, SingletonEntity};
 
-use super::snapshot::{HandoffUploadResult, SnapshotUploadTarget, upload_handoff_snapshot};
-use super::touched_repos::extract_paths_from_conversation;
 use super::{HandoffLaunchAttachments, PendingCloudLaunch};
 use crate::ai::agent::conversation::{AIConversation, AIConversationId};
 use crate::ai::agent::{CancellationReason, extract_user_query_mode};
@@ -44,13 +41,12 @@ use crate::ai::blocklist::orchestration_topology::descendant_conversation_ids_in
 use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIController, BlocklistAIHistoryModel, PendingAttachment,
 };
-use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
+use crate::ai::cloud_environments::{CloudAmbientAgentEnvironment, CloudEnvironmentCatalog};
 use crate::ai::execution_profiles::resolve_cloud_agent_computer_use_state;
 use crate::ai::llms::{LLMId, LLMPreferences};
 use crate::ai::orchestration::{
     CloudAgentStartupBlocker, CloudAgentStartupFailure, CloudAgentStartupIssue,
-    classify_cloud_agent_startup_error, oz_run_url, resolve_default_environment_id,
-    resolve_default_host_slug, should_disable_snapshot,
+    classify_cloud_agent_startup_error, oz_run_url, should_disable_snapshot,
 };
 use crate::cloud_object::CloudObjectLookup as _;
 use crate::server::ids::{ServerId, SyncId};
@@ -58,15 +54,37 @@ use crate::server::server_api::ai::{
     AIClient, AgentConfigSnapshot, AttachmentInput, InitialSnapshotToken, SpawnAgentRequest,
 };
 use crate::settings::AISettings;
+use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
+const DEFAULT_HOST_ENV_VAR: &str = "WARP_CLOUD_MODE_DEFAULT_HOST";
 const HANDOFF_CONTINUE_PROMPT: &str = "Continue";
+
+fn resolve_default_host_slug<S: TeamScope + ?Sized>(scope: &S, ctx: &AppContext) -> Option<String> {
+    if let Ok(slug) = std::env::var(DEFAULT_HOST_ENV_VAR) {
+        let trimmed = slug.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    UserWorkspaces::as_ref(ctx)
+        .default_host_slug(scope)
+        .map(str::to_string)
+        .filter(|slug| !slug.trim().is_empty())
+}
+
+fn resolve_default_environment_id(ctx: &AppContext) -> Option<String> {
+    CloudEnvironmentCatalog::as_ref(ctx)
+        .orchestration_default_environment_id(ctx)
+        .map(|id| id.uid())
+}
+
 const HANDOFF_APPLY_SNAPSHOT_PROMPT: &str = "Apply the workspace changes from my previous session.";
 
 /// Frontend-resolved source state consumed by [`prepare_handoff`].
 ///
 /// This input keeps UI discovery outside the shared pipeline: the caller
 /// supplies the relevant terminal/model handles, current working directory,
-/// snapshot execution target, launch payload, and policy facts. Preparation
+/// launch payload, and policy facts. Preparation
 /// consumes these values synchronously and returns a frontend-neutral
 /// [`PendingHandoff`].
 pub struct HandoffPrepareInput {
@@ -77,7 +95,6 @@ pub struct HandoffPrepareInput {
     controller: ModelHandle<BlocklistAIController>,
     context: ModelHandle<BlocklistAIContextModel>,
     current_working_directory: Option<String>,
-    snapshot_target: SnapshotUploadTarget,
     has_long_running_command: bool,
     launch: Option<PendingCloudLaunch>,
     transfer_pending_attachments: bool,
@@ -95,7 +112,6 @@ impl HandoffPrepareInput {
         history: ModelHandle<BlocklistAIHistoryModel>,
         controller: ModelHandle<BlocklistAIController>,
         context: ModelHandle<BlocklistAIContextModel>,
-        snapshot_target: SnapshotUploadTarget,
         entry_point: HandoffEntryPoint,
         surface: HandoffSurface,
     ) -> Self {
@@ -107,7 +123,6 @@ impl HandoffPrepareInput {
             controller,
             context,
             current_working_directory: None,
-            snapshot_target,
             has_long_running_command: false,
             launch: None,
             transfer_pending_attachments: true,
@@ -255,8 +270,8 @@ pub struct HandoffTargetMaterialization {
 /// One-shot frontend callback that materializes the destination handoff UI.
 ///
 /// Execution invokes it after the optional server conversation fork and before
-/// snapshot upload or cloud-run creation. Returning an error stops execution
-/// before the agent is spawned.
+/// cloud-run creation. Returning an error stops execution before the agent is
+/// spawned.
 pub type MaterializeHandoffTarget = Box<
     dyn FnOnce(
             HandoffTargetMaterialization,
@@ -273,7 +288,6 @@ pub type MaterializeHandoffTarget = Box<
 pub struct PendingHandoff {
     source_conversation: Option<AIConversation>,
     source_conversation_active: bool,
-    source_paths: Vec<StandardizedPath>,
     source_token: Option<String>,
     title: Option<String>,
     prompt: String,
@@ -287,7 +301,6 @@ pub struct PendingHandoff {
     model_selection_is_explicit: bool,
     model_is_cloud_runnable: bool,
     config: AgentConfigSnapshot,
-    snapshot_target: SnapshotUploadTarget,
     snapshot_disabled: bool,
     orchestration_handoff: Option<bool>,
 }
@@ -375,7 +388,7 @@ impl PendingHandoff {
 ///
 /// This is the synchronous first half of the lifecycle. It resolves and
 /// validates the source conversation, rejects active orchestration children or
-/// incompatible terminal state, captures snapshot paths and restoration data,
+/// incompatible terminal state, captures restoration data,
 /// cancels an active source response, verifies that an existing conversation
 /// can be forked, transfers pending attachments out of the source input, and
 /// resolves initial cloud configuration.
@@ -396,7 +409,6 @@ pub fn prepare_handoff(
         controller,
         context,
         current_working_directory,
-        snapshot_target,
         has_long_running_command,
         launch,
         transfer_pending_attachments,
@@ -469,27 +481,10 @@ pub fn prepare_handoff(
                 .is_empty())
         .then_some(true)
     });
-    let mut source_paths = source_conversation
+    let has_launch_directory = current_working_directory
         .as_ref()
-        .map(|conversation| {
-            let mut paths = extract_paths_from_conversation(conversation);
-            paths.extend(
-                descendant_conversation_ids_in_spawn_order(history.as_ref(ctx), conversation.id())
-                    .into_iter()
-                    .filter_map(|id| history.as_ref(ctx).conversation(&id))
-                    .filter(|conversation| conversation.status().is_done())
-                    .flat_map(extract_paths_from_conversation),
-            );
-            paths
-        })
-        .unwrap_or_default();
-    if let Some(cwd) = current_working_directory
-        && let Ok(path) = StandardizedPath::try_new(&cwd)
-        && !source_paths.contains(&path)
-    {
-        source_paths.push(path);
-    }
-    if source_conversation.is_none() && prompt.is_empty() && source_paths.is_empty() {
+        .is_some_and(|cwd| StandardizedPath::try_new(cwd).is_ok());
+    if source_conversation.is_none() && prompt.is_empty() && !has_launch_directory {
         return Err(HandoffPrepareError::EmptySourceAndPrompt);
     }
 
@@ -579,7 +574,6 @@ pub fn prepare_handoff(
     Ok(PendingHandoff {
         source_conversation,
         source_conversation_active,
-        source_paths,
         source_token,
         title,
         prompt,
@@ -593,7 +587,6 @@ pub fn prepare_handoff(
         model_selection_is_explicit: false,
         model_is_cloud_runnable,
         config,
-        snapshot_target,
         snapshot_disabled,
         orchestration_handoff,
     })
@@ -663,7 +656,7 @@ struct ForkedHandoff {
     forked_conversation_id: Option<String>,
 }
 
-/// State after snapshot upload has settled and spawn inputs are complete.
+/// State after workspace derivation, with spawn inputs complete.
 struct SnapshotSettledHandoff {
     spawn_ready: SpawnReadyHandoff,
     forked_conversation_id: Option<String>,
@@ -876,15 +869,13 @@ async fn fork_source_conversation(
     })
 }
 
-/// Uploads workspace state and converts the fork stage into spawn-ready data.
+/// Converts the fork stage into spawn-ready data.
 ///
-/// Snapshot upload failure is non-fatal: the returned stage records the
-/// failure and omits the token so execution can still create the cloud run.
+/// The spawn never carries a snapshot token. Workspace content is not derived.
 async fn prepare_snapshot_for_spawn(forked: ForkedHandoff) -> SnapshotSettledHandoff {
     let PendingHandoff {
         source_conversation: _,
         source_conversation_active,
-        source_paths,
         source_token: _,
         title,
         prompt,
@@ -898,22 +889,12 @@ async fn prepare_snapshot_for_spawn(forked: ForkedHandoff) -> SnapshotSettledHan
         model_selection_is_explicit: _,
         model_is_cloud_runnable: _,
         config,
-        snapshot_target,
         snapshot_disabled,
         orchestration_handoff,
     } = forked.pending;
-    let (workspace, snapshot_result) = upload_handoff_snapshot(source_paths, snapshot_target).await;
-    let derived_workspace_had_content =
-        !workspace.repos.is_empty() || !workspace.orphan_files.is_empty();
-    let (initial_snapshot_token, snapshot_failed) = match snapshot_result {
-        Ok(HandoffUploadResult::Uploaded(token)) => (Some(token), false),
-        Ok(HandoffUploadResult::EmptyWorkspace) => (None, false),
-        Err(error) => {
-            let _ = error;
-            log::warn!("Handoff snapshot upload failed; continuing without a snapshot");
-            (None, true)
-        }
-    };
+    let derived_workspace_had_content = false;
+    let initial_snapshot_token = None;
+    let snapshot_failed = false;
     SnapshotSettledHandoff {
         spawn_ready: SpawnReadyHandoff {
             prompt,

@@ -589,6 +589,7 @@ fn adjacent_orchestration_child_navigation_cycles_whole_tree_from_grandchild() {
     });
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn child_conversations_in_pill_order_returns_direct_children_only() {
     App::test((), |mut app| async move {
@@ -1219,6 +1220,7 @@ fn aggregated_status_prefers_blocked_over_waiting_for_events() {
     });
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn loaded_subtree_rollup_excludes_unloaded_descendants_from_the_count() {
     App::test((), |mut app| async move {
@@ -1254,6 +1256,7 @@ fn loaded_subtree_rollup_excludes_unloaded_descendants_from_the_count() {
     });
 }
 
+#[cfg(feature = "tui")]
 #[test]
 fn loaded_subtree_rollup_is_none_when_no_descendant_is_loaded() {
     App::test((), |mut app| async move {

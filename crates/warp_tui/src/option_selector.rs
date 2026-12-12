@@ -587,11 +587,6 @@ impl TuiOptionSelector {
             .flatten()
     }
 
-    #[cfg(test)]
-    pub(crate) fn search_field_for_test(&self) -> Option<ViewHandle<TuiEditorView>> {
-        self.search_field.clone()
-    }
-
     /// Moves focus and highlight to an item without confirming it.
     pub(crate) fn select_item_without_confirm(
         &mut self,

@@ -1,4 +1,3 @@
-use chrono::{TimeZone, Utc};
 use futures::executor::block_on;
 use itertools::Itertools;
 use mockito::{Matcher, Server};
@@ -6,13 +5,12 @@ use warp_server_client::base_client::CLOUD_AGENT_ID_HEADER;
 
 use super::super::ServerApi;
 use super::{
-    AgentMessageHeader, AgentRunEvent, AgentSource, AmbientAgentTaskState, Artifact,
-    ArtifactDownloadResponse, ArtifactType, CONNECTED_SELF_HOSTED_WORKERS_PATH,
-    ConnectedSelfHostedWorker, ExecutionLocation, ForkConversationResponse,
+    AgentRunEvent, AmbientAgentTaskState, Artifact, ArtifactDownloadResponse,
+    CONNECTED_SELF_HOSTED_WORKERS_PATH, ConnectedSelfHostedWorker, ForkConversationResponse,
     ListConnectedSelfHostedWorkersResponse, ListRunsResponse, PrepareAttachmentUploadsResponse,
-    ReadAgentMessageResponse, RunFollowupRequest, RunSortBy, RunSortOrder, SpawnAgentRequest,
-    TaskListFilter, UploadFieldValue, UserQueryMode, build_fork_conversation_url,
-    build_list_agent_runs_url, build_run_followup_url,
+    ReadAgentMessageResponse, RunFollowupRequest, SpawnAgentRequest, TaskListFilter,
+    UploadFieldValue, UserQueryMode, build_fork_conversation_url, build_list_agent_runs_url,
+    build_run_followup_url,
 };
 use crate::notebooks::NotebookId;
 use crate::server::server_api::presigned_upload::upload_to_target;
@@ -850,33 +848,6 @@ fn test_artifact_plan_serialize_deserialize_roundtrip() {
 }
 
 #[test]
-fn test_deserialize_agent_message_headers() {
-    let json = r#"[
-        {
-            "message_id": "message-1",
-            "sender_run_id": "run-1",
-            "subject": "Build finished",
-            "sent_at": "2026-04-09T20:00:00Z",
-            "delivered_at": "2026-04-09T20:01:00Z",
-            "read_at": null
-        }
-    ]"#;
-
-    let headers: Vec<AgentMessageHeader> = serde_json::from_str(json).unwrap();
-
-    assert_eq!(headers.len(), 1);
-    assert_eq!(headers[0].message_id, "message-1");
-    assert_eq!(headers[0].sender_run_id, "run-1");
-    assert_eq!(headers[0].subject, "Build finished");
-    assert_eq!(headers[0].sent_at, "2026-04-09T20:00:00Z");
-    assert_eq!(
-        headers[0].delivered_at.as_deref(),
-        Some("2026-04-09T20:01:00Z")
-    );
-    assert_eq!(headers[0].read_at, None);
-}
-
-#[test]
 fn test_deserialize_read_agent_message_response_with_timestamps() {
     let json = r#"{
         "message_id": "message-1",
@@ -1017,58 +988,6 @@ fn test_artifact_vec_serialize_deserialize_roundtrip() {
 fn build_list_agent_runs_url_empty_filter() {
     let url = build_list_agent_runs_url(10, &TaskListFilter::default());
     assert_eq!(url, "agent/runs?limit=10");
-}
-
-#[test]
-fn build_list_agent_runs_url_all_fields() {
-    let filter = TaskListFilter {
-        creator_uid: Some("user-uid".to_string()),
-        updated_after: Some(Utc.with_ymd_and_hms(2026, 4, 3, 12, 30, 0).unwrap()),
-        created_after: Some(Utc.with_ymd_and_hms(2026, 4, 1, 0, 0, 0).unwrap()),
-        created_before: Some(Utc.with_ymd_and_hms(2026, 4, 2, 0, 0, 0).unwrap()),
-        states: Some(vec![
-            AmbientAgentTaskState::Failed,
-            AmbientAgentTaskState::Error,
-        ]),
-        source: Some(AgentSource::AgentWebhook),
-        execution_location: Some(ExecutionLocation::Remote),
-        environment_id: Some("env-123".to_string()),
-        skill_spec: Some("owner/repo:SKILL.md".to_string()),
-        schedule_id: Some("sched-1".to_string()),
-        ancestor_run_id: Some("run-parent".to_string()),
-        config_name: Some("nightly".to_string()),
-        model_id: Some("claude-4-5".to_string()),
-        artifact_type: Some(ArtifactType::PullRequest),
-        search_query: Some("oz run".to_string()),
-        sort_by: Some(RunSortBy::CreatedAt),
-        sort_order: Some(RunSortOrder::Asc),
-        cursor: Some("abcd==".to_string()),
-    };
-
-    let url = build_list_agent_runs_url(42, &filter);
-    assert_eq!(
-        url,
-        "agent/runs?limit=42\
-         &creator=user-uid\
-         &updated_after=2026-04-03T12%3A30%3A00%2B00%3A00\
-         &created_after=2026-04-01T00%3A00%3A00%2B00%3A00\
-         &created_before=2026-04-02T00%3A00%3A00%2B00%3A00\
-         &state=FAILED\
-         &state=ERROR\
-         &source=API\
-         &execution_location=REMOTE\
-         &environment_id=env-123\
-         &skill_spec=owner%2Frepo%3ASKILL.md\
-         &schedule_id=sched-1\
-         &ancestor_run_id=run-parent\
-         &name=nightly\
-         &model_id=claude-4-5\
-         &artifact_type=PULL_REQUEST\
-         &q=oz%20run\
-         &sort_by=created_at\
-         &sort_order=asc\
-         &cursor=abcd%3D%3D"
-    );
 }
 
 #[test]

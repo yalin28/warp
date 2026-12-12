@@ -22,6 +22,7 @@ use crate::ai::agent::conversation::AIConversationId;
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) enum FinalizeReason {
     StoppedByAgent,
+    #[cfg(test)]
     RunEnded,
     LimitReached,
     FfmpegExited,
@@ -37,6 +38,7 @@ impl FinalizeReason {
     pub(crate) fn telemetry_key(self) -> &'static str {
         match self {
             FinalizeReason::StoppedByAgent => "agent_stopped",
+            #[cfg(test)]
             FinalizeReason::RunEnded => "run_ended",
             FinalizeReason::LimitReached => "limit_reached",
             FinalizeReason::FfmpegExited => "encoding_failed",
@@ -59,6 +61,7 @@ impl FinalizeReason {
                     "Recording stopped before the agent requested it".to_string()
                 }
             },
+            #[cfg(test)]
             FinalizeReason::RunEnded => {
                 "Finalized because the agent run ended without stopping the recording".to_string()
             }

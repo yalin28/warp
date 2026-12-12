@@ -16,10 +16,7 @@ use crate::ai::blocklist::orchestration_topology::{
 };
 use crate::features::FeatureFlag;
 use crate::terminal::TerminalModel;
-use crate::terminal::input::message_bar::{Message, MessageItem};
-use crate::terminal::input::slash_commands::SlashCommandTrigger;
-use crate::util::bindings::keybinding_name_to_keystroke;
-
+use crate::terminal::input::message_bar::Message;
 /// Error returned when entering the agent view fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum EnterAgentViewError {
@@ -77,20 +74,12 @@ enum PendingConfirmation {
         conversation_id: AIConversationId,
         expires_at: Instant,
     },
-    NewConversationKeybinding {
-        conversation_id: AIConversationId,
-        normalized_keystroke: String,
-        expires_at: Instant,
-    },
 }
 
 impl PendingConfirmation {
     fn message_id(&self) -> &'static str {
         match self {
             PendingConfirmation::Exit { .. } => EXIT_CONFIRMATION_MESSAGE_ID,
-            PendingConfirmation::NewConversationKeybinding { .. } => {
-                NEW_CONVERSATION_KEYBINDING_CONFIRMATION_MESSAGE_ID
-            }
         }
     }
 }
@@ -122,12 +111,6 @@ pub enum AgentViewEntryOrigin {
     SharedSessionSelection,
     /// Entered agent view due to a server-driven conversation split (StartNewConversation client action).
     AgentRequestedNewConversation,
-    /// Entered agent view via accepting a prompt suggestion.
-    AcceptedPromptSuggestion,
-    /// Entered agent view via accepting a unit test suggestion.
-    AcceptedUnitTestSuggestion,
-    /// Entered agent view via accepting a passive code diff.
-    AcceptedPassiveCodeDiff,
     /// Entered agent view by starting conversation with an inline code review submission.
     InlineCodeReview,
     /// Entered agent view through a cloud agent prompt.
@@ -139,12 +122,6 @@ pub enum AgentViewEntryOrigin {
     Cli,
     /// Entered agent view via the headless TUI frontend.
     Tui,
-    /// Entered agent view by adding an image (drag-and-drop or paste).
-    ImageAdded,
-    /// Entered agent view by executing a slash command that requires agent mode.
-    SlashCommand {
-        trigger: SlashCommandTrigger,
-    },
     SlashInit,
     CreateEnvironment,
     /// Entered agent view from the new-conversation keybinding.
@@ -153,13 +130,8 @@ pub enum AgentViewEntryOrigin {
     CodeReviewContext,
     /// Entered agent view from codex integration modal.
     CodexModal,
-    /// Entered agent view by selecting a conversation from the inline history menu.
-    InlineHistoryMenu,
     InlineConversationMenu,
     OnboardingCallout,
-    ConversationListView,
-    /// Entered agent view because the default session mode setting is Agent.
-    DefaultSessionMode,
 
     /// Entered agent view by long-running command.
     LongRunningCommand,
@@ -175,18 +147,11 @@ pub enum AgentViewEntryOrigin {
     /// or parent conversation in the same orchestration tree.
     OrchestrationPillBar,
 
-    /// Entered agent view after opening project from OS directory picker.
-    ProjectEntry,
-
     /// Entered agent view via a Linear "work on issue" deeplink.
     LinearDeepLink,
 
     /// Entered agent view by clearing the buffer (Cmd+K) while already in agent view.
     ClearBuffer,
-
-    /// Entered agent view via the "Jump to Latest Agent Message" command, which
-    /// returns to the most recent conversation from the terminal.
-    JumpToLatestAgentMessage,
 
     // The variants below actually correspond to callsites where the selected conversation is
     // updated, but don't actually correspond to entering the agent view. They exist so we can
@@ -194,7 +159,6 @@ pub enum AgentViewEntryOrigin {
     // that their callsites are actually gated on `AgentView` being disabled. Once `AgentView` is
     // launched, those callsites for updating the selected conversation will be removed along with
     // these variants.
-    ContinueConversationButton,
     ViewPassiveCodeDiffDetails,
     ResumeConversationButton,
 }
@@ -221,11 +185,7 @@ impl AgentViewEntryOrigin {
             AgentViewEntryOrigin::Input {
                 was_prompt_autodetected,
             } if *was_prompt_autodetected => AutoTriggerBehavior::Always,
-            AgentViewEntryOrigin::SlashCommand { trigger } if !trigger.is_keybinding() => {
-                AutoTriggerBehavior::Always
-            }
             AgentViewEntryOrigin::Cli => AutoTriggerBehavior::Always,
-            AgentViewEntryOrigin::AcceptedPromptSuggestion => AutoTriggerBehavior::Always,
             AgentViewEntryOrigin::LinearDeepLink => AutoTriggerBehavior::Never,
             _ => AutoTriggerBehavior::InAgentView,
         }
@@ -345,8 +305,6 @@ impl AgentViewState {
 }
 
 const EXIT_CONFIRMATION_MESSAGE_ID: &str = "exit_confirmation_message";
-const NEW_CONVERSATION_KEYBINDING_CONFIRMATION_MESSAGE_ID: &str =
-    "new_conversation_keybinding_confirmation_message";
 
 /// Controller responsible for managing and updating agent view state for a given terminal pane.
 ///
@@ -580,150 +538,6 @@ impl AgentViewController {
         )
     }
 
-    /// Decides whether a keybinding-triggered `/agent` or `/new` should proceed immediately.
-    ///
-    /// We only require a second press when the user is already in an active, non-empty
-    /// conversation. This protects against accidental conversation resets from muscle-memory
-    /// keypresses, while preserving single-step behavior for explicit typed/slash-menu execution.
-    pub fn should_start_new_conversation_for_keybinding(
-        &mut self,
-        keybinding_name: &str,
-        ctx: &mut ModelContext<Self>,
-    ) -> bool {
-        let Some(keystroke) = keybinding_name_to_keystroke(keybinding_name, ctx) else {
-            log::warn!(
-                "Expected keybinding for slash command {keybinding_name}, but none was found"
-            );
-            return true;
-        };
-
-        self.should_start_new_conversation_for_keystroke(keystroke, ctx)
-    }
-
-    /// Decides whether a keybinding-triggered new conversation should proceed immediately.
-    ///
-    /// We only require a second press when the user is already in an active, non-empty
-    /// conversation. This protects against accidental conversation resets from muscle-memory
-    /// keypresses, while preserving single-step behavior for explicit typed/slash-menu execution.
-    pub fn should_start_new_conversation_for_keystroke(
-        &mut self,
-        keystroke: Keystroke,
-        ctx: &mut ModelContext<Self>,
-    ) -> bool {
-        enum Decision {
-            StartNewConversation,
-            ArmConfirmation {
-                conversation_id: AIConversationId,
-                keystroke: Keystroke,
-                normalized_keystroke: String,
-            },
-        }
-
-        let decision = 'decision: {
-            let Some(conversation_id) = self.agent_view_state.active_conversation_id() else {
-                break 'decision Decision::StartNewConversation;
-            };
-
-            let Some(conversation) = BlocklistAIHistoryModel::handle(ctx)
-                .as_ref(ctx)
-                .conversation(&conversation_id)
-            else {
-                break 'decision Decision::StartNewConversation;
-            };
-
-            // Empty conversations have no user/agent history to lose, so no confirmation is needed.
-            if conversation.is_empty() {
-                break 'decision Decision::StartNewConversation;
-            }
-
-            let normalized_keystroke = keystroke.normalized();
-            if self.is_new_conversation_keybinding_confirmation_active_for(
-                conversation_id,
-                &normalized_keystroke,
-            ) {
-                break 'decision Decision::StartNewConversation;
-            }
-
-            break 'decision Decision::ArmConfirmation {
-                conversation_id,
-                keystroke,
-                normalized_keystroke,
-            };
-        };
-
-        match decision {
-            Decision::StartNewConversation => {
-                self.clear_new_conversation_keybinding_confirmation(ctx);
-                true
-            }
-            Decision::ArmConfirmation {
-                conversation_id,
-                keystroke,
-                normalized_keystroke,
-            } => {
-                self.set_new_conversation_keybinding_confirmation(
-                    conversation_id,
-                    keystroke,
-                    normalized_keystroke,
-                    ctx,
-                );
-                false
-            }
-        }
-    }
-
-    fn clear_new_conversation_keybinding_confirmation(&mut self, ctx: &mut ModelContext<Self>) {
-        if self
-            .pending_confirmation
-            .as_ref()
-            .is_some_and(|confirmation| {
-                matches!(
-                    confirmation,
-                    PendingConfirmation::NewConversationKeybinding { .. }
-                )
-            })
-        {
-            self.clear_pending_confirmation(ctx);
-        }
-    }
-
-    fn set_new_conversation_keybinding_confirmation(
-        &mut self,
-        conversation_id: AIConversationId,
-        keystroke: Keystroke,
-        normalized_keystroke: String,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.clear_new_conversation_keybinding_confirmation(ctx);
-
-        self.set_pending_confirmation(
-            PendingConfirmation::NewConversationKeybinding {
-                conversation_id,
-                normalized_keystroke,
-                expires_at: Instant::now() + ENTER_OR_EXIT_CONFIRMATION_WINDOW,
-            },
-            new_conversation_keybinding_confirmation_message(keystroke, ctx),
-            ctx,
-        );
-    }
-
-    fn is_new_conversation_keybinding_confirmation_active_for(
-        &self,
-        conversation_id: AIConversationId,
-        normalized_keystroke: &str,
-    ) -> bool {
-        matches!(
-            self.pending_confirmation.as_ref(),
-            Some(PendingConfirmation::NewConversationKeybinding {
-                conversation_id: pending_conversation_id,
-                normalized_keystroke: pending_keystroke,
-                expires_at,
-            }) if *pending_conversation_id == conversation_id
-                && pending_keystroke == normalized_keystroke
-                && *expires_at > Instant::now()
-        )
-    }
-
     /// Attempts to enter fullscreen agent view for the given conversation ID, creating a new
     /// conversation if none is provided.
     ///
@@ -920,7 +734,6 @@ impl AgentViewController {
         is_exit_before_new_entrance: bool,
         ctx: &mut ModelContext<Self>,
     ) {
-        self.clear_new_conversation_keybinding_confirmation(ctx);
         // Check if exiting agent view is allowed.
         if self.can_exit_agent_view().is_err() {
             return;
@@ -1074,16 +887,4 @@ fn exit_confirmation_message(
         MessageItem::text(text),
     ])
     .with_text_color(appearance.theme().ansi_fg_red())
-}
-
-fn new_conversation_keybinding_confirmation_message(
-    keystroke: Keystroke,
-    app: &AppContext,
-) -> Message {
-    let appearance = Appearance::handle(app).as_ref(app);
-    Message::new(vec![
-        MessageItem::keystroke(keystroke),
-        MessageItem::text("again to start new conversation"),
-    ])
-    .with_text_color(appearance.theme().ansi_fg_magenta())
 }

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use warpui::SingletonEntity;
 
 use super::editor::AgentToolbarEditorMode;
-use crate::context_chips::{ContextChipKind, agent_footer_available_chips, available_chips};
+use crate::context_chips::{ContextChipKind, available_chips};
 use crate::features::FeatureFlag;
 use crate::settings::{AISettings, CodeSettings};
 use crate::terminal::shared_session::SharedSessionStatus;
@@ -58,7 +58,6 @@ pub enum AgentToolbarItemKind {
 
     // Both
     FileExplorer,
-    VoiceInput,
     // Renamed from ImageAttach; alias preserves existing user toolbar configs.
     #[serde(alias = "ImageAttach")]
     FileAttach,
@@ -77,11 +76,9 @@ pub enum AgentToolbarItemKind {
 impl AgentToolbarItemKind {
     pub fn available_in(&self) -> ToolbarAvailability {
         match self {
-            Self::ContextChip(_)
-            | Self::VoiceInput
-            | Self::FileAttach
-            | Self::ShareSession
-            | Self::FileExplorer => ToolbarAvailability::Both,
+            Self::ContextChip(_) | Self::FileAttach | Self::ShareSession | Self::FileExplorer => {
+                ToolbarAvailability::Both
+            }
             Self::ModelSelector
             | Self::NLDToggle
             | Self::ContextWindowUsage
@@ -109,8 +106,7 @@ impl AgentToolbarItemKind {
             | Self::ModelSelector
             | Self::NLDToggle
             | Self::ContextWindowUsage
-            | Self::RichInput
-            | Self::VoiceInput => true,
+            | Self::RichInput => true,
         }
     }
 
@@ -119,7 +115,6 @@ impl AgentToolbarItemKind {
             Self::ContextChip(_) => "Context Chip",
             Self::ModelSelector => "Model Selector",
             Self::NLDToggle => "Autodetection",
-            Self::VoiceInput => "Voice Input",
             Self::FileAttach => "Attach File",
             Self::ContextWindowUsage => "Context Usage",
             Self::FileExplorer => "File Explorer",
@@ -136,7 +131,6 @@ impl AgentToolbarItemKind {
             Self::ContextChip(kind) => kind.udi_icon(),
             Self::ModelSelector => Some(Icon::Agent),
             Self::NLDToggle => Some(Icon::NLD),
-            Self::VoiceInput => Some(Icon::Microphone),
             Self::FileAttach => Some(Icon::Plus),
             Self::ContextWindowUsage => Some(Icon::ContextRemaining100),
             Self::FileExplorer => Some(Icon::FileCopy),
@@ -157,7 +151,7 @@ impl AgentToolbarItemKind {
             Self::ContextChip(
                 ContextChipKind::ShellGitBranch | ContextChipKind::GitBranchStatus,
             ) => true,
-            Self::ModelSelector | Self::VoiceInput | Self::FileAttach => true,
+            Self::ModelSelector | Self::FileAttach => true,
             Self::ContextChip(_)
             | Self::NLDToggle
             | Self::ContextWindowUsage
@@ -215,11 +209,7 @@ impl AgentToolbarItemKind {
 
     /// Default right-side items for the agent view footer.
     pub fn default_right() -> Vec<Self> {
-        let mut items = vec![
-            Self::ContextChip(ContextChipKind::AgentPlanAndTodoList),
-            Self::ContextWindowUsage,
-            Self::ModelSelector,
-        ];
+        let mut items = vec![Self::ContextWindowUsage, Self::ModelSelector];
         if FeatureFlag::CreatingSharedSessions.is_enabled()
             && FeatureFlag::HOARemoteControl.is_enabled()
         {
@@ -231,21 +221,19 @@ impl AgentToolbarItemKind {
         {
             items.push(Self::HandoffToCloud);
         }
-        items.push(Self::VoiceInput);
         items.push(Self::FileAttach);
         items
     }
 
     /// All items available for the agent view footer configurator.
     pub fn all_available() -> Vec<Self> {
-        let mut items: Vec<Self> = agent_footer_available_chips()
+        let mut items: Vec<Self> = available_chips()
             .into_iter()
             .map(Self::ContextChip)
             .collect();
         items.extend([
             Self::ModelSelector,
             Self::NLDToggle,
-            Self::VoiceInput,
             Self::FileAttach,
             Self::ContextWindowUsage,
             // Opt-in only: deliberately absent from `default_left`/`default_right`.
@@ -272,7 +260,6 @@ impl AgentToolbarItemKind {
     pub fn cli_default_left() -> Vec<Self> {
         let mut items = vec![
             Self::FileAttach,
-            Self::VoiceInput,
             Self::ContextChip(ContextChipKind::GitDiffStats),
         ];
         if FeatureFlag::CreatingSharedSessions.is_enabled()
@@ -306,7 +293,6 @@ impl AgentToolbarItemKind {
             Self::FileExplorer,
             Self::RichInput,
             Self::FileAttach,
-            Self::VoiceInput,
             Self::Settings,
         ]);
         if FeatureFlag::CreatingSharedSessions.is_enabled()

@@ -4,7 +4,7 @@ use url::Url;
 /// Actions that can be performed via the `warp://linear/...` deeplink.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LinearAction {
-    /// Open a new agent view tab to work on a Linear issue.
+    /// Open a local terminal tab from a Linear issue.
     WorkOnIssue,
 }
 

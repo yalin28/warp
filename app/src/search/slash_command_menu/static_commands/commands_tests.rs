@@ -121,7 +121,6 @@ fn api_keys_command_is_tui_only_and_has_no_arguments() {
         .find(|command| command.kind == SlashCommandKind::ApiKeys)
         .expect("expected /api-keys to be registered in TUI mode");
     assert_eq!(command, API_KEYS);
-    assert!(!command.auto_enter_ai_mode);
     assert_eq!(command.availability, Availability::AI_ENABLED);
     assert!(command.argument.is_none());
     assert_eq!(command.description, "View and manage API keys");
@@ -147,7 +146,6 @@ fn connect_grok_command_is_tui_only_and_has_no_arguments() {
     assert_eq!(command.name, "/connect-grok");
     assert_eq!(command.supported_surfaces, SlashCommandSurfaces::TuiOnly);
     assert_eq!(command.availability, Availability::AI_ENABLED);
-    assert!(!command.auto_enter_ai_mode);
     assert!(command.argument.is_none());
     assert_eq!(
         command.description,
@@ -170,7 +168,6 @@ fn manage_billing_command_is_always_available_only_in_tui_mode() {
     assert_eq!(command, MANAGE_BILLING);
     assert_eq!(command.availability, Availability::ALWAYS);
     assert_eq!(command.supported_surfaces, SlashCommandSurfaces::TuiOnly);
-    assert!(!command.auto_enter_ai_mode);
     assert!(command.argument.is_none());
     assert!(
         all_commands(settings::SettingsMode::Gui)
@@ -189,7 +186,6 @@ fn upgrade_command_is_always_available_only_in_tui_mode() {
     assert_eq!(command, UPGRADE);
     assert_eq!(command.availability, Availability::ALWAYS);
     assert_eq!(command.supported_surfaces, SlashCommandSurfaces::TuiOnly);
-    assert!(!command.auto_enter_ai_mode);
     assert!(command.argument.is_none());
     assert!(
         all_commands(settings::SettingsMode::Gui)
@@ -212,7 +208,6 @@ fn auto_approve_command_is_local_agent_action_without_arguments() {
 
     assert_eq!(command.description, "Toggle auto approve");
     assert_eq!(command.supported_surfaces.gui_icon_path(), None);
-    assert!(!command.auto_enter_ai_mode);
     assert_eq!(
         command.availability,
         Availability::AGENT_VIEW
@@ -244,7 +239,6 @@ fn statusline_command_is_always_available_only_in_tui_mode() {
     assert_eq!(command, STATUSLINE);
     assert_eq!(command.availability, Availability::ALWAYS);
     assert_eq!(command.supported_surfaces, SlashCommandSurfaces::TuiOnly);
-    assert!(!command.auto_enter_ai_mode);
     assert!(command.argument.is_none());
     assert!(
         all_commands(settings::SettingsMode::Gui)
@@ -262,7 +256,6 @@ fn reset_statusline_command_is_always_available_only_in_tui_mode() {
     assert_eq!(command, RESET_STATUSLINE);
     assert_eq!(command.availability, Availability::ALWAYS);
     assert_eq!(command.supported_surfaces, SlashCommandSurfaces::TuiOnly);
-    assert!(!command.auto_enter_ai_mode);
     assert!(command.argument.is_none());
     assert!(
         all_commands(settings::SettingsMode::Gui)
@@ -310,31 +303,6 @@ fn rename_tab_command_requires_argument() {
     assert_eq!(argument.hint_text, Some("<tab name>"));
 }
 
-#[test]
-fn rename_conversation_command_is_active_conversation_scoped_and_requires_argument() {
-    let command = COMMAND_REGISTRY
-        .get_command_with_name(RENAME_CONVERSATION.name)
-        .expect("expected /rename-conversation to be registered");
-    let argument = command
-        .argument
-        .as_ref()
-        .expect("expected /rename-conversation to require an argument");
-
-    assert_eq!(command.name, "/rename-conversation");
-    assert_eq!(
-        command.supported_surfaces.gui_icon_path(),
-        Some("bundled/svg/pencil-line.svg")
-    );
-    assert!(!command.auto_enter_ai_mode);
-    assert_eq!(
-        command.availability,
-        Availability::AGENT_VIEW | Availability::ACTIVE_CONVERSATION | Availability::AI_ENABLED,
-    );
-    assert!(!argument.is_optional);
-    assert!(!argument.should_execute_on_selection);
-    assert_eq!(argument.hint_text, Some("<new title>"));
-}
-
 #[cfg(not(target_family = "wasm"))]
 #[test]
 fn continue_locally_command_is_registered() {
@@ -347,7 +315,6 @@ fn continue_locally_command_is_registered() {
         command.supported_surfaces.gui_icon_path(),
         Some("bundled/svg/arrow-split.svg")
     );
-    assert!(command.auto_enter_ai_mode);
     assert_eq!(
         command.availability,
         Availability::AGENT_VIEW
@@ -457,7 +424,6 @@ fn copy_debugging_id_command_has_correct_registry_metadata() {
             icon_path: "bundled/svg/copy.svg"
         }
     );
-    assert!(!command.auto_enter_ai_mode);
     assert_eq!(command.availability, Availability::ACTIVE_CONVERSATION);
     assert!(command.argument.is_none());
     // Available when there is an active conversation.
@@ -493,7 +459,6 @@ fn clear_command_has_correct_registry_metadata() {
     assert_eq!(command.kind, SlashCommandKind::Clear);
     assert_eq!(command.supported_surfaces, SlashCommandSurfaces::TuiOnly);
     assert_eq!(command.supported_surfaces.gui_icon_path(), None);
-    assert!(!command.auto_enter_ai_mode);
     assert_eq!(
         command.availability,
         Availability::NO_LRC_CONTROL | Availability::AI_ENABLED | Availability::NOT_CLOUD_AGENT
@@ -543,7 +508,6 @@ fn natural_language_detection_command_is_ai_enabled_and_executes_immediately() {
         .find(|command| command.kind == SlashCommandKind::NaturalLanguageDetection)
         .expect("expected /natural-language-detection to be registered in TUI mode");
     assert_eq!(command.availability, Availability::AI_ENABLED);
-    assert!(!command.auto_enter_ai_mode);
     assert!(command.argument.is_none());
 }
 

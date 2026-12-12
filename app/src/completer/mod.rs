@@ -207,6 +207,58 @@ impl PathCompletionContext for SessionContext {
     }
 }
 
+// The pinned command signatures supply shell snippets for both generators and alias lookup.
+// New snippets must be reviewed before Lite runs them in response to typing.
+fn is_local_generator(command: &str) -> bool {
+    if let Some(alias) = command.strip_prefix("git config --get alias.") {
+        return !alias.is_empty()
+            && alias
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    }
+    if let Some(directory) = command
+        .strip_prefix(
+            "git --no-optional-locks ls-files -z --exclude-standard --others --modified -- '",
+        )
+        .and_then(|path| path.strip_suffix('\''))
+    {
+        return !directory.replace("'\\''", "").contains('\'');
+    }
+    matches!(
+        command,
+        "git --no-optional-locks branch --no-color --sort=-committerdate"
+            | "git --no-optional-locks branch -r --no-color --sort=-committerdate"
+            | "git --no-optional-locks tag --list --sort=-creatordate"
+            | "git --no-optional-locks log --oneline"
+            | "git --no-optional-locks worktree list --porcelain"
+            | "git --no-optional-locks config --get-regexp '^alias.'"
+            | "git --no-optional-locks stash list"
+            | "git --no-optional-locks diff --cached --name-only"
+            | "git --no-optional-locks diff --cached --diff-filter=AM --name-only -z"
+            | "git --no-optional-locks diff --diff-filter=AM --name-only -z"
+            | "git --no-optional-locks remote -v"
+            | "git --no-optional-locks ls-files"
+            | "git --no-optional-locks ls-files -z --exclude-standard --others --modified --directory --no-empty-directory"
+            | "git rev-list --all --oneline"
+            | "git config --get-regexp '.*'"
+            | "git branch --no-color"
+            | r#"git for-each-ref --format="%(refname:strip=3)" --sort="refname:strip=3" "refs/remotes/**""#
+            | r#"git for-each-ref --format="%(refname:strip=2)" "refs/remotes/**""#
+            | "cat $(npm prefix)/package.json"
+            | "cat [Mm]akefile"
+            | "cat ~/.ssh/known_hosts"
+            | "cargo metadata --no-deps --format-version 1"
+            | "cargo metadata --format-version 1"
+            | "cargo install --list"
+            | "rustc --print target-list"
+            | "tmux ls"
+            | "tmux lsc"
+            | "tmux lsp"
+            | "tmux lsw"
+            | "tmux lsb"
+    )
+}
+
 #[async_trait]
 impl GeneratorContext for SessionContext {
     async fn execute_command_at_pwd(
@@ -215,6 +267,16 @@ impl GeneratorContext for SessionContext {
         session_env_vars: Option<HashMap<String, String>>,
     ) -> Result<CommandOutput> {
         let mut env_vars = session_env_vars.unwrap_or_default();
+        if crate::warp_lite::is_active() {
+            anyhow::ensure!(
+                self.session.is_local() && is_local_generator(shell_command),
+                "Generator unavailable for local completion"
+            );
+            env_vars.insert("GIT_NO_LAZY_FETCH".into(), "1".into());
+            env_vars.insert("CARGO_NET_OFFLINE".into(), "true".into());
+            env_vars.insert("npm_config_offline".into(), "true".into());
+            env_vars.insert("npm_config_update_notifier".into(), "false".into());
+        }
         // We need to run the command with the PATH var set explicitly even if we have session env vars
         // because if the user opened Warp through a parent process that didn't have the PATH var set
         // (i.e. outside of a shell, for example opening the app via Finder),
@@ -336,11 +398,12 @@ impl SessionContext {
         current_working_directory: TypedPathBuf,
         #[allow(unused_variables)] ctx: &AppContext,
     ) -> Self {
-        let workflow_aliases = if FeatureFlag::WorkflowAliases.is_enabled() {
-            WorkflowAliases::as_ref(ctx).autocomplete_data(ctx)
-        } else {
-            Default::default()
-        };
+        let workflow_aliases =
+            if !crate::warp_lite::is_active() && FeatureFlag::WorkflowAliases.is_enabled() {
+                WorkflowAliases::as_ref(ctx).autocomplete_data(ctx)
+            } else {
+                Default::default()
+            };
 
         cfg_if::cfg_if! {
             if #[cfg(feature = "completions_v2")] {

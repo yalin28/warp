@@ -49,8 +49,6 @@ fn initialize_app(app: &mut App) {
     app.add_singleton_model(|_ctx| VimRegisters::new());
     app.add_singleton_model(|_| KeybindingChangedNotifier::mock());
     app.add_singleton_model(|_| AuthStateProvider::new_for_test());
-    #[cfg(feature = "voice_input")]
-    app.add_singleton_model(voice_input::VoiceInput::new);
 
     let team_client_mock = Arc::new(MockTeamClient::new());
     let workspace_client_mock = Arc::new(MockWorkspaceClient::new());
@@ -4366,7 +4364,7 @@ fn test_paste_clipboard_with_text_only_should_paste_text_normally() {
 }
 
 #[test]
-fn test_paste_clipboard_with_image_only_should_switch_to_agent_mode() {
+fn test_paste_clipboard_with_image_only_inserts_no_text() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
 
@@ -4382,7 +4380,6 @@ fn test_paste_clipboard_with_image_only_should_switch_to_agent_mode() {
             editor
         });
 
-        // Image-only clipboard - should switch to Agent Mode and attach image
         app.update(|ctx| {
             let png_image = warpui::clipboard::ImageData {
                 data: vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13], // PNG header + minimal data
@@ -4401,15 +4398,13 @@ fn test_paste_clipboard_with_image_only_should_switch_to_agent_mode() {
         editor.update(&mut app, |editor, ctx| {
             editor.paste(ctx);
             // Image-only clipboard should not paste any text to the buffer
-            // The image data should be processed separately via Agent Mode switching
             assert_eq!(editor.buffer_text(ctx), "");
-            // TODO: Add assertions for Agent Mode switch and image attachment
         });
     })
 }
 
 #[test]
-fn test_paste_clipboard_with_supported_image_and_text_should_handle_both() {
+fn test_paste_clipboard_with_supported_image_and_text_inserts_text() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
 
@@ -4443,11 +4438,7 @@ fn test_paste_clipboard_with_supported_image_and_text_should_handle_both() {
 
         editor.update(&mut app, |editor, ctx| {
             editor.paste(ctx);
-            // When clipboard contains both supported image and text, both should be handled:
-            // - Text content gets pasted to the buffer
-            // - Image triggers Agent Mode switch and attachment process
             assert_eq!(editor.buffer_text(ctx), "some descriptive text");
-            // TODO: Add assertions for Agent Mode switch and image attachment
         });
     })
 }
