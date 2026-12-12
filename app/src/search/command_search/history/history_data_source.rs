@@ -46,7 +46,8 @@ pub(crate) fn history_data_source_for_session(
     history_model: &terminal::History,
     app: &AppContext,
 ) -> AsyncSnapshotDataSource<HistorySnapshot, CommandSearchItemAction> {
-    let include_agent_commands = *AISettings::as_ref(app).include_agent_commands_in_history;
+    let include_agent_commands = !crate::warp_lite::is_active()
+        && *AISettings::as_ref(app).include_agent_commands_in_history;
     let commands: Arc<[Arc<HistoryEntry>]> = history_model
         .commands_shared(session_id)
         .unwrap_or_default()

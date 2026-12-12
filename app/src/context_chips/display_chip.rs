@@ -1705,6 +1705,10 @@ impl DisplayChip {
             .with_child(diff_stats_display)
             .finish();
 
+        if crate::warp_lite::is_active() && !self.is_in_agent_view {
+            return Some(content);
+        }
+
         let button = Container::new(content)
             .with_background(theme.surface_1())
             .with_border(Border::all(1.0).with_border_color(internal_colors::neutral_3(theme)))
@@ -2359,7 +2363,17 @@ pub(crate) fn render_udi_chip(config: UdiChipConfig, appearance: &Appearance) ->
         );
     }
 
-    let mut container = chip_container(content.finish(), config.border_override, appearance);
+    let mut container = if crate::warp_lite::is_active()
+        && !config.is_in_agent_view
+        && config.border_override.is_none()
+    {
+        Container::new(content.finish())
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(CHIP_CORNER_RADIUS)))
+            .with_vertical_padding(spacing::UDI_CHIP_VERTICAL_PADDING)
+            .with_horizontal_padding(2.)
+    } else {
+        chip_container(content.finish(), config.border_override, appearance)
+    };
     if config.hovered {
         container = container.with_background(appearance.theme().surface_2());
     }

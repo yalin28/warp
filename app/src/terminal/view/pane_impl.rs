@@ -3,8 +3,8 @@
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
 use warpui::elements::{
-    ConstrainedBox, CrossAxisAlignment, Flex, MainAxisAlignment, MainAxisSize, ParentElement,
-    Shrinkable,
+    Align, ConstrainedBox, CrossAxisAlignment, Expanded, Flex, MainAxisAlignment, MainAxisSize,
+    ParentElement, SavePosition, Shrinkable, Text,
 };
 use warpui::prelude::{ChildView, Container};
 use warpui::text_layout::ClipConfig;
@@ -16,7 +16,7 @@ use warpui::{
 
 use super::ambient_agent::is_cloud_agent_pre_first_exchange;
 use super::shared_session::adapter::Kind as SharedSessionKind;
-use super::{Event, PaneConfiguration, TerminalAction, TerminalViewState, Viewer};
+use super::{Event, PADDING_LEFT, PaneConfiguration, TerminalAction, TerminalViewState, Viewer};
 use crate::ai::agent::conversation::{
     AIConversation, ConversationStatus, ServerAIConversationMetadata,
 };
@@ -107,7 +107,7 @@ impl TerminalView {
     }
 
     pub fn refresh_pane_header(&mut self, ctx: &mut ViewContext<Self>) {
-        let is_active_session = self.is_active_session(ctx);
+        let is_active_session = !crate::warp_lite::is_active() && self.is_active_session(ctx);
         self.pane_configuration
             .update(ctx, move |pane_config, ctx| {
                 pane_config.set_show_active_pane_indicator(is_active_session, ctx);
@@ -499,6 +499,114 @@ impl TerminalView {
         }
     }
 
+    fn render_lite_header(
+        &self,
+        header_ctx: &view::HeaderRenderContext,
+        app: &AppContext,
+    ) -> Box<dyn Element> {
+        let appearance = Appearance::as_ref(app);
+        let theme = appearance.theme();
+        let shell = self
+            .active_session_shell_type(app)
+            .map_or("Terminal", |shell| shell.name());
+        let directory = self.display_working_directory(app).unwrap_or_default();
+        let mut row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_spacing(6.)
+            .with_child(
+                Text::new_inline(
+                    shell,
+                    appearance.ui_font_family(),
+                    appearance.ui_font_size(),
+                )
+                .with_color(theme.main_text_color(theme.background()).into())
+                .finish(),
+            )
+            .with_child(
+                Expanded::new(
+                    1.,
+                    Align::new(render_pane_header_title_text(
+                        directory,
+                        appearance,
+                        ClipConfig::start(),
+                    ))
+                    .left()
+                    .finish(),
+                )
+                .finish(),
+            );
+        let pane = self.split_pane_state(app);
+        if pane.is_focused() {
+            let mut add_button =
+                |icon,
+                 label: &'static str,
+                 position: &'static str,
+                 state,
+                 action: PaneHeaderAction<TerminalAction, TerminalAction>| {
+                    let builder = appearance.ui_builder().clone();
+                    let button = icon_button_with_color(
+                        appearance,
+                        icon,
+                        false,
+                        state,
+                        theme.sub_text_color(theme.background()),
+                    )
+                    .with_tooltip(move || {
+                        builder
+                            .tool_tip(crate::localization::text_owned(label))
+                            .build()
+                            .finish()
+                    })
+                    .build()
+                    .on_click(move |ctx, _, _| ctx.dispatch_typed_action(action.clone()))
+                    .finish();
+                    row.add_child(SavePosition::new(button, position).finish());
+                };
+            if !pane.is_maximized() {
+                add_button(
+                    icons::Icon::SplitRight,
+                    "Split pane right",
+                    "lite_split_right",
+                    self.mouse_states.split_right.clone(),
+                    PaneHeaderAction::CustomAction(TerminalAction::SplitRight(None)),
+                );
+                add_button(
+                    icons::Icon::SplitDown,
+                    "Split pane down",
+                    "lite_split_down",
+                    self.mouse_states.split_down.clone(),
+                    PaneHeaderAction::CustomAction(TerminalAction::SplitDown(None)),
+                );
+            }
+            if pane.is_in_split_pane() {
+                let (icon, label) = if pane.is_maximized() {
+                    (icons::Icon::Minimize, "Restore pane")
+                } else {
+                    (icons::Icon::Maximize, "Maximize pane")
+                };
+                add_button(
+                    icon,
+                    label,
+                    "lite_zoom_pane",
+                    self.mouse_states.maximize_pane.clone(),
+                    PaneHeaderAction::CustomAction(TerminalAction::ToggleMaximizePane),
+                );
+                add_button(
+                    icons::Icon::X,
+                    "Close pane",
+                    "lite_close_pane",
+                    header_ctx.close_button_mouse_state.clone(),
+                    PaneHeaderAction::Close,
+                );
+            }
+        }
+        Container::new(row.finish())
+            .with_padding_left(header_ctx.header_left_inset + *PADDING_LEFT)
+            .with_padding_right(2.)
+            .finish()
+    }
+
     fn render_terminal_pane_header(
         &self,
         header_ctx: &view::HeaderRenderContext,
@@ -577,20 +685,7 @@ impl BackingView for TerminalView {
         ctx: &AppContext,
     ) -> Vec<MenuItem<Self::PaneHeaderOverflowMenuAction>> {
         if crate::warp_lite::is_active() {
-            let mut items = vec![];
-            if self.split_pane_state(ctx).is_in_split_pane() {
-                let is_maximized = self.split_pane_state(ctx).is_maximized();
-                items.push(
-                    MenuItemFields::toggle_pane_action(is_maximized)
-                        .with_on_select_action(TerminalAction::ToggleMaximizePane)
-                        .with_key_shortcut_label(keybinding_name_to_display_string(
-                            TOGGLE_MAXIMIZE_PANE_BINDING_NAME,
-                            ctx,
-                        ))
-                        .into_item(),
-                );
-            }
-            return items;
+            return Vec::new();
         }
 
         let model = self.model.lock();
@@ -667,7 +762,7 @@ impl BackingView for TerminalView {
     }
 
     fn should_render_header(&self, app: &AppContext) -> bool {
-        if crate::warp_lite::is_active() && self.split_pane_state(app).is_in_split_pane() {
+        if crate::warp_lite::is_active() {
             return true;
         }
         let is_shared = self
@@ -688,6 +783,12 @@ impl BackingView for TerminalView {
         header_ctx: &view::HeaderRenderContext<'_>,
         app: &AppContext,
     ) -> view::HeaderContent {
+        if crate::warp_lite::is_active() {
+            return view::HeaderContent::Custom {
+                element: self.render_lite_header(header_ctx, app),
+                has_custom_draggable_behavior: false,
+            };
+        }
         view::HeaderContent::Custom {
             element: self.render_terminal_pane_header(header_ctx, app),
             // We wrap only the title row in the drag handler ourselves;

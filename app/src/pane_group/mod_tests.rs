@@ -16,8 +16,10 @@ use repo_metadata::watcher::DirectoryWatcher;
 use session_sharing_protocol::common::SessionId;
 use shared_session::permissions_manager::SessionPermissionsManager;
 use uuid::Uuid;
+use warp_core::channel::ChannelState;
 use warp_core::features::FeatureFlag;
 use warp_server_client::iap::IapManager;
+use warp_server_client::network_logging::NetworkLogModel;
 use warpui::platform::{WindowBounds, WindowStyle};
 use warpui::windowing::WindowManager;
 use warpui::windowing::state::ApplicationStage;
@@ -75,6 +77,7 @@ use crate::search::files::model::FileSearchModel;
 use crate::server::cloud_objects::listener::Listener;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::ids::ServerId;
+use crate::server::network_log_pane_manager::NetworkLogPaneManager;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::presigned_upload::HttpStatusError;
 use crate::server::sync_queue::SyncQueue;
@@ -114,6 +117,8 @@ fn initialize_app(app: &mut App) {
 fn initialize_app_with_history(app: &mut App, conversations: Vec<AgentConversation>) {
     initialize_settings_for_tests(app);
 
+    app.add_singleton_model(|_ctx| NetworkLogModel::default());
+    app.add_singleton_model(|_| NetworkLogPaneManager::default());
     app.add_singleton_model(|_ctx| ServerApiProvider::new_for_test());
     // Disabled (`None`) IapManager so shared-session viewer code that reads the
     // singleton doesn't panic in tests; it is an inert no-op.
@@ -2999,6 +3004,8 @@ fn test_update_session_visibility() {
 fn test_initial_widths_are_computed_correctly() {
     use launch_config::PaneTemplateType::*;
 
+    // Mockito must start its runtime before the app starts background tasks.
+    drop(ChannelState::mock_server());
     App::test((), |mut app| async move {
         initialize_app(&mut app);
 
@@ -3078,7 +3085,7 @@ fn test_initial_widths_are_computed_correctly() {
 
         let pane_group_width = window_width - 2.0 * workspace::WORKSPACE_PADDING;
         let pane_group_height =
-            window_height - workspace::TOTAL_TAB_BAR_HEIGHT - 2.0 * workspace::WORKSPACE_PADDING;
+            window_height - workspace::total_tab_bar_height() - 2.0 * workspace::WORKSPACE_PADDING;
 
         pane_group.read(&app, |pane_group, ctx| {
             // Make assertions about the expected widths of the various
@@ -3473,11 +3480,12 @@ fn test_close_pane_clears_transitively_shared_child_entry_on_non_undo_branch() {
 // Ensures that we always show the pane header for terminal panes, regardless of split state.
 #[test]
 fn test_terminal_pane_headers() {
+    // Mockito must start its runtime before the app starts background tasks.
+    drop(ChannelState::mock_server());
     App::test((), |mut app| async move {
         initialize_app(&mut app);
         let pane_group = mock_pane_group(&mut app, Default::default());
 
-        // There should be a single terminal pane to start and the pane header should not be shown.
         pane_group.read(&app, |pane_group, ctx| {
             assert_eq!(pane_group.pane_contents.len(), 1);
 

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::{Duration, Local};
 use settings::Setting;
 use warp_core::SessionId;
+use warp_core::features::FeatureFlag;
 use warpui::{App, AppContext, EntityId, SingletonEntity};
 
 use super::{UpArrowHistoryConfig, prompt_history_for_terminal_surface};
@@ -360,6 +361,13 @@ fn combined_history_respects_agent_command_setting() {
                     .collect::<Vec<_>>(),
                 vec!["user command", "agent command"]
             );
+        });
+
+        let _lite = FeatureFlag::WarpLite.override_enabled(true);
+        app.read(|ctx| {
+            let entries = combined_history(terminal_surface_id, session_id, true, ctx);
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].text(), "user command");
         });
     });
 }

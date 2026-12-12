@@ -162,130 +162,39 @@ impl Input {
             hoverable_input
         };
 
+        let mode = self.suggestions_mode_model.as_ref(app);
+        let positioner = self.inline_terminal_menu_positioner.as_ref(app);
+        let lite = crate::warp_lite::is_active();
+        let menu = if positioner.should_hide_inline_menu_for_pane_size(app) {
+            None
+        } else if mode.is_inline_history_menu() {
+            Some(ChildView::new(&self.inline_history_menu_view).finish())
+        } else if lite {
+            None
+        } else if mode.is_slash_commands() {
+            Some(ChildView::new(&self.inline_slash_commands_view).finish())
+        } else if mode.is_prompts_menu() {
+            Some(ChildView::new(&self.inline_prompts_menu_view).finish())
+        } else if mode.is_conversation_menu() {
+            Some(ChildView::new(&self.inline_conversation_menu_view).finish())
+        } else if FeatureFlag::ListSkills.is_enabled() && mode.is_skill_menu() {
+            Some(ChildView::new(&self.inline_skill_selector_view).finish())
+        } else if mode.is_repos_menu() {
+            Some(ChildView::new(&self.inline_repos_menu_view).finish())
+        } else {
+            None
+        };
+        let status = (!lite).then(|| ChildView::new(&self.agent_status_view).finish());
+        let children = match input_mode {
+            InputMode::PinnedToBottom => [menu, status, Some(input)],
+            InputMode::PinnedToTop => [Some(input), status, menu],
+            InputMode::Waterfall if positioner.should_render_inline_menu_below_input() => {
+                [status, Some(input), menu]
+            }
+            InputMode::Waterfall => [menu, status, Some(input)],
+        };
         let mut column = Flex::column();
-        let is_slash_commands = self.suggestions_mode_model.as_ref(app).is_slash_commands();
-        let is_conversation_menu = self
-            .suggestions_mode_model
-            .as_ref(app)
-            .is_conversation_menu();
-        let is_prompts_menu = self.suggestions_mode_model.as_ref(app).is_prompts_menu();
-        let is_skill_menu = self.suggestions_mode_model.as_ref(app).is_skill_menu();
-        let is_inline_history_menu = self
-            .suggestions_mode_model
-            .as_ref(app)
-            .is_inline_history_menu();
-        let is_repos_menu = self.suggestions_mode_model.as_ref(app).is_repos_menu();
-        let hide_menu = self
-            .inline_terminal_menu_positioner
-            .as_ref(app)
-            .should_hide_inline_menu_for_pane_size(app);
-        match input_mode {
-            InputMode::PinnedToBottom => {
-                column.add_children(
-                    [
-                        if hide_menu {
-                            None
-                        } else if is_slash_commands {
-                            Some(ChildView::new(&self.inline_slash_commands_view).finish())
-                        } else if is_prompts_menu {
-                            Some(ChildView::new(&self.inline_prompts_menu_view).finish())
-                        } else if is_conversation_menu {
-                            Some(ChildView::new(&self.inline_conversation_menu_view).finish())
-                        } else if FeatureFlag::ListSkills.is_enabled() && is_skill_menu {
-                            Some(ChildView::new(&self.inline_skill_selector_view).finish())
-                        } else if is_inline_history_menu {
-                            Some(ChildView::new(&self.inline_history_menu_view).finish())
-                        } else if is_repos_menu {
-                            Some(ChildView::new(&self.inline_repos_menu_view).finish())
-                        } else {
-                            None
-                        },
-                        Some(ChildView::new(&self.agent_status_view).finish()),
-                        Some(input),
-                    ]
-                    .into_iter()
-                    .flatten(),
-                );
-            }
-            InputMode::PinnedToTop => {
-                column.add_children(
-                    [
-                        Some(input),
-                        Some(ChildView::new(&self.agent_status_view).finish()),
-                        if hide_menu {
-                            None
-                        } else if is_slash_commands {
-                            Some(ChildView::new(&self.inline_slash_commands_view).finish())
-                        } else if is_prompts_menu {
-                            Some(ChildView::new(&self.inline_prompts_menu_view).finish())
-                        } else if is_conversation_menu {
-                            Some(ChildView::new(&self.inline_conversation_menu_view).finish())
-                        } else if FeatureFlag::ListSkills.is_enabled() && is_skill_menu {
-                            Some(ChildView::new(&self.inline_skill_selector_view).finish())
-                        } else if is_inline_history_menu {
-                            Some(ChildView::new(&self.inline_history_menu_view).finish())
-                        } else if is_repos_menu {
-                            Some(ChildView::new(&self.inline_repos_menu_view).finish())
-                        } else {
-                            None
-                        },
-                    ]
-                    .into_iter()
-                    .flatten(),
-                );
-            }
-            InputMode::Waterfall => {
-                let should_render_below = self
-                    .inline_terminal_menu_positioner
-                    .as_ref(app)
-                    .should_render_inline_menu_below_input();
-
-                if !hide_menu {
-                    if is_slash_commands && !should_render_below {
-                        column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
-                    } else if is_prompts_menu && !should_render_below {
-                        column.add_child(ChildView::new(&self.inline_prompts_menu_view).finish());
-                    } else if is_conversation_menu && !should_render_below {
-                        column.add_child(
-                            ChildView::new(&self.inline_conversation_menu_view).finish(),
-                        );
-                    } else if FeatureFlag::ListSkills.is_enabled()
-                        && is_skill_menu
-                        && !should_render_below
-                    {
-                        column.add_child(ChildView::new(&self.inline_skill_selector_view).finish());
-                    } else if is_inline_history_menu && !should_render_below {
-                        column.add_child(ChildView::new(&self.inline_history_menu_view).finish());
-                    } else if is_repos_menu && !should_render_below {
-                        column.add_child(ChildView::new(&self.inline_repos_menu_view).finish());
-                    }
-                }
-
-                column.add_children([ChildView::new(&self.agent_status_view).finish(), input]);
-
-                if !hide_menu {
-                    if is_slash_commands && should_render_below {
-                        column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
-                    } else if is_prompts_menu && should_render_below {
-                        column.add_child(ChildView::new(&self.inline_prompts_menu_view).finish());
-                    } else if is_conversation_menu && should_render_below {
-                        column.add_child(
-                            ChildView::new(&self.inline_conversation_menu_view).finish(),
-                        );
-                    } else if FeatureFlag::ListSkills.is_enabled()
-                        && is_skill_menu
-                        && should_render_below
-                    {
-                        column.add_child(ChildView::new(&self.inline_skill_selector_view).finish());
-                    } else if is_inline_history_menu && should_render_below {
-                        column.add_child(ChildView::new(&self.inline_history_menu_view).finish());
-                    } else if is_repos_menu && should_render_below {
-                        column.add_child(ChildView::new(&self.inline_repos_menu_view).finish());
-                    }
-                }
-            }
-        }
-
+        column.add_children(children.into_iter().flatten());
         SavePosition::new(column.finish(), &self.save_position_id()).finish()
     }
 }

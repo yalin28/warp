@@ -263,8 +263,8 @@ pub fn initialize_app(app: &mut App) {
     app.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
     app.add_singleton_model(AuthManager::new_for_test);
     app.add_singleton_model(LLMPreferences::new);
-    app.add_singleton_model(HarnessAvailabilityModel::new);
-    app.add_singleton_model(ConnectedSelfHostedWorkersModel::new);
+    app.add_singleton_model(|_| HarnessAvailabilityModel::default());
+    app.add_singleton_model(|_| ConnectedSelfHostedWorkersModel::default());
     app.add_singleton_model(SessionPermissionsManager::new);
     app.add_singleton_model(DirectoryWatcher::new);
     app.add_singleton_model(|_| DetectedRepositories::default());
@@ -649,6 +649,100 @@ fn select_first_command_line_of_block(
         );
         let selection = blocks.selection();
         assert!(selection.is_some());
+    });
+}
+
+#[test]
+fn lite_preserves_shell_prefixes_and_rejects_ai_mode_changes() {
+    App::test((), |mut app| async move {
+        let _lite = FeatureFlag::WarpLite.override_enabled(true);
+        initialize_app(&mut app);
+        let terminal = add_window_with_bootstrapped_terminal(&mut app, None, None).await;
+        let input = terminal.read(&app, |terminal, _| terminal.input().clone());
+
+        input.update(&mut app, |input, ctx| {
+            lock_input_to_ai(input, ctx);
+            input.ai_input_model.update(ctx, |model, ctx| {
+                model.set_input_type(InputType::AI, None, ctx);
+                assert!(!model.should_run_input_autodetection(ctx));
+            });
+            assert!(input.is_locked_in_shell_mode(ctx));
+            input.user_insert("#", ctx);
+            input.handle_command_search_closed("", &None, ctx);
+            assert_eq!(input.buffer_text(ctx), "#");
+        });
+
+        for command in [
+            "* 文件",
+            "! echo ok",
+            "/bin/echo 中文",
+            "/open file",
+            "@local",
+        ] {
+            input.update(&mut app, |input, ctx| {
+                input.clear_buffer_and_reset_undo_stack(ctx);
+                input.user_insert(command, ctx);
+                input.handle_action(&InputAction::ShowAiCommandSearch, ctx);
+            });
+            input.read(&app, |input, ctx| {
+                assert_eq!(input.buffer_text(ctx), command);
+                assert_eq!(input.input_type(ctx), InputType::Shell);
+                assert!(input.slash_command_model.as_ref(ctx).is_disabled());
+            });
+        }
+    });
+}
+
+#[test]
+fn lite_enter_continues_multiline_shell_input() {
+    App::test((), |mut app| async move {
+        let _lite = FeatureFlag::WarpLite.override_enabled(true);
+        initialize_app(&mut app);
+        let terminal = add_window_with_bootstrapped_terminal(&mut app, None, None).await;
+        let input = terminal.read(&app, |terminal, _| terminal.input().clone());
+        input.update(&mut app, |input, ctx| {
+            input.user_insert("echo 中文 \\", ctx);
+            input.input_enter(ctx);
+            input.user_insert("next", ctx);
+            assert_eq!(input.buffer_text(ctx), "echo 中文 \\\nnext");
+        });
+    });
+}
+
+#[test]
+fn lite_image_only_paste_preserves_selected_command() {
+    App::test((), |mut app| async move {
+        let _lite = FeatureFlag::WarpLite.override_enabled(true);
+        initialize_app(&mut app);
+        let terminal = add_window_with_bootstrapped_terminal(&mut app, None, None).await;
+        let input = terminal.read(&app, |terminal, _| terminal.input().clone());
+        input.update(&mut app, |input, ctx| {
+            input.user_insert("echo 中文", ctx);
+            input
+                .editor
+                .update(ctx, |editor, ctx| editor.select_all(ctx));
+            ctx.clipboard().write(ClipboardContent {
+                plain_text: String::new(),
+                paths: None,
+                html: None,
+                images: Some(vec![warpui::clipboard::ImageData {
+                    data: vec![137, 80, 78, 71, 13, 10, 26, 10],
+                    mime_type: "image/png".to_string(),
+                    filename: None,
+                }]),
+            });
+            input.process_paste_event(ctx);
+            assert_eq!(input.buffer_text(ctx), "echo 中文");
+            assert!(
+                input
+                    .ai_context_model
+                    .as_ref(ctx)
+                    .pending_images()
+                    .is_empty()
+            );
+            input.user_insert("pwd", ctx);
+            assert_eq!(input.buffer_text(ctx), "pwd");
+        });
     });
 }
 

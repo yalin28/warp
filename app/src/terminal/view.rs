@@ -2259,6 +2259,9 @@ struct TerminalViewMouseStates {
     jump_to_bottom_of_block_button: MouseStateHandle,
 
     parent_conversation_header_link: MouseStateHandle,
+    split_right: MouseStateHandle,
+    split_down: MouseStateHandle,
+    maximize_pane: MouseStateHandle,
 }
 
 /// The output a test-only dummy AI block should report, selecting which

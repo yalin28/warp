@@ -95,6 +95,7 @@ pub enum HarnessAvailabilityEvent {
     },
 }
 
+#[derive(Default)]
 pub struct HarnessAvailabilityModel {
     harnesses: Vec<HarnessAvailability>,
     auth_secrets: HashMap<Harness, AuthSecretFetchState>,
@@ -103,6 +104,9 @@ pub struct HarnessAvailabilityModel {
 
 impl HarnessAvailabilityModel {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
+        if crate::warp_lite::is_active() {
+            return Self::default();
+        }
         let harnesses = get_cached(ctx).unwrap_or_else(default_harnesses);
 
         ctx.subscribe_to_model(&NetworkStatus::handle(ctx), |me, _, event, ctx| {
@@ -334,6 +338,9 @@ impl HarnessAvailabilityModel {
     }
 
     pub fn refresh(&self, ctx: &mut ModelContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         // The endpoint queries `user`, which requires auth.
         if !AuthStateProvider::as_ref(ctx).get().is_logged_in() {
             return;

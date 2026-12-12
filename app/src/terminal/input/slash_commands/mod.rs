@@ -456,6 +456,10 @@ impl Input {
             });
         }
 
+        if crate::warp_lite::is_active() {
+            return false;
+        }
+
         // Safety net: commands whose availability requires AI should not execute when AI is
         // globally disabled. They're normally filtered out of the slash command menu, but this
         // protects keybinding-triggered execution where a bound key may still address the command.

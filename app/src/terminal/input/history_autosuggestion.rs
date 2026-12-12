@@ -87,8 +87,11 @@ pub fn get_reverse_chronological_potential_autosuggestions(
         .active_block_metadata
         .as_ref()
         .and_then(|block_metadata| block_metadata.current_working_directory());
+    let lite = crate::warp_lite::is_active();
     Some(find_potential_autosuggestions_from_history(
-        history_entries.into_iter(),
+        history_entries
+            .into_iter()
+            .filter(|entry| !lite || !entry.is_agent_executed),
         prefix,
         working_dir,
     ))

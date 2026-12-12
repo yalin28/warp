@@ -7285,7 +7285,7 @@ impl PaneGroup {
         // border.
         let window_bounds = window_bounds.contract(crate::workspace::WORKSPACE_PADDING);
 
-        let tab_bar_offset = vec2f(0.0, workspace::TOTAL_TAB_BAR_HEIGHT);
+        let tab_bar_offset = vec2f(0.0, workspace::total_tab_bar_height());
         RectF::new(
             window_bounds.origin() + tab_bar_offset,
             window_bounds.size() - tab_bar_offset,

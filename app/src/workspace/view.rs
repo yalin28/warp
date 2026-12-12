@@ -491,10 +491,17 @@ const MAX_FONT_SIZE: f32 = 25.0;
 /// The increment for increasing/decreasing the font size.
 const FONT_SIZE_INCREMENT: f32 = 1.0;
 
-pub const TAB_BAR_HEIGHT: f32 = 34.;
+fn tab_bar_height() -> f32 {
+    if crate::warp_lite::uses_capsule_tab_bar() {
+        42.
+    } else {
+        PANEL_HEADER_HEIGHT
+    }
+}
+
 /// Height for all panel headers (tab bar, warp drive, resource center, theme chooser, etc.).
 /// This ensures consistent header heights across all UI panels.
-pub const PANEL_HEADER_HEIGHT: f32 = TAB_BAR_HEIGHT;
+pub const PANEL_HEADER_HEIGHT: f32 = 34.;
 /// The hover area height for states where the tab bar is revealed on hover.
 const TAB_BAR_HOVER_HEIGHT: f32 = 12.;
 const TAB_BAR_PADDING_LEFT: f32 = 4.;
@@ -503,7 +510,9 @@ const TITLE_BAR_SEARCH_BAR_MAX_WIDTH: f32 = 320.;
 const TITLE_BAR_SEARCH_BAR_SLOT_PADDING: f32 = 8.;
 
 // The total height taken up by the tab bar, including its bottom border.
-pub const TOTAL_TAB_BAR_HEIGHT: f32 = TAB_BAR_HEIGHT + TAB_BAR_BORDER_HEIGHT;
+pub fn total_tab_bar_height() -> f32 {
+    tab_bar_height() + TAB_BAR_BORDER_HEIGHT
+}
 
 const TAB_BAR_ICON_PADDING: f32 = 4.;
 
@@ -5406,7 +5415,7 @@ impl Workspace {
                 .map(|position| {
                     position.lower_left().y() + NEW_SESSION_MENU_VERTICAL_BUTTON_OFFSET_Y
                 })
-                .unwrap_or_else(|| position.y().max(TOTAL_TAB_BAR_HEIGHT))
+                .unwrap_or_else(|| position.y().max(total_tab_bar_height()))
             }
             NewSessionMenuAnchor::AddTabButton(position)
             | NewSessionMenuAnchor::Pointer(position) => position.y(),
@@ -11327,7 +11336,7 @@ impl Workspace {
     /// Updates the titlebar height to match the scaled tab bar height.
     pub fn update_titlebar_height(&self, ctx: &mut ViewContext<Self>) {
         let zoom_factor = WindowSettings::as_ref(ctx).zoom_level.as_zoom_factor();
-        let scaled_tab_bar_height = (TOTAL_TAB_BAR_HEIGHT * zoom_factor) as f64;
+        let scaled_tab_bar_height = (total_tab_bar_height() * zoom_factor) as f64;
 
         if let Some(platform_window) = ctx.windows().platform_window(ctx.window_id()) {
             platform_window
@@ -16146,7 +16155,11 @@ impl Workspace {
                         Shrinkable::new(
                             1.,
                             Text::new_inline(
-                                "Search sessions, agents, files...",
+                                if crate::warp_lite::is_active() {
+                                    crate::localization::text_owned("Command Palette")
+                                } else {
+                                    "Search sessions, agents, files...".to_owned()
+                                },
                                 appearance.ui_font_family(),
                                 14.,
                             )
@@ -16542,9 +16555,30 @@ impl Workspace {
             );
         }
 
-        let is_online = NetworkStatus::as_ref(ctx).is_online();
-
-        if !is_online {
+        let lite = crate::warp_lite::is_active();
+        if lite
+            && !(FeatureFlag::VerticalTabs.is_enabled()
+                && *TabSettings::as_ref(ctx).use_vertical_tabs)
+        {
+            target.add_child(
+                self.render_tab_bar_icon_button(
+                    appearance,
+                    icons::Icon::Search,
+                    &self.mouse_states.title_bar_search_bar,
+                    WorkspaceAction::OpenPalette {
+                        mode: PaletteMode::Command,
+                        source: PaletteSource::TitleBarSearchBar,
+                        query: None,
+                    },
+                    crate::localization::text_owned("Command Palette"),
+                    None,
+                    false,
+                    false,
+                )
+                .finish(),
+            );
+        }
+        if !lite && !NetworkStatus::as_ref(ctx).is_online() {
             target.add_child(
                 Container::new(self.render_offline_button(appearance))
                     .with_margin_right(4.)
@@ -16558,7 +16592,7 @@ impl Workspace {
             }
         }
 
-        if FeatureFlag::AvatarInTabBar.is_enabled() {
+        if !lite && FeatureFlag::AvatarInTabBar.is_enabled() {
             target.add_child(
                 Container::new(self.render_avatar_button(appearance, ctx))
                     .with_margin_left(TAB_BAR_PADDING_LEFT)
@@ -16624,11 +16658,15 @@ impl Workspace {
             )
             .finish(),
         )
-        .with_height(TAB_BAR_HEIGHT)
+        .with_height(tab_bar_height())
         .finish();
 
-        let tab_bar_border =
-            Border::bottom(TAB_BAR_BORDER_HEIGHT).with_border_fill(appearance.theme().outline());
+        let bar_color = if crate::warp_lite::uses_capsule_tab_bar() {
+            appearance.theme().surface_1()
+        } else {
+            appearance.theme().outline()
+        };
+        let tab_bar_border = Border::bottom(TAB_BAR_BORDER_HEIGHT).with_border_fill(bar_color);
 
         let tab_bar_element = Container::new(
             EventHandler::new(Clipped::new(self.render_tab_bar_hoverable(bar_contents)).finish())
@@ -16642,7 +16680,12 @@ impl Workspace {
                 })
                 .finish(),
         )
-        .with_border(tab_bar_border)
+        .with_border(tab_bar_border);
+        let tab_bar_element = if crate::warp_lite::uses_capsule_tab_bar() {
+            tab_bar_element.with_background(bar_color)
+        } else {
+            tab_bar_element
+        }
         .finish();
 
         let dimming_color = appearance.theme().background().into();
@@ -16650,7 +16693,7 @@ impl Workspace {
             WindowFocusDimming::apply_panel_header_dimming(
                 tab_bar_element,
                 self.mouse_states.header_dimming.clone(),
-                TAB_BAR_HEIGHT,
+                tab_bar_height(),
                 dimming_color,
                 self.window_id,
                 ctx,
@@ -17666,7 +17709,7 @@ impl Workspace {
         {
             col.add_child(
                 ConstrainedBox::new(Empty::new().finish())
-                    .with_height(TAB_BAR_HEIGHT)
+                    .with_height(tab_bar_height())
                     .finish(),
             );
             contents = Container::new(contents)
@@ -22650,7 +22693,7 @@ impl Workspace {
             // No rect laid out yet (first frame); fall back to the horizontal
             // bar's hardcoded height.
             let drag_y = position.min_y();
-            !(-DETACH_SENSITIVITY..=TAB_BAR_HEIGHT + DETACH_SENSITIVITY).contains(&drag_y)
+            !(-DETACH_SENSITIVITY..=tab_bar_height() + DETACH_SENSITIVITY).contains(&drag_y)
         } else {
             rects.into_iter().all(|rect| {
                 let is_vertical = rect.height() > rect.width();

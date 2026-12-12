@@ -956,9 +956,6 @@ impl BlockList {
             cursor.slice(&BlockIndex(self.blocks.len()), SeekBias::Left)
         };
 
-        // If the active block is visible, insert the gap _after_ the block.
-        // If the active block is hidden, insert the gap _before_ the active block so the next
-        // visible content is after the gap.
         let gap_height = if let Some(height) = self.next_gap_height() {
             height
         } else {
@@ -971,10 +968,11 @@ impl BlockList {
         };
 
         let gap = BlockHeightItem::Gap(gap_height.into());
-        let transcript_scope = self.transcript_scope;
-        let active_block_height = self.active_block_mut().height(&transcript_scope).into();
+        let active_block_height = self.active_block().height(&self.transcript_scope).into();
 
-        if active_block_height > BlockHeight::zero() {
+        // The shell's clear hook can arrive before the executing block has a visible height.
+        // Keep that command above the gap, but leave an idle prompt below it for Ctrl-L.
+        if active_block_height > BlockHeight::zero() || self.active_block().is_executing() {
             self.block_heights
                 .push(BlockHeightItem::Block(active_block_height));
             self.block_heights.push(gap);

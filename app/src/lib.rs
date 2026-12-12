@@ -2415,7 +2415,9 @@ pub(crate) fn initialize_app(
     });
     ctx.add_singleton_model(move |_| persistence_writer);
 
-    ctx.add_singleton_model(input_classifier::InputClassifierModel::new);
+    if !FeatureFlag::WarpLite.is_enabled() {
+        ctx.add_singleton_model(input_classifier::InputClassifierModel::new);
+    }
 
     ctx.add_singleton_model(move |_| IgnoredSuggestionsModel::new(persisted_ignored_suggestions));
 

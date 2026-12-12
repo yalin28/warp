@@ -4847,6 +4847,10 @@ impl Input {
     }
 
     fn open_slash_commands_menu(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
+
         // Don't open menu if there's a long-running command — unless the CLI agent
         // rich input is open (the CLI agent itself is the long-running command).
         let is_cli_agent_input =
@@ -4868,6 +4872,10 @@ impl Input {
     }
 
     fn toggle_legacy_slash_commands_menu(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
+
         let is_slash_menu_open = self.suggestions_mode_model.as_ref(ctx).is_slash_commands();
 
         if is_slash_menu_open {
@@ -5965,6 +5973,10 @@ impl Input {
     }
 
     pub fn update_image_context_options(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
+
         let ai_input_model = self.ai_input_model.as_ref(ctx);
 
         let llm_prefs = LLMPreferences::as_ref(ctx);
@@ -6688,6 +6700,10 @@ impl Input {
     }
 
     pub fn set_zero_state_hint_text(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
+
         let slash_command_hint_prefixes = COMMAND_REGISTRY
             .all_commands()
             .filter(|command| {
@@ -7226,20 +7242,14 @@ impl Input {
             .active_block_mut()
             .set_home_dir(home_dir);
 
-        let env_var_collection_id = self.env_var_collection_state.selected_env_vars;
-        self.model
-            .lock()
-            .block_list_mut()
-            .active_block_mut()
-            .set_cloud_env_var_state(env_var_collection_id);
-
-        // Record whether NLD was overridden (input type manually locked) at submission time.
-        let nld_overridden = self.ai_input_model.as_ref(ctx).is_input_type_locked();
-        self.model
-            .lock()
-            .block_list_mut()
-            .active_block_mut()
-            .set_nld_overridden(nld_overridden);
+        if !crate::warp_lite::is_active() {
+            let env_var_collection_id = self.env_var_collection_state.selected_env_vars;
+            let nld_overridden = self.ai_input_model.as_ref(ctx).is_input_type_locked();
+            let mut model = self.model.lock();
+            let block = model.block_list_mut().active_block_mut();
+            block.set_cloud_env_var_state(env_var_collection_id);
+            block.set_nld_overridden(nld_overridden);
+        }
 
         let did_execute: bool;
         if self
@@ -8681,7 +8691,9 @@ impl Input {
                 && !query_when_closed.trim().is_empty();
         let was_triggered_by_hashtag = self.buffer_text(ctx).trim() == AI_COMMAND_SEARCH_TRIGGER;
 
-        if (is_command_search_empty || was_non_empty_ai_command_search) && was_triggered_by_hashtag
+        if !crate::warp_lite::is_active()
+            && (is_command_search_empty || was_non_empty_ai_command_search)
+            && was_triggered_by_hashtag
         {
             self.editor().update(ctx, |editor, ctx| {
                 editor.clear_buffer(ctx);
@@ -9321,8 +9333,9 @@ impl Input {
             .get_ignored_suggestions_for_type(SuggestionType::ShellCommand);
         #[cfg(feature = "local_fs")]
         let conn = self.conn.clone();
-        // Resolve the last completed block's lazily-computed fields now, synchronously, since the
-        // spawned future below doesn't have access to the terminal model to resolve them later.
+        #[cfg(feature = "local_fs")]
+        let lite = crate::warp_lite::is_active();
+        // Resolve lazily-computed fields before spawning the future without the terminal model.
         #[cfg(feature = "local_fs")]
         let last_user_block_completed_data =
             completer_data
@@ -9370,6 +9383,11 @@ impl Input {
                             let mut history_next_command_counts = counter::Counter::<String>::new();
                             // Find the most likely next command after a similar context, out of those that have a matching prefix and aren't ignored.
                             for history_context in &similar_history_contexts {
+                                if lite
+                                    && history_context.next_command.is_agent_executed == Some(true)
+                                {
+                                    continue;
+                                }
                                 if history_context
                                     .next_command
                                     .command
@@ -10954,6 +10972,9 @@ impl Input {
         let clipboard_content_str = self
             .editor
             .read(ctx, |editor, _| editor.clipboard_text_content(content));
+        if clipboard_content_str.is_empty() {
+            return;
+        }
         self.editor.update(ctx, |editor, ctx| {
             editor.user_initiated_insert(
                 &clipboard_content_str,
@@ -10965,6 +10986,10 @@ impl Input {
 
     /// Check if we can attach on filepaths paste or drag-drop
     fn can_attach_on_filepaths_paste_or_dragdrop(&self, ctx: &mut ViewContext<Self>) -> bool {
+        if crate::warp_lite::is_active() {
+            return false;
+        }
+
         // Shared session viewers cannot attach images unless in cloud mode
         // with the CloudModeImageContext feature enabled.
         let is_viewer = self.model.lock().shared_session_status().is_viewer();
@@ -11764,6 +11789,11 @@ impl Input {
         };
 
         let completion_session = completion_context.session.clone();
+        let original_directory = self
+            .active_block_metadata
+            .as_ref()
+            .and_then(BlockMetadata::current_working_directory)
+            .map(str::to_owned);
 
         let abort_handle = ctx
             .spawn_abortable(
@@ -11810,7 +11840,17 @@ impl Input {
 
                     (suggestions, completions_trigger, editor_snapshot)
                 },
-                |input, (suggestions, completions_trigger, editor_model), ctx| {
+                move |input, (suggestions, completions_trigger, editor_model), ctx| {
+                    if input.active_block_session_id() != Some(session_id)
+                        || input
+                            .active_block_metadata
+                            .as_ref()
+                            .and_then(BlockMetadata::current_working_directory)
+                            != original_directory.as_deref()
+                        || !input.is_pane_focused(ctx)
+                    {
+                        return;
+                    }
                     input.handle_completion_suggestions_results(
                         suggestions,
                         completions_trigger,
@@ -12702,6 +12742,21 @@ impl Input {
         });
     }
 
+    fn submit_shell_command(&mut self, ctx: &mut ViewContext<Self>) -> bool {
+        let command = self.get_command(ctx);
+        if !self.try_execute_command(&command, ctx) {
+            return false;
+        }
+        self.emit_input_buffer_submitted_telemetry(ctx);
+
+        if SyncedInputState::as_ref(ctx).is_syncing_any_inputs(ctx.window_id()) {
+            ctx.emit(Event::SyncInput(SyncInputType::RanCommand));
+        }
+
+        self.model.lock().set_is_input_dirty(false);
+        true
+    }
+
     /// Handles the user's 'Enter' keypress.
     ///
     /// Depending on input state, this method may either execute a command, accept an input
@@ -12710,6 +12765,22 @@ impl Input {
     /// is an active and long running command; in such a state, the enter keypress should be
     /// handled by the ongoing process corresponding to the active/long running command.
     pub(crate) fn input_enter(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            ctx.emit(Event::Enter);
+            if self.should_insert_newline_on_enter(ctx) {
+                self.editor.update(ctx, |editor, ctx| {
+                    editor.user_initiated_insert("\n", PlainTextEditorViewAction::NewLine, ctx)
+                });
+            } else if self.should_enter_accept_completion_suggestion(ctx) {
+                self.input_suggestions.update(ctx, |suggestions, ctx| {
+                    suggestions.confirm(ctx);
+                });
+            } else {
+                self.submit_shell_command(ctx);
+            }
+            return;
+        }
+
         if CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id) {
             // If the @ context menu is open, Enter selects the highlighted item
             // instead of submitting the CLI agent input.
@@ -12920,11 +12991,7 @@ impl Input {
             || self.maybe_handle_enter_for_slash_command(ctx)
         {
             return;
-        } else if matches!(
-            self.suggestions_mode_model.as_ref(ctx).mode(),
-            InputSuggestionsMode::CompletionSuggestions { .. }
-        ) && self.should_enter_accept_completion_suggestion(ctx)
-        {
+        } else if self.should_enter_accept_completion_suggestion(ctx) {
             self.input_suggestions.update(ctx, |suggestions, ctx| {
                 suggestions.confirm(ctx);
             })
@@ -12982,11 +13049,9 @@ impl Input {
                 }
             }
 
-            let command = self.get_command(ctx);
-            if !self.try_execute_command(&command, ctx) {
+            if !self.submit_shell_command(ctx) {
                 return;
             }
-            self.emit_input_buffer_submitted_telemetry(ctx);
 
             if FeatureFlag::AgentMode.is_enabled()
                 && AISettings::as_ref(ctx).is_ai_autodetection_enabled(ctx)
@@ -13026,12 +13091,6 @@ impl Input {
             self.ai_input_model.update(ctx, |model, ctx| {
                 model.handle_input_buffer_submitted(ctx);
             });
-
-            if SyncedInputState::as_ref(ctx).is_syncing_any_inputs(ctx.window_id()) {
-                ctx.emit(Event::SyncInput(SyncInputType::RanCommand));
-            }
-
-            self.model.lock().set_is_input_dirty(false);
         }
 
         AISettings::handle(ctx).update(ctx, |ai_settings, ctx| {
@@ -13044,7 +13103,8 @@ impl Input {
     /// Submits the rich-input buffer on Ctrl+Enter when `submit_on_ctrl_enter` is enabled;
     /// otherwise emits [`Event::CtrlEnter`]. Exposed `pub(crate)` for unit tests.
     pub(crate) fn input_ctrl_enter(&mut self, ctx: &mut ViewContext<Self>) {
-        if CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id)
+        if !crate::warp_lite::is_active()
+            && CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id)
             && *AISettings::as_ref(ctx).submit_on_ctrl_enter
         {
             self.emit_submit_cli_agent_input(ctx);
@@ -13069,6 +13129,11 @@ impl Input {
     }
 
     fn input_cmd_enter(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            ctx.emit(Event::UnhandledCmdEnter);
+            return;
+        }
+
         // NaturalLanguageCommandSearch has its own `cmd+enter` behaviour, not expected to execute here
         let mode = self.suggestions_mode_model.as_ref(ctx).mode().clone();
         match &mode {
@@ -14830,6 +14895,9 @@ impl Input {
         input_mode: InputMode,
         is_compact_mode: bool,
     ) -> Option<Box<dyn Element>> {
+        if crate::warp_lite::is_active() {
+            return None;
+        }
         if let Some(prompt_suggestions_banner_state) = &self.prompt_suggestions_banner_state {
             if prompt_suggestions_banner_state.should_hide {
                 return None;
@@ -15071,6 +15139,10 @@ impl Input {
     /// inserting a leading #, which is the trigger when typed manually by the
     /// user).
     fn show_ai_command_search(&mut self, ctx: &mut ViewContext<Input>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
+
         // Should not show ai command search for read-only viewers
         if self.model.lock().shared_session_status().is_reader() {
             return;
@@ -15551,6 +15623,14 @@ impl View for Input {
     }
 
     fn render(&self, app: &AppContext) -> Box<dyn Element> {
+        if crate::warp_lite::is_active() {
+            let use_ps1 = should_render_ps1_prompt(&self.model.lock(), app);
+            return if use_ps1 {
+                self.render_classic_input(app)
+            } else {
+                self.render_terminal_input(app)
+            };
+        }
         if CLIAgentSessionsModel::as_ref(app).is_input_open(self.terminal_view_id) {
             return self.render_cli_agent_input(app);
         }
