@@ -618,3 +618,29 @@ fn category_header_with_trailing_element_and_no_subtitle_does_not_panic_flex_lay
         });
     });
 }
+
+#[test]
+fn local_privacy_search_filters_rows_and_restores_them() {
+    App::test((), |mut app| async move {
+        app.update(|ctx| {
+            let mut page = PrivacyPageView::local_page();
+            for query in ["history", "本地 历史", "secret redaction", "正则表达式"] {
+                assert!(page.update_filter(query, ctx).is_truthy(), "{query}");
+                assert_eq!(visible_widget_count(&page), 1, "{query}");
+            }
+            for query in [
+                "telemetry",
+                "cloud",
+                "crash reports",
+                "account",
+                "conversation",
+                "upload",
+            ] {
+                assert!(!page.update_filter(query, ctx).is_truthy(), "{query}");
+                assert_eq!(visible_widget_count(&page), 0, "{query}");
+            }
+            page.update_filter("", ctx);
+            assert_eq!(visible_widget_count(&page), 2);
+        });
+    });
+}

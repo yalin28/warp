@@ -172,6 +172,7 @@ pub type PinnedHeaderBuilder = dyn Fn(&AppContext) -> Box<dyn Element>;
 #[derive(Clone)]
 pub enum MenuItemLabel {
     Text(String),
+    Literal(String),
     // A label that can take up multiple lines. Doesn't support submenus yet.
     MultilineText {
         label: String,
@@ -201,6 +202,7 @@ pub enum MenuItemLabel {
 impl std::fmt::Debug for MenuItemLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Literal(label) => f.debug_tuple("Literal").field(label).finish(),
             Self::Text(arg0) => f.debug_tuple("Text").field(arg0).finish(),
             Self::MultilineText { label, max_lines } => f
                 .debug_struct("MultilineText")
@@ -247,7 +249,7 @@ impl Default for MenuItemLabel {
 impl MenuItemLabel {
     fn label(&self) -> Option<&str> {
         match self {
-            Self::Text(label) => Some(label),
+            Self::Text(label) | Self::Literal(label) => Some(label),
             Self::MultilineText { label, .. } => Some(label),
             Self::StackedText { primary_text, .. } => Some(primary_text),
             Self::Custom { label, .. } => label.as_deref(),
@@ -272,11 +274,15 @@ impl MenuItemLabel {
         app: &AppContext,
     ) -> Box<dyn Element> {
         match self {
-            Self::Text(label) => {
-                let mut text =
-                    Text::new_inline(localization::text_owned(label), font_family, font_size)
-                        .with_color(primary_color.into())
-                        .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE);
+            Self::Text(label) | Self::Literal(label) => {
+                let display = if matches!(self, Self::Literal(_)) {
+                    label.clone()
+                } else {
+                    localization::text_owned(label)
+                };
+                let mut text = Text::new_inline(display, font_family, font_size)
+                    .with_color(primary_color.into())
+                    .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE);
                 if let Some(config) = clip_config {
                     text = text.with_clip(config).soft_wrap(false);
                 }
@@ -354,30 +360,26 @@ impl MenuItemLabel {
 
                 // Add primary text
                 column.add_child(
-                    Text::new_inline(
-                        localization::text_owned(primary_text),
-                        font_family,
-                        font_size,
-                    )
-                    .with_color(primary_color.into())
-                    .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE)
-                    .finish(),
-                );
-
-                // Add secondary text with spacing
-                column.add_child(
-                    Container::new(
-                        Text::new_inline(
-                            localization::text_owned(secondary_text),
-                            font_family,
-                            font_size * SECONDARY_TEXT_RATIO,
-                        )
-                        .with_color(secondary_color.into())
+                    Text::new_inline(primary_text.clone(), font_family, font_size)
+                        .with_color(primary_color.into())
                         .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE)
                         .finish(),
-                    )
-                    .with_margin_top(2.)
-                    .finish(),
+                );
+
+                let mut secondary = Text::new_inline(
+                    secondary_text.clone(),
+                    font_family,
+                    font_size * SECONDARY_TEXT_RATIO,
+                )
+                .with_color(secondary_color.into())
+                .autosize_text(MINIMUM_MENU_ITEM_FONT_SIZE);
+                if let Some(config) = clip_config {
+                    secondary = secondary.with_clip(config).soft_wrap(false);
+                }
+                column.add_child(
+                    Container::new(secondary.finish())
+                        .with_margin_top(2.)
+                        .finish(),
                 );
 
                 let max_width = menu_width - (horizontal_padding * 2.0);
@@ -498,8 +500,17 @@ impl<A: Action + Clone> std::fmt::Debug for MenuItemFields<A> {
 
 impl<A: Action + Clone> MenuItemFields<A> {
     pub fn new<T: Into<String>>(label: T) -> Self {
+        Self::from_label(MenuItemLabel::Text(label.into()))
+    }
+
+    /// User-provided names and paths can coincide with translated menu actions.
+    pub fn new_literal(label: impl Into<String>) -> Self {
+        Self::from_label(MenuItemLabel::Literal(label.into()))
+    }
+
+    fn from_label(element: MenuItemLabel) -> Self {
         MenuItemFields {
-            element: MenuItemLabel::Text(label.into()),
+            element,
             timestamp: None,
             on_select_action: None,
             key_shortcut_label: None,
@@ -878,8 +889,7 @@ impl<A: Action + Clone> MenuItemFields<A> {
     }
 
     /// Set a [`ClipConfig`] that controls how the label text is clipped when
-    /// it would overflow the available width. Only applied to plain
-    /// [`MenuItemLabel::Text`] labels.
+    /// it would overflow the available width. Applies to plain text and the secondary line of stacked labels.
     pub fn with_clip_config(mut self, config: ClipConfig) -> Self {
         self.clip_config = Some(config);
         self
@@ -947,7 +957,9 @@ impl<A: Action + Clone> MenuItemFields<A> {
 
     pub fn get_a11y_text(&self) -> &str {
         match &self.element {
-            MenuItemLabel::Text(label) | MenuItemLabel::MultilineText { label, .. } => label,
+            MenuItemLabel::Text(label)
+            | MenuItemLabel::Literal(label)
+            | MenuItemLabel::MultilineText { label, .. } => label,
             MenuItemLabel::Icon { alt_text, .. } => alt_text,
             MenuItemLabel::LabeledText { primary_text, .. } => primary_text,
             MenuItemLabel::StackedText { primary_text, .. } => primary_text,
@@ -2072,7 +2084,10 @@ impl<A: Action + Clone> SubMenu<A> {
         let selected_item = selected_item.as_ref();
         if let Some(index) = self.items.iter().position(|item| match item {
             MenuItem::Item(MenuItemFields {
-                element: MenuItemLabel::Text(label) | MenuItemLabel::MultilineText { label, .. },
+                element:
+                    MenuItemLabel::Text(label)
+                    | MenuItemLabel::Literal(label)
+                    | MenuItemLabel::MultilineText { label, .. },
                 ..
             }) => selected_item == label,
             _ => false,

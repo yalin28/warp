@@ -82,6 +82,9 @@ fn prompt_history_for_terminal_surface(
     terminal_surface_id: EntityId,
     app: &AppContext,
 ) -> Vec<AIQueryHistory> {
+    if crate::warp_lite::is_active() {
+        return Vec::new();
+    }
     let ignored_prompts = if app.has_singleton_model::<IgnoredSuggestionsModel>() {
         IgnoredSuggestionsModel::handle(app)
             .as_ref(app)

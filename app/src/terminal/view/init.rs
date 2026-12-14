@@ -70,7 +70,9 @@ pub fn init(app: &mut AppContext) {
     init_overlapping_keybindings(app);
     // Register input mode bindings before warpify bindings so ctrl-i warpifies
     // instead of opening inline agent when a warpify banner is visible.
-    register_input_mode_bindings(app);
+    if !crate::warp_lite::is_active() {
+        register_input_mode_bindings(app);
+    }
 
     app.register_fixed_bindings([
         FixedBinding::new("up", TerminalAction::Up, id!("Terminal") & !id!("IMEOpen")),
@@ -391,21 +393,6 @@ pub fn init(app: &mut AppContext) {
         .with_key_binding("alt-down")
         .with_context_predicate(id!("Terminal") & !id!("IMEOpen")),
         EditableBinding::new(
-            "terminal:jump_to_latest_agent_message",
-            "Jump to latest agent message",
-            TerminalAction::JumpToLatestAgentMessage,
-        )
-        // Available from the terminal (enters the latest conversation's agent view)
-        // and from within the agent view it opens, where the rich input — not the
-        // terminal — holds focus, so its context lacks `Terminal` but carries
-        // `Input` plus the active-agent-view flag. The command always opens the
-        // full-screen agent view (`ACTIVE_AGENT_VIEW`), so the inline flag isn't
-        // needed here. Without the `Input` clause the command is unreachable from
-        // the command palette while in the agent view.
-        .with_context_predicate(
-            (id!("Terminal") | (id!("Input") & id!(flags::ACTIVE_AGENT_VIEW))) & !id!("IMEOpen"),
-        ),
-        EditableBinding::new(
             "terminal:open_block_list_context_menu_via_keybinding",
             "Open block context menu",
             TerminalAction::OpenBlockListContextMenu,
@@ -413,17 +400,6 @@ pub fn init(app: &mut AppContext) {
         .with_mac_key_binding("ctrl-m")
         .with_context_predicate(
             id!("Terminal") & ne!("TerminalView_BlockSelectionCardinality", "None"),
-        ),
-        EditableBinding::new(
-            "terminal:toggle_teams_modal",
-            "Toggle team workflows modal",
-            TerminalAction::OpenWorkflowModal,
-        )
-        .with_key_binding(cmd_or_ctrl_shift("s"))
-        .with_context_predicate(
-            id!("Terminal")
-                & !id!("IMEOpen")
-                & ne!("TerminalView_BlockSelectionCardinality", "None"),
         ),
         EditableBinding::new(
             "terminal:copy_git_branch",
@@ -721,33 +697,35 @@ pub fn init(app: &mut AppContext) {
         .with_context_predicate(id!("Terminal"))]);
     }
 
-    app.register_editable_bindings([
-        EditableBinding::new(
-            "terminal:share_current_session",
-            "Share current session",
-            TerminalAction::OpenShareSessionModal {
-                source: SharedSessionActionSource::CommandPalette,
-            },
-        )
-        .with_context_predicate(
-            id!("Terminal") & id!(SharedSessionStatus::NotShared.as_keymap_context()),
-        )
-        .with_custom_action(CustomAction::ShareCurrentSession)
-        .with_enabled(|| {
-            FeatureFlag::CreatingSharedSessions.is_enabled()
-                && ContextFlag::CreateSharedSession.is_enabled()
-        }),
-        EditableBinding::new(
-            "terminal:stop_sharing_current_session",
-            "Stop sharing current session",
-            TerminalAction::StopSharingCurrentSession {
-                source: SharedSessionActionSource::CommandPalette,
-            },
-        )
-        .with_context_predicate(
-            id!("Terminal") & id!(SharedSessionStatus::ActiveSharer.as_keymap_context()),
-        ),
-    ]);
+    if !crate::warp_lite::is_active() {
+        app.register_editable_bindings([
+            EditableBinding::new(
+                "terminal:share_current_session",
+                "Share current session",
+                TerminalAction::OpenShareSessionModal {
+                    source: SharedSessionActionSource::CommandPalette,
+                },
+            )
+            .with_context_predicate(
+                id!("Terminal") & id!(SharedSessionStatus::NotShared.as_keymap_context()),
+            )
+            .with_custom_action(CustomAction::ShareCurrentSession)
+            .with_enabled(|| {
+                FeatureFlag::CreatingSharedSessions.is_enabled()
+                    && ContextFlag::CreateSharedSession.is_enabled()
+            }),
+            EditableBinding::new(
+                "terminal:stop_sharing_current_session",
+                "Stop sharing current session",
+                TerminalAction::StopSharingCurrentSession {
+                    source: SharedSessionActionSource::CommandPalette,
+                },
+            )
+            .with_context_predicate(
+                id!("Terminal") & id!(SharedSessionStatus::ActiveSharer.as_keymap_context()),
+            ),
+        ]);
+    }
 
     app.register_editable_bindings([EditableBinding::new(
         TOGGLE_BLOCK_FILTER_KEYBINDING,
@@ -763,6 +741,47 @@ pub fn init(app: &mut AppContext) {
         TerminalAction::ToggleSnackbarInActivePane,
     )
     .with_context_predicate(id!("Terminal"))]);
+
+    app.register_editable_bindings([EditableBinding::new(
+        "terminal:toggle_session_recording",
+        "Toggle PTY Recording for Session",
+        TerminalAction::ToggleSessionRecording,
+    )
+    .with_enabled(|| cfg!(feature = "local_fs") && ChannelState::enable_debug_features())
+    .with_context_predicate(id!("Terminal"))]);
+
+    if crate::warp_lite::is_active() {
+        return;
+    }
+
+    app.register_editable_bindings([
+        EditableBinding::new(
+            "terminal:jump_to_latest_agent_message",
+            "Jump to latest agent message",
+            TerminalAction::JumpToLatestAgentMessage,
+        )
+        // Available from the terminal (enters the latest conversation's agent view)
+        // and from within the agent view it opens, where the rich input — not the
+        // terminal — holds focus, so its context lacks `Terminal` but carries
+        // `Input` plus the active-agent-view flag. The command always opens the
+        // full-screen agent view (`ACTIVE_AGENT_VIEW`), so the inline flag isn't
+        // needed here. Without the `Input` clause the command is unreachable from
+        // the command palette while in the agent view.
+        .with_context_predicate(
+            (id!("Terminal") | (id!("Input") & id!(flags::ACTIVE_AGENT_VIEW))) & !id!("IMEOpen"),
+        ),
+        EditableBinding::new(
+            "terminal:toggle_teams_modal",
+            "Toggle team workflows modal",
+            TerminalAction::OpenWorkflowModal,
+        )
+        .with_key_binding(cmd_or_ctrl_shift("s"))
+        .with_context_predicate(
+            id!("Terminal")
+                & !id!("IMEOpen")
+                & ne!("TerminalView_BlockSelectionCardinality", "None"),
+        ),
+    ]);
 
     app.register_editable_bindings([
         EditableBinding::new(
@@ -811,15 +830,6 @@ pub fn init(app: &mut AppContext) {
     )
     .with_enabled(ChannelState::enable_debug_features)
     .with_context_predicate(id!("Terminal"))]);
-
-    app.register_editable_bindings([EditableBinding::new(
-        "terminal:toggle_session_recording",
-        "Toggle PTY Recording for Session",
-        TerminalAction::ToggleSessionRecording,
-    )
-    .with_enabled(|| cfg!(feature = "local_fs") && ChannelState::enable_debug_features())
-    .with_context_predicate(id!("Terminal"))]);
-
     app.register_editable_bindings([EditableBinding::new(
         "workspace:init_project_rules",
         BindingDescription::new("Initiate project for warp"),

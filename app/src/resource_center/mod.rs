@@ -75,7 +75,6 @@ pub enum TipAction {
     WarpAI,
     // Serialized into welcome-tips user defaults. The name cannot change.
     OpenWarpDrive,
-    Changelog,
     // Deprecated in the UI. Kept so old user defaults do not reuse this value.
     Workflows,
 }
@@ -92,7 +91,6 @@ impl TipAction {
             TipAction::SaveNewLaunchConfig => "workspace:open_launch_config_save_modal",
             TipAction::WarpAI => "workspace:toggle_ai_assistant",
             TipAction::OpenWarpDrive => "workspace:toggle_left_panel",
-            TipAction::Changelog => "/changelog",
             TipAction::Workflows => "input:toggle_workflows",
         }
     }

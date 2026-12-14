@@ -769,7 +769,13 @@ impl SettingsPageMeta for KeybindingsView {
         // `from_editable_lens` materializes any dynamic description resolver
         // before caching, so the dedup below (which compares descriptions)
         // sees concrete strings.
-        let lenses: Vec<_> = ctx.editable_bindings().collect();
+        let lenses: Vec<_> = ctx
+            .editable_bindings()
+            .filter(|binding| {
+                !crate::warp_lite::is_active()
+                    || crate::util::bindings::BindingGroup::is_local(binding.group)
+            })
+            .collect();
         self.bindings = Some(
             lenses
                 .into_iter()
@@ -1114,7 +1120,7 @@ impl SettingsWidget for KeybindingsWidget {
     type View = KeybindingsView;
 
     fn search_terms(&self) -> &str {
-        "keybindings keyboard shortcuts hotkeys"
+        "keybindings keyboard shortcuts hotkeys 键盘 快捷键"
     }
 
     fn render(
@@ -1123,7 +1129,8 @@ impl SettingsWidget for KeybindingsWidget {
         appearance: &Appearance,
         app: &AppContext,
     ) -> Box<dyn Element> {
-        let local_only_icon_state = if *CloudPreferencesSettings::as_ref(app).settings_sync_enabled
+        let local_only_icon_state = if !crate::warp_lite::is_active()
+            && *CloudPreferencesSettings::as_ref(app).settings_sync_enabled
         {
             Some(LocalOnlyIconState::Visible {
                 mouse_state: self.local_only_icon_mouse_state.clone(),

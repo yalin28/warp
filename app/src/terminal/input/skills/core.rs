@@ -33,8 +33,7 @@ pub fn query_selectable_skills(
     query_text: &str,
     app: &AppContext,
 ) -> Vec<SelectableSkill> {
-    let cli_agent_providers = CLIAgentSessionsModel::as_ref(app)
-        .session(terminal_view_id)
+    let cli_agent_providers = CLIAgentSessionsModel::for_terminal(terminal_view_id, app)
         .filter(|session| matches!(session.input_state, CLIAgentInputState::Open { .. }))
         .map(|session| session.agent.supported_skill_providers());
     let skill_manager = SkillManager::as_ref(app);

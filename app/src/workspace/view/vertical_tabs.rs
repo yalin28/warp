@@ -1056,7 +1056,10 @@ fn summary_conversation_status_for_terminal(
     terminal_view: &TerminalView,
     app: &AppContext,
 ) -> Option<ConversationStatus> {
-    let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    if crate::warp_lite::is_active() {
+        return None;
+    }
+    let cli_agent_session = CLIAgentSessionsModel::for_terminal(terminal_view.id(), app);
     if let Some(session) = cli_agent_session
         .filter(|s| s.supports_rich_status())
         .filter(|s| !matches!(s.agent, CLIAgent::Unknown))
@@ -1446,7 +1449,10 @@ fn render_detail_kind_badge_icon(
         TypedPane::Terminal(terminal_pane) => {
             let terminal_view = terminal_pane.terminal_view(app);
             let terminal_view = terminal_view.as_ref(app);
-            let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+            if crate::warp_lite::is_active() {
+                return WarpIcon::Terminal.to_warpui_icon(disabled_text).finish();
+            }
+            let cli_agent_session = CLIAgentSessionsModel::for_terminal(terminal_view.id(), app);
             if let Some(icon) = cli_agent_session.and_then(|session| session.agent.icon()) {
                 let color = cli_agent_session
                     .and_then(|session| session.agent.brand_color())
@@ -1530,7 +1536,7 @@ fn render_settings_button(
 
             if hover_state.is_hovered() && !is_popup_open {
                 let tooltip = ui_builder
-                    .tool_tip("View options".to_string())
+                    .tool_tip(crate::localization::text_owned("View options"))
                     .build()
                     .finish();
                 let mut stack = Stack::new().with_child(button_container);
@@ -1607,12 +1613,15 @@ fn render_new_tab_button(
         let contents = if hover_state.is_hovered() {
             let tooltip = if let Some(sublabel) = tab_configs_keybinding.clone() {
                 ui_builder
-                    .tool_tip_with_sublabel("Tab configs".to_string(), sublabel)
+                    .tool_tip_with_sublabel(
+                        crate::localization::text_owned("Tab configs"),
+                        sublabel,
+                    )
                     .build()
                     .finish()
             } else {
                 ui_builder
-                    .tool_tip("Tab configs".to_string())
+                    .tool_tip(crate::localization::text_owned("Tab configs"))
                     .build()
                     .finish()
             };
@@ -1753,9 +1762,13 @@ fn render_groups(
 
     if workspace.tabs.is_empty() {
         return Container::new(
-            Text::new_inline("No tabs open", appearance.ui_font_family(), 12.)
-                .with_color(theme.sub_text_color(theme.background()).into())
-                .finish(),
+            Text::new_inline(
+                crate::localization::text_owned("No tabs open"),
+                appearance.ui_font_family(),
+                12.,
+            )
+            .with_color(theme.sub_text_color(theme.background()).into())
+            .finish(),
         )
         .with_padding(Padding::uniform(12.))
         .finish();
@@ -1891,7 +1904,7 @@ fn render_groups(
         } else {
             return Container::new(
                 Text::new_inline(
-                    "No tabs match your search.",
+                    crate::localization::text_owned("No tabs match your search."),
                     appearance.ui_font_family(),
                     12.,
                 )
@@ -2620,25 +2633,30 @@ fn render_group_action_buttons(
     })
     .finish();
 
-    let close_button = Hoverable::new(close_mouse_state, move |button_state| {
-        let mut container = Container::new(
-            ConstrainedBox::new(WarpIcon::X.to_warpui_icon(meta_color).finish())
-                .with_width(GROUP_ACTION_BUTTON_ICON_SIZE)
-                .with_height(GROUP_ACTION_BUTTON_ICON_SIZE)
-                .finish(),
-        )
-        .with_padding(Padding::uniform(GROUP_ACTION_BUTTON_PADDING))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
-        if button_state.is_hovered() {
-            container = container.with_background(internal_colors::fg_overlay_3(theme));
-        }
-        container.finish()
-    })
-    .with_cursor(Cursor::PointingHand)
-    .on_click(move |ctx, _, _| {
-        ctx.dispatch_typed_action(WorkspaceAction::CloseTab(tab_index));
-    })
-    .finish();
+    let close_button = if crate::warp_lite::uses_capsule_tab_bar() {
+        crate::tab::lite_tab_close_button(close_mouse_state, theme)
+    } else {
+        Hoverable::new(close_mouse_state, move |button_state| {
+            let mut container = Container::new(
+                ConstrainedBox::new(WarpIcon::X.to_warpui_icon(meta_color).finish())
+                    .with_width(GROUP_ACTION_BUTTON_ICON_SIZE)
+                    .with_height(GROUP_ACTION_BUTTON_ICON_SIZE)
+                    .finish(),
+            )
+            .with_padding(Padding::uniform(GROUP_ACTION_BUTTON_PADDING))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
+            if button_state.is_hovered() {
+                container = container.with_background(internal_colors::fg_overlay_3(theme));
+            }
+            container.finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+    };
+    let close_button = close_button
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action(WorkspaceAction::CloseTab(tab_index));
+        })
+        .finish();
 
     let button_row = Flex::row()
         .with_main_axis_size(MainAxisSize::Min)
@@ -2790,7 +2808,7 @@ fn render_grouped_tabs_header(
             let title_text = group
                 .name
                 .clone()
-                .unwrap_or_else(|| "New Group".to_string());
+                .unwrap_or_else(|| crate::localization::text_owned("New Group"));
             Text::new_inline(title_text, font_family, 12.)
                 .with_clip(ClipConfig::ellipsis())
                 .with_color(main_text_color.into())
@@ -3235,7 +3253,7 @@ fn render_group_header(props: GroupHeaderProps<'_>, app: &AppContext) -> Box<dyn
     let theme = appearance.theme();
     let title = pane_group.display_title(app);
     let title = if title.is_empty() {
-        "Untitled tab".to_string()
+        crate::localization::text_owned("Untitled tab")
     } else {
         title
     };
@@ -4156,7 +4174,7 @@ fn terminal_primary_line_data(
     }
 
     TerminalPrimaryLineData::Text {
-        text: "New session".to_string(),
+        text: crate::localization::text_owned("New session"),
         font: TerminalPrimaryLineFont::Ui,
     }
 }
@@ -4221,7 +4239,10 @@ fn preferred_agent_tab_titles(
 }
 
 fn terminal_agent_text(terminal_view: &TerminalView, app: &AppContext) -> TerminalAgentText {
-    let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    if crate::warp_lite::is_active() {
+        return TerminalAgentText::default();
+    }
+    let cli_agent_session = CLIAgentSessionsModel::for_terminal(terminal_view.id(), app);
     let is_plugin_backed = cli_agent_session.is_some_and(|session| session.listener.is_some());
     let is_ambient_agent = terminal_view.is_ambient_agent_session(app);
 
@@ -4283,6 +4304,15 @@ impl PaneGroup {
             IPaneType::Code => TypedPane::Code,
             IPaneType::CodeDiff => TypedPane::CodeDiff,
             IPaneType::File => TypedPane::File,
+            IPaneType::Notebook
+            | IPaneType::Workflow
+            | IPaneType::EnvVarCollection
+            | IPaneType::AIFact
+            | IPaneType::AIDocument
+                if crate::warp_lite::is_active() =>
+            {
+                TypedPane::Other
+            }
             IPaneType::Notebook => TypedPane::Notebook { is_plan: false },
             IPaneType::Workflow => {
                 let is_ai_prompt = self
@@ -4349,6 +4379,9 @@ fn cloud_agent_working_directory_and_env(
     working_directory: Option<&str>,
     app: &AppContext,
 ) -> Option<String> {
+    if crate::warp_lite::is_active() {
+        return None;
+    }
     if !terminal_view.is_ambient_agent_session(app) {
         return None;
     }
@@ -5736,7 +5769,7 @@ pub(super) fn render_settings_popup(
     let sub_text = theme.sub_text_color(theme.background());
     let view_as_header = Container::new(
         Text::new_inline(
-            "View as".to_string(),
+            crate::localization::text_owned("View as"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -5795,7 +5828,7 @@ pub(super) fn render_settings_popup(
 
     let tab_item_header = Container::new(
         Text::new_inline(
-            "Tab item".to_string(),
+            crate::localization::text_owned("Tab item"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -5833,7 +5866,7 @@ pub(super) fn render_settings_popup(
 
     let density_header = Container::new(
         Text::new_inline(
-            "Density".to_string(),
+            crate::localization::text_owned("Density"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -5910,7 +5943,7 @@ pub(super) fn render_settings_popup(
 
     let pane_title_header = Container::new(
         Text::new_inline(
-            "Pane title as".to_string(),
+            crate::localization::text_owned("Pane title as"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -5981,7 +6014,7 @@ pub(super) fn render_settings_popup(
 
             let subtitle_header = Container::new(
                 Text::new_inline(
-                    "Additional metadata".to_string(),
+                    crate::localization::text_owned("Additional metadata"),
                     appearance.ui_font_family(),
                     SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
                 )
@@ -6015,7 +6048,7 @@ pub(super) fn render_settings_popup(
 
             let show_header = Container::new(
                 Text::new_inline(
-                    "Show".to_string(),
+                    crate::localization::text_owned("Show"),
                     appearance.ui_font_family(),
                     SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
                 )
@@ -6100,7 +6133,7 @@ fn render_compact_subtitle_option(
     const FONT_SIZE: f32 = 12.;
     const GAP: f32 = 8.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_selected {
@@ -6153,7 +6186,7 @@ fn render_tab_item_mode_option(
     const FONT_SIZE: f32 = 12.;
     const GAP: f32 = 8.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_selected {
@@ -6206,7 +6239,7 @@ fn render_primary_info_option(
     const FONT_SIZE: f32 = 12.;
     const GAP: f32 = 8.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_selected {
@@ -6267,13 +6300,15 @@ fn render_show_toggle_option(
     const INFO_ICON_SIZE: f32 = 12.;
     const INFO_GAP: f32 = 4.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     let info_color = theme.sub_text_color(theme.background());
     let ui_builder = appearance.ui_builder().clone();
 
     let info_mouse_state = info_tooltip.as_ref().map(|t| t.mouse_state.clone());
-    let info_tooltip_text = info_tooltip.as_ref().map(|t| t.tooltip_text.to_string());
+    let info_tooltip_text = info_tooltip
+        .as_ref()
+        .map(|t| crate::localization::text_owned(t.tooltip_text));
 
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_enabled {
@@ -6392,7 +6427,7 @@ fn render_popup_text_segment(
     appearance: &Appearance,
     theme: &WarpTheme,
 ) -> Box<dyn Element> {
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     let sub_text = theme.sub_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
@@ -6741,7 +6776,11 @@ fn render_terminal_detail_section(
     let text_colors = detail_sidecar_text_colors(theme);
     let working_directory = resolved_terminal_working_directory(terminal_view, app);
     let git_branch = terminal_view.current_git_branch(app);
-    let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    let cli_agent_session = if crate::warp_lite::is_active() {
+        None
+    } else {
+        CLIAgentSessionsModel::for_terminal(terminal_view.id(), app)
+    };
     let agent_text = terminal_agent_text(terminal_view, app);
     let (conversation_display_title, cli_agent_title) =
         preferred_agent_tab_titles(&agent_text, agent_tab_text_preference(app));

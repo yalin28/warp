@@ -56,10 +56,12 @@ impl AgentViewConversationSelection {
             }
             AgentViewControllerEvent::ExitConfirmed { .. } => {}
         });
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |selection, _, event, ctx| selection.handle_history_event(event, ctx),
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |selection, _, event, ctx| selection.handle_history_event(event, ctx),
+            );
+        }
         Self {
             terminal_surface_id,
             agent_view_controller,

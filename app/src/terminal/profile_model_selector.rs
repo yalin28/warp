@@ -515,14 +515,16 @@ impl ProfileModelSelector {
             },
         );
 
-        ctx.subscribe_to_model(
-            &HarnessAvailabilityModel::handle(ctx),
-            |me, _, event, ctx| {
-                if let HarnessAvailabilityEvent::Changed = event {
-                    me.refresh_state(ctx);
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &HarnessAvailabilityModel::handle(ctx),
+                |me, _, event, ctx| {
+                    if let HarnessAvailabilityEvent::Changed = event {
+                        me.refresh_state(ctx);
+                    }
+                },
+            );
+        }
 
         let manage_api_key_button = ctx.add_typed_action_view(|_ctx| {
             ActionButton::new("Manage", SecondaryTheme)

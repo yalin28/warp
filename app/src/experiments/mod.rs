@@ -291,6 +291,9 @@ pub trait Experiment<T: Experiment<T>>: FromStr {
     where
         <T as FromStr>::Err: fmt::Debug,
     {
+        if crate::warp_lite::is_active() {
+            return None;
+        }
         // Check if we have cached the group assignment in memory.
         if let Some(variant) = GROUP_ASSIGNMENTS.get(Self::name()) {
             match T::from_str(*variant) {

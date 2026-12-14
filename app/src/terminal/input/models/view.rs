@@ -189,10 +189,7 @@ impl InlineModelSelectorView {
                         .as_ref(app)
                         .active_tab_id()
                         .unwrap_or(InlineModelSelectorTab::BaseAgent);
-                    let history = BlocklistAIHistoryModel::as_ref(app);
-
-                    let main_agent_in_progress = history
-                        .active_conversation(terminal_view_id)
+                    let main_agent_in_progress = BlocklistAIHistoryModel::active_for_terminal(terminal_view_id,app)
                         .is_some_and(|c| !c.is_empty() && c.status().is_in_progress());
                     let is_cli_agent_in_control_or_tagged_in =
                         cli_ctrl.as_ref(app).is_agent_in_control_or_tagged_in();
@@ -340,19 +337,21 @@ impl InlineModelSelectorView {
             | CLISubagentEvent::ControlHandedBackAfterTransfer => {}
         });
 
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            move |me, _, event, ctx| {
-                if let BlocklistAIHistoryEvent::UpdatedConversationStatus {
-                    terminal_surface_id: event_terminal_surface_id,
-                    ..
-                } = event
-                    && *event_terminal_surface_id == terminal_view_id
-                {
-                    me.menu_view.update(ctx, |_, ctx| ctx.notify());
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                move |me, _, event, ctx| {
+                    if let BlocklistAIHistoryEvent::UpdatedConversationStatus {
+                        terminal_surface_id: event_terminal_surface_id,
+                        ..
+                    } = event
+                        && *event_terminal_surface_id == terminal_view_id
+                    {
+                        me.menu_view.update(ctx, |_, ctx| ctx.notify());
+                    }
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&mixer, |me, _, event, ctx| {
             let SearchMixerEvent::ResultsChanged = event;

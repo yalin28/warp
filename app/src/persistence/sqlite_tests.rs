@@ -6,6 +6,10 @@ use ai::workspace::WorkspaceMetadata;
 use chrono::{Local, Utc};
 use cloud_object_persistence::to_cloud_object_permissions;
 use diesel::connection::SimpleConnection;
+use diesel::dsl::sql;
+use diesel::sql_types::Integer;
+use diesel::sqlite::SqliteConnection;
+use diesel::{Connection, RunQueryDsl};
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::features::FeatureFlag;
@@ -14,11 +18,13 @@ use warp_graphql::scalars::time::ServerTimestamp;
 use super::{
     app_database_file_path, database_file_path_for_current_scope, database_file_path_for_scope,
     decode_path, deduplicate_events, encode_path, get_all_codebase_index_metadata,
-    read_sqlite_data, save_app_state, save_codebase_index_metadata, setup_database, start_writer,
+    import_legacy_database, read_sqlite_data, save_app_state, save_codebase_index_metadata,
+    setup_database, start_writer,
 };
 use crate::app_state::{
-    AppState, CodePaneSnapShot, CodePaneTabSnapshot, LeafContents, LeafSnapshot, PaneNodeSnapshot,
-    TabGroupSnapshot, TabSnapshot, TerminalPaneSnapshot, WindowSnapshot,
+    AppState, BranchSnapshot, CodePaneSnapShot, CodePaneTabSnapshot, LeafContents, LeafSnapshot,
+    PaneFlex, PaneNodeSnapshot, SettingsPaneSnapshot, SplitDirection, TabGroupSnapshot,
+    TabSnapshot, TerminalPaneSnapshot, WindowSnapshot,
 };
 use crate::auth::UserUid;
 use crate::cloud_object::{CloudObjectPermissions, Owner};
@@ -139,6 +145,185 @@ fn test_codebase_metadata(path: &str) -> WorkspaceMetadata {
         modified_ts: None,
         queried_ts: None,
     }
+}
+
+fn migration_backups(dir: &std::path::Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("warp-before-migration-")
+                && path.extension() == Some(OsStr::new("sqlite"))
+        })
+        .collect()
+}
+
+fn retired_width_count(conn: &mut SqliteConnection) -> i32 {
+    diesel::select(sql::<Integer>(
+        "(SELECT count(*) FROM pragma_table_info('windows')
+          WHERE name IN ('warp_ai_width', 'warp_drive_index_width'))",
+    ))
+    .get_result(conn)
+    .unwrap()
+}
+
+fn assert_pending_contents(conn: &mut SqliteConnection) {
+    let rows: i32 = diesel::select(sql::<Integer>(
+        "(SELECT count(*) FROM notebooks WHERE data = 'draft note')
+         + (SELECT count(*) FROM workflows WHERE data = 'local workflow')
+         + (SELECT count(*) FROM object_actions WHERE pending = 1 AND data = 'unsent')",
+    ))
+    .get_result(conn)
+    .unwrap();
+    assert_eq!(rows, 3);
+}
+
+#[test]
+fn migration_preserves_wal_and_pending_content_in_standalone_backup() {
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("warp's.sqlite");
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/integration/tests/data/restored_notebooks.sqlite"),
+        &path,
+    )
+    .unwrap();
+    let mut old = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    old.batch_execute(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA wal_autocheckpoint=0;
+         UPDATE notebooks SET data='draft note';
+         INSERT INTO workflows(data) VALUES ('local workflow');
+         INSERT INTO object_actions(hashed_object_id, action, data, pending)
+         VALUES ('sample', 'edit', 'unsent', 1);",
+    )
+    .unwrap();
+    assert!(path.with_extension("sqlite-wal").metadata().unwrap().len() > 0);
+    let mut upgraded = setup_database(&path).unwrap();
+    assert_eq!(retired_width_count(&mut upgraded), 0);
+    assert_pending_contents(&mut upgraded);
+    drop(old);
+    drop(upgraded);
+    drop(setup_database(&path).unwrap());
+    let backups = migration_backups(dir.path());
+    assert_eq!(backups.len(), 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            backups[0].metadata().unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    let restored = dir.path().join("rollback.sqlite");
+    std::fs::copy(&backups[0], &restored).unwrap();
+    let mut rollback = SqliteConnection::establish(restored.to_str().unwrap()).unwrap();
+    assert_eq!(retired_width_count(&mut rollback), 2);
+    assert_pending_contents(&mut rollback);
+}
+
+#[test]
+fn migration_failure_rolls_back_all_pending_steps_and_keeps_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("warp.sqlite");
+    let mut conn = setup_database(&path).unwrap();
+    assert!(migration_backups(dir.path()).is_empty());
+    conn.batch_execute(
+        "ALTER TABLE windows ADD COLUMN agent_management_filters TEXT;
+         ALTER TABLE windows ADD COLUMN warp_ai_width FLOAT;
+         DELETE FROM __diesel_schema_migrations WHERE version >= '20261210003000';",
+    )
+    .unwrap();
+    drop(conn);
+    assert!(setup_database(&path).is_err());
+    let mut original = SqliteConnection::establish(path.to_str().unwrap()).unwrap();
+    assert_eq!(retired_width_count(&mut original), 1);
+    original
+        .batch_execute("SELECT agent_management_filters FROM windows")
+        .unwrap();
+    let target = dir.path().join("secure.sqlite");
+    assert!(import_legacy_database(&path, &target).is_err());
+    assert!(!target.exists());
+    assert_eq!(migration_backups(dir.path()).len(), 1);
+}
+
+#[test]
+fn migration_import_keeps_old_history_and_never_replaces_existing_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join("old.sqlite");
+    let target = dir.path().join("warp.sqlite");
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../crates/integration/tests/data/history_with_metadata.sqlite"),
+        &old,
+    )
+    .unwrap();
+    import_legacy_database(&old, &target).unwrap();
+    let mut conn = setup_database(&target).unwrap();
+    assert_eq!(
+        read_sqlite_data(&mut conn, None, PersistedDataScope::Full)
+            .unwrap()
+            .command_history
+            .len(),
+        16
+    );
+    conn.batch_execute("DROP TABLE notebooks").unwrap();
+    drop(conn);
+    import_legacy_database(&old, &target).unwrap();
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    let mut conn = setup_database(&target).unwrap();
+    assert!(conn.batch_execute("SELECT * FROM notebooks").is_err());
+    assert_eq!(
+        read_sqlite_data(&mut conn, None, PersistedDataScope::Full)
+            .unwrap()
+            .command_history
+            .len(),
+        16
+    );
+    assert!(old.is_file());
+    assert!(migration_backups(dir.path()).is_empty());
+}
+
+#[test]
+fn legacy_command_history_is_independent_of_user_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("warp.sqlite");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../crates/integration/tests/data/history_with_metadata.sqlite");
+    std::fs::copy(fixture, &path).unwrap();
+
+    let read_history = |user_id| {
+        let mut conn = setup_database(&path).unwrap();
+        read_sqlite_data(&mut conn, user_id, PersistedDataScope::Full)
+            .unwrap()
+            .command_history
+            .into_iter()
+            .map(|row| {
+                (
+                    row.id,
+                    row.command,
+                    row.shell_host,
+                    row.pwd,
+                    row.exit_code,
+                    row.session_id,
+                    row.start_ts,
+                    row.completed_ts,
+                    row.git_branch,
+                    row.workflow_id,
+                    row.workflow_command,
+                    row.is_agent_executed,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let signed_in = read_history(Some(UserUid::new("fixture-user")));
+    assert_eq!(signed_in.len(), 16);
+    assert_eq!(read_history(None), signed_in);
 }
 
 #[test]
@@ -409,15 +594,142 @@ fn test_terminal_window_snapshot(vertical_tabs_panel_open: bool) -> WindowSnapsh
         fullscreen_state: Default::default(),
         quake_mode: false,
         universal_search_width: None,
-        warp_ai_width: None,
         voltron_width: None,
-        warp_drive_index_width: None,
         left_panel_open: false,
         vertical_tabs_panel_open,
         left_panel_width: None,
         right_panel_width: None,
         tab_groups: vec![],
     }
+}
+
+#[test]
+fn lite_restore_preserves_nested_terminals_and_selected_tab() {
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = setup_database(&dir.path().join("warp.sqlite")).unwrap();
+    let mut window = test_terminal_window_snapshot(false);
+    let mut selected = window.tabs.remove(0);
+    selected.custom_title = Some("selected".into());
+    let mut removed = selected.clone();
+    removed.root = PaneNodeSnapshot::Leaf(LeafSnapshot {
+        contents: LeafContents::GetStarted,
+        is_focused: true,
+        custom_vertical_tabs_title: None,
+    });
+    let mut first = test_terminal_window_snapshot(true).tabs.remove(0).root;
+    let PaneNodeSnapshot::Leaf(leaf) = &mut first else {
+        panic!()
+    };
+    leaf.is_focused = false;
+    let LeafContents::Terminal(terminal) = &mut leaf.contents else {
+        panic!()
+    };
+    terminal.is_active = false;
+    terminal.cwd = Some("/".into());
+    let focused = selected.root.clone();
+    let split = |children| {
+        PaneNodeSnapshot::Branch(BranchSnapshot {
+            direction: SplitDirection::Horizontal,
+            children,
+        })
+    };
+    selected.root = split(vec![
+        (
+            PaneFlex(3.),
+            split(vec![
+                (PaneFlex(1.), removed.root.clone()),
+                (PaneFlex(2.), first.clone()),
+            ]),
+        ),
+        (
+            PaneFlex(1.),
+            split(vec![(PaneFlex(1.), removed.root.clone())]),
+        ),
+        (PaneFlex(7.), focused.clone()),
+    ]);
+    let mut last = test_terminal_window_snapshot(false).tabs.remove(0);
+    last.custom_title = Some("last".into());
+    last.root = PaneNodeSnapshot::Leaf(LeafSnapshot {
+        contents: LeafContents::Settings(SettingsPaneSnapshot::Local {
+            current_page: crate::settings_view::SettingsSection::Appearance,
+            search_query: None,
+        }),
+        is_focused: true,
+        custom_vertical_tabs_title: None,
+    });
+    window.tabs = vec![removed, selected.clone(), last.clone()];
+    window.active_tab_index = 1;
+    save_app_state(
+        &mut conn,
+        &AppState {
+            windows: vec![window],
+            active_window_index: Some(0),
+            block_lists: Default::default(),
+            running_mcp_servers: vec![],
+        },
+    )
+    .unwrap();
+    conn.batch_execute(
+        "UPDATE pane_leaves SET kind = 'unknown_legacy'
+         WHERE pane_node_id = (SELECT MIN(pane_node_id) FROM pane_leaves);
+         UPDATE terminal_panes SET llm_model_override = 'legacy';",
+    )
+    .unwrap();
+
+    let restored = read_sqlite_data(&mut conn, None, PersistedDataScope::Full)
+        .unwrap()
+        .app_state
+        .unwrap();
+    selected.root = split(vec![(PaneFlex(3.), first), (PaneFlex(7.), focused)]);
+    assert_eq!(restored.windows[0].tabs, vec![selected, last]);
+    assert_eq!(restored.windows[0].active_tab_index, 0);
+}
+
+#[test]
+fn lite_restore_skips_orphan_and_selects_previous_tab_at_end() {
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = setup_database(&dir.path().join("warp.sqlite")).unwrap();
+    let mut window = test_terminal_window_snapshot(false);
+    let terminal = window.tabs[0].clone();
+    let mut removed = terminal.clone();
+    removed.root = PaneNodeSnapshot::Leaf(LeafSnapshot {
+        contents: LeafContents::GetStarted,
+        is_focused: true,
+        custom_vertical_tabs_title: None,
+    });
+    window.tabs[0].root = PaneNodeSnapshot::Branch(BranchSnapshot {
+        direction: SplitDirection::Vertical,
+        children: vec![
+            (PaneFlex(1.), removed.root.clone()),
+            (PaneFlex(1.), terminal.root.clone()),
+        ],
+    });
+    window.tabs.push(removed);
+    window.active_tab_index = 1;
+    save_app_state(
+        &mut conn,
+        &AppState {
+            windows: vec![window],
+            active_window_index: Some(0),
+            block_lists: Default::default(),
+            running_mcp_servers: vec![],
+        },
+    )
+    .unwrap();
+    conn.batch_execute(
+        "DELETE FROM pane_leaves
+         WHERE pane_node_id = (SELECT MIN(pane_node_id) FROM pane_leaves)",
+    )
+    .unwrap();
+
+    let restored = read_sqlite_data(&mut conn, None, PersistedDataScope::Full)
+        .unwrap()
+        .app_state
+        .unwrap();
+    assert_eq!(restored.windows[0].tabs, vec![terminal]);
+    assert_eq!(restored.windows[0].active_tab_index, 0);
 }
 
 #[test]
@@ -523,9 +835,7 @@ fn test_sqlite_round_trips_custom_vertical_tabs_title() {
             fullscreen_state: Default::default(),
             quake_mode: false,
             universal_search_width: None,
-            warp_ai_width: None,
             voltron_width: None,
-            warp_drive_index_width: None,
             left_panel_open: false,
             vertical_tabs_panel_open: false,
             left_panel_width: None,
@@ -601,9 +911,7 @@ fn test_sqlite_round_trips_code_pane_with_multiple_tabs() {
             fullscreen_state: Default::default(),
             quake_mode: false,
             universal_search_width: None,
-            warp_ai_width: None,
             voltron_width: None,
-            warp_drive_index_width: None,
             left_panel_open: false,
             vertical_tabs_panel_open: false,
             left_panel_width: None,
@@ -719,9 +1027,7 @@ fn test_sqlite_round_trips_tab_groups() {
             fullscreen_state: Default::default(),
             quake_mode: false,
             universal_search_width: None,
-            warp_ai_width: None,
             voltron_width: None,
-            warp_drive_index_width: None,
             left_panel_open: false,
             vertical_tabs_panel_open: false,
             left_panel_width: None,
@@ -870,9 +1176,7 @@ fn test_sqlite_round_trips_pinned_state() {
             fullscreen_state: Default::default(),
             quake_mode: false,
             universal_search_width: None,
-            warp_ai_width: None,
             voltron_width: None,
-            warp_drive_index_width: None,
             left_panel_open: false,
             vertical_tabs_panel_open: false,
             left_panel_width: None,

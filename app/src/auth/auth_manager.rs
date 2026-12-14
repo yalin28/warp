@@ -16,7 +16,6 @@ use super::user_properties::UserProperties;
 use crate::ai::AIRequestUsageModel;
 use crate::ai::llms::LLMPreferences;
 use crate::ai::persisted_workspace::PersistedWorkspace;
-use crate::autoupdate::AutoupdateState;
 use crate::persistence::ModelEvent;
 use crate::server::cloud_objects::update_manager::UpdateManager;
 use crate::server::server_api::auth::{AuthClient, FetchUserResult, UserAuthenticationError};
@@ -99,6 +98,9 @@ impl AuthManager {
 
     /// Refreshes the user's auth state using their existing credentials.
     pub fn refresh_user(&self, ctx: &mut ModelContext<Self>) {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return;
+        }
         let Some(credentials) = self.auth_state.credentials() else {
             log::warn!("Attempted to refresh user without credentials");
             return;
@@ -147,6 +149,9 @@ impl AuthManager {
         fetch_user_result: StdResult<FetchUserResult, UserAuthenticationError>,
         ctx: &mut ModelContext<Self>,
     ) {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return;
+        }
         match fetch_user_result {
             Ok(fetch_user_result) => {
                 let FetchUserResult {
@@ -259,13 +264,6 @@ impl AuthManager {
                     privacy_settings.fetch_or_update_settings(ctx);
                 });
 
-                // Now that the user is logged in, do the daily version check.
-                if FeatureFlag::Autoupdate.is_enabled() {
-                    AutoupdateState::handle(ctx).update(ctx, |autoupdate_state, ctx| {
-                        autoupdate_state.maybe_daily_check_for_update(ctx);
-                    });
-                }
-
                 let server_api = self.server_api.clone();
                 let user_id = self.auth_state.user_id().unwrap_or_default();
                 let anonymous_id = self.auth_state.anonymous_id();
@@ -362,6 +360,9 @@ impl AuthManager {
     /// Persists (or removes) the current user and credentials to/from secure storage,
     /// based on the current auth state.
     fn persist(&self, ctx: &mut ModelContext<Self>) {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return;
+        }
         match self.auth_state.persist_action() {
             PersistAction::Persist(persisted_user) => {
                 if persisted_user.auth_tokens.refresh_token.is_empty() {

@@ -9,8 +9,12 @@ use std::time::Duration;
 use settings::Setting as _;
 use warp::features::FeatureFlag;
 use warp::integration_testing::step::new_step_with_default_assertions;
-use warp::integration_testing::terminal::wait_until_bootstrapped_single_pane_for_tab;
-use warp::settings::FontSettings;
+use warp::integration_testing::terminal::{
+    execute_echo_str, wait_until_bootstrapped_single_pane_for_tab,
+};
+use warp::settings::{FontSettings, TerminalSpacing, ThemeSettings, active_theme_kind};
+use warp::themes::theme::ThemeKind;
+use warp::workspace::tab_settings::TabSettings;
 use warpui_core::integration::TestStep;
 use warpui_core::{SingletonEntity, async_assert_eq};
 
@@ -100,5 +104,50 @@ pub fn test_settings_file_hot_reload_applies_new_values() -> Builder {
                         )
                     })
                 }),
+        )
+}
+
+pub fn test_lite_saved_appearance() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    FeatureFlag::SettingsFile.set_enabled(true);
+    FeatureFlag::VerticalTabs.set_enabled(true);
+
+    new_builder()
+        .with_real_display()
+        .with_setup(|_| {
+            let path = toml_file_path();
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(
+                path,
+                r#"[appearance.themes]
+theme = "dark"
+system_theme = true
+[appearance.blocks]
+show_block_dividers = true
+[appearance.vertical_tabs]
+enabled = true
+"#,
+            )
+            .unwrap();
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(
+            TestStep::new("Load saved appearance in Lite").with_action(|app, _, _| {
+                app.read(|ctx| {
+                    let theme = ThemeSettings::as_ref(ctx);
+                    assert_eq!(*theme.theme_kind.value(), ThemeKind::Dark);
+                    assert!(*theme.use_system_theme.value());
+                    assert_eq!(active_theme_kind(theme, ctx), ThemeKind::Light);
+                    assert!(TerminalSpacing::normal(1.0, ctx).block_borders_enabled);
+                    assert!(TerminalSpacing::compact(1.0, ctx).block_borders_enabled);
+                    assert!(*TabSettings::as_ref(ctx).use_vertical_tabs.value());
+                });
+            }),
+        )
+        .with_step(execute_echo_str(0, "Warp Lite"))
+        .with_step(execute_echo_str(0, "Local session"))
+        .with_step(
+            TestStep::new("Restored tab orientation and dividers")
+                .with_take_screenshot("saved.png"),
         )
 }

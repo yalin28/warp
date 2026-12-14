@@ -34,7 +34,7 @@ use super::privacy::{AddRegexModal, AddRegexModalEvent};
 use super::settings_page::{
     HEADER_PADDING, LocalOnlyIconState, MatchData, PageTitle, PageType, SettingsPageMeta,
     SettingsPageViewHandle, SettingsWidget, TOGGLE_BUTTON_RIGHT_PADDING, ToggleState,
-    render_body_item, render_sub_header,
+    render_body_item, render_sub_header, render_sub_header_with_description,
 };
 use super::{SettingsAction, SettingsSection, ToggleSettingActionPair, flags};
 use crate::appearance::Appearance;
@@ -142,7 +142,7 @@ impl PrivacyPageView {
         });
 
         let add_regex_modal_view = ctx.add_typed_action_view(|ctx| {
-            Modal::new(Some("Add regex pattern".to_string()), add_regex_body, ctx)
+            Modal::new(None, add_regex_body, ctx)
                 .with_modal_style(UiComponentStyles {
                     width: Some(600.),
                     height: Some(400.),
@@ -177,6 +177,7 @@ impl PrivacyPageView {
 
         let secret_display_dropdown = ctx.add_typed_action_view(|ctx| {
             let mut dropdown = Dropdown::new(ctx);
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(
                 SecretDisplayMode::all_modes()
                     .iter()
@@ -210,7 +211,20 @@ impl PrivacyPageView {
         privacy_page_view
     }
 
+    pub(super) fn local_page() -> PageType<Self> {
+        PageType::new_uncategorized(
+            vec![
+                Box::new(LocalHistoryWidget),
+                Box::new(SecretRedactionWidget::default()),
+            ],
+            Some(PageTitle::new("Privacy")),
+        )
+    }
+
     fn build_page() -> PageType<Self> {
+        if crate::warp_lite::is_active() {
+            return Self::local_page();
+        }
         let mut widgets: Vec<Box<dyn SettingsWidget<View = Self>>> = vec![
             Box::new(SecretRedactionWidget::default()),
             Box::new(AppAnalyticsWidget::default()),
@@ -999,9 +1013,10 @@ impl SecretRedactionWidget {
                         .with_main_axis_size(MainAxisSize::Max)
                         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_child(
-                            self.render_section_title("Recommended".to_string(), appearance),
-                        )
+                        .with_child(self.render_section_title(
+                            crate::localization::text_owned("Recommended"),
+                            appearance,
+                        ))
                         .with_child(
                             Container::new(
                                 ui_builder
@@ -1010,7 +1025,8 @@ impl SecretRedactionWidget {
                                         self.add_all_button_mouse_state.clone(),
                                     )
                                     .with_text_and_icon_label(Self::add_button(
-                                        "Add all", appearance,
+                                        crate::localization::text_owned("Add all"),
+                                        appearance,
                                     ))
                                     .with_style(Self::add_button_style())
                                     .build()
@@ -1137,11 +1153,34 @@ impl SecretRedactionWidget {
     }
 }
 
+struct LocalHistoryWidget;
+
+impl SettingsWidget for LocalHistoryWidget {
+    type View = PrivacyPageView;
+
+    fn search_terms(&self) -> &str {
+        "local command history shell 本地 命令历史 历史记录"
+    }
+
+    fn render(
+        &self,
+        _view: &Self::View,
+        appearance: &Appearance,
+        _app: &AppContext,
+    ) -> Box<dyn Element> {
+        render_sub_header_with_description(
+            appearance,
+            "Local command history",
+            "History search includes commands stored on this device and in your shell history. Hiding secrets in terminal output does not erase existing history.",
+        )
+    }
+}
+
 impl SettingsWidget for SecretRedactionWidget {
     type View = PrivacyPageView;
 
     fn search_terms(&self) -> &str {
-        "secret redaction safe mode hide"
+        "secret redaction safe mode hide regex 敏感信息 隐私 遮盖 正则表达式"
     }
 
     fn render(
@@ -1203,7 +1242,9 @@ impl SettingsWidget for SecretRedactionWidget {
             .with_child(secret_redaction_title_row)
             .with_child(
                 ui_builder
-                    .paragraph((*SAFE_MODE_DESCRIPTION).to_owned())
+                    .paragraph(if crate::warp_lite::is_active() {
+                    crate::localization::text_owned("Detect sensitive information in terminal blocks. Add regular expressions to match your own patterns.")
+                } else { (*SAFE_MODE_DESCRIPTION).to_owned() })
                     .with_style(UiComponentStyles {
                         font_color: Some(description_text_color),
                         font_size: Some(FONT_SIZE + 1.), // One size up from current 12px to 13px
@@ -1243,7 +1284,7 @@ impl SettingsWidget for SecretRedactionWidget {
                     Container::new(
                         ui_builder
                             .paragraph(
-                                "Choose how secrets are visually presented in the block list while keeping them searchable. This setting only affects what you see in the block list.",
+                                crate::localization::text_owned("Choose how secrets are visually presented in the block list while keeping them searchable. This setting only affects what you see in the block list."),
                             )
                             .with_style(UiComponentStyles {
                                 font_color: Some(description_text_color),
@@ -1292,11 +1333,11 @@ impl SettingsWidget for SecretRedactionWidget {
                             1.,
                             Flex::column()
                                 .with_child(self.render_section_title(
-                                    USER_SECRET_REGEX_TITLE.to_string(),
+                                    crate::localization::text_owned(USER_SECRET_REGEX_TITLE),
                                     appearance,
                                 ))
                                 .with_child(self.render_description(
-                                    USER_SECRET_REGEX_DESCRIPTION.to_owned(),
+                                    crate::localization::text_owned(USER_SECRET_REGEX_DESCRIPTION),
                                     appearance,
                                     if privacy_settings.user_secret_regex_list.iter().count() > 0 {
                                         10.
@@ -1314,7 +1355,10 @@ impl SettingsWidget for SecretRedactionWidget {
                                 ButtonVariant::Secondary,
                                 self.add_regex_button_mouse_state.clone(),
                             )
-                            .with_text_and_icon_label(Self::add_button("Add regex", appearance))
+                            .with_text_and_icon_label(Self::add_button(
+                                crate::localization::text_owned("Add regex"),
+                                appearance,
+                            ))
                             .with_style(Self::add_button_style())
                             .build()
                             .on_click(move |ctx, _, _| {
@@ -1953,25 +1997,7 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
     context: &ContextPredicate,
     builder: fn(SettingsAction) -> T,
 ) {
-    let mut toggle_binding_pairs = vec![
-        ToggleSettingActionPair::new(
-            "app analytics",
-            builder(SettingsAction::PrivacyPageToggle(
-                PrivacyPageAction::ToggleTelemetry,
-            )),
-            context,
-            flags::TELEMETRY_FLAG,
-        ),
-        ToggleSettingActionPair::new(
-            "crash reporting",
-            builder(SettingsAction::PrivacyPageToggle(
-                PrivacyPageAction::ToggleCrashReporting,
-            )),
-            context,
-            flags::CRASH_REPORTING_FLAG,
-        ),
-    ];
-
+    let mut toggle_binding_pairs = Vec::new();
     toggle_binding_pairs.push(ToggleSettingActionPair::new(
         "secret redaction",
         builder(SettingsAction::PrivacyPageToggle(
@@ -1981,20 +2007,40 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
         flags::SAFE_MODE_FLAG,
     ));
 
-    toggle_binding_pairs.push(
-        ToggleSettingActionPair::new(
-            "cloud AI conversation storage",
-            builder(SettingsAction::PrivacyPageToggle(
-                PrivacyPageAction::ToggleCloudConversationStorage,
-            )),
-            &(context.clone()
-                & id!(flags::IS_ANY_AI_ENABLED)
-                & id!(flags::CLOUD_CONVERSATION_STORAGE_EDITABLE_FLAG)),
-            flags::CLOUD_CONVERSATION_STORAGE_FLAG,
-        )
-        .with_enabled(|| FeatureFlag::CloudConversations.is_enabled()),
-    );
+    if !crate::warp_lite::is_active() {
+        toggle_binding_pairs.extend([
+            ToggleSettingActionPair::new(
+                "app analytics",
+                builder(SettingsAction::PrivacyPageToggle(
+                    PrivacyPageAction::ToggleTelemetry,
+                )),
+                context,
+                flags::TELEMETRY_FLAG,
+            ),
+            ToggleSettingActionPair::new(
+                "crash reporting",
+                builder(SettingsAction::PrivacyPageToggle(
+                    PrivacyPageAction::ToggleCrashReporting,
+                )),
+                context,
+                flags::CRASH_REPORTING_FLAG,
+            ),
+        ]);
 
+        toggle_binding_pairs.push(
+            ToggleSettingActionPair::new(
+                "cloud AI conversation storage",
+                builder(SettingsAction::PrivacyPageToggle(
+                    PrivacyPageAction::ToggleCloudConversationStorage,
+                )),
+                &(context.clone()
+                    & id!(flags::IS_ANY_AI_ENABLED)
+                    & id!(flags::CLOUD_CONVERSATION_STORAGE_EDITABLE_FLAG)),
+                flags::CLOUD_CONVERSATION_STORAGE_FLAG,
+            )
+            .with_enabled(|| FeatureFlag::CloudConversations.is_enabled()),
+        );
+    }
     ToggleSettingActionPair::add_toggle_setting_action_pairs_as_bindings(toggle_binding_pairs, app);
 }
 

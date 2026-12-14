@@ -835,7 +835,8 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(page: Option<SettingsSection>, ctx: &mut ViewContext<Self>) -> Self {
-        let pane_configuration = ctx.add_model(|_ctx| PaneConfiguration::new("Settings"));
+        let pane_configuration = ctx
+            .add_model(|_ctx| PaneConfiguration::new(crate::localization::text_owned("Settings")));
 
         let global_resource_handles = GlobalResourceHandlesProvider::as_ref(ctx).get().clone();
 
@@ -891,6 +892,9 @@ impl SettingsView {
                     event,
                     crate::terminal::general_settings::GeneralSettingsChangedEvent::Language { .. }
                 ) {
+                    me.pane_configuration.update(ctx, |pane, ctx| {
+                        pane.set_title(crate::localization::text_owned("Settings"), ctx);
+                    });
                     me.search_editor.update(ctx, |editor, ctx| {
                         editor.set_placeholder_text(crate::localization::text_owned("Search"), ctx);
                     });
@@ -1471,7 +1475,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_children([
                         Text::new(
-                            "No settings match your search.",
+                            crate::localization::text_owned("No settings match your search."),
                             appearance.ui_font_family(),
                             appearance.ui_font_size(),
                         )
@@ -1479,7 +1483,7 @@ impl SettingsView {
                         .with_color(theme.sub_text_color(theme.background()).into_solid())
                         .finish(),
                         Text::new(
-                            "You may want to try using different keywords or checking for any possible typos.",
+                            crate::localization::text_owned("You may want to try using different keywords or checking for any possible typos."),
                             appearance.ui_font_family(),
                             appearance.ui_font_size(),
                         )
@@ -1499,6 +1503,18 @@ impl SettingsView {
 
 #[cfg(feature = "integration_tests")]
 impl SettingsView {
+    pub(crate) fn search_results(&self, app: &AppContext) -> Vec<(SettingsSection, Option<usize>)> {
+        self.filtered_pages(app)
+            .map(|(page, data)| {
+                let count = match data {
+                    MatchData::Countable(n) => Some(n),
+                    MatchData::Uncounted(_) => None,
+                };
+                (page.section, count)
+            })
+            .collect()
+    }
+
     pub fn search_query(&self, app: &AppContext) -> String {
         self.search_editor.as_ref(app).buffer_text(app)
     }
@@ -1750,7 +1766,7 @@ impl BackingView for SettingsView {
         _ctx: &view::HeaderRenderContext<'_>,
         _app: &AppContext,
     ) -> view::HeaderContent {
-        view::HeaderContent::simple("Settings")
+        view::HeaderContent::simple(crate::localization::text_owned("Settings"))
     }
 
     fn set_focus_handle(&mut self, focus_handle: PaneFocusHandle, _ctx: &mut ViewContext<Self>) {

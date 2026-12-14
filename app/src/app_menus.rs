@@ -71,18 +71,22 @@ fn standard_menu_item(action: StandardAction, title: &str) -> MenuItem {
 
 /// Creates the root app menu bar
 pub fn menu_bar(ctx: &mut AppContext) -> MenuBar {
-    MenuBar::new(vec![
+    let mut menus = vec![
         make_new_app_menu(ctx),
         make_new_file_menu(ctx),
         make_new_edit_menu(ctx),
         make_new_view_menu(ctx),
         make_new_tab_menu(ctx),
         make_new_blocks_menu(ctx),
-        make_new_ai_menu(ctx),
-        make_new_drive_menu(ctx),
-        make_new_window_menu(),
-        make_new_help_menu(),
-    ])
+    ];
+    if !crate::warp_lite::is_active() {
+        menus.extend([make_new_ai_menu(ctx), make_new_drive_menu(ctx)]);
+    }
+    menus.push(make_new_window_menu());
+    if !crate::warp_lite::is_active() {
+        menus.push(make_new_help_menu());
+    }
+    MenuBar::new(menus)
 }
 
 // Creates the app dock menu
@@ -154,21 +158,12 @@ fn make_new_app_menu(ctx: &AppContext) -> Menu {
         ctx,
     )];
 
-    if !FeatureFlag::WarpLite.is_enabled() {
-        menu_items.extend([
-            MenuItem::Separator,
-            updateable_custom_item_without_checkmark(CustomAction::ReferAFriend, ctx),
-            MenuItem::Separator,
-        ]);
-    }
-
     let preferences_menu_items = vec![
         updateable_custom_item_without_checkmark(CustomAction::ShowSettings, ctx),
         MenuItem::Separator,
         updateable_custom_item_without_checkmark(CustomAction::ConfigureKeybindings, ctx),
         MenuItem::Separator,
         updateable_custom_item_without_checkmark(CustomAction::ShowAppearance, ctx),
-        MenuItem::Separator,
     ];
 
     menu_items.push(MenuItem::Custom(CustomMenuItem::new_with_submenu(
@@ -184,23 +179,24 @@ fn make_new_app_menu(ctx: &AppContext) -> Menu {
         menu_items.push(MenuItem::Services);
     }
 
-    menu_items.push(MenuItem::Separator);
-    menu_items.push(link_menu_item(
-        "Privacy Policy...",
-        links::PRIVACY_POLICY_URL.into(),
-    ));
+    if !crate::warp_lite::is_active() {
+        menu_items.push(MenuItem::Separator);
+        menu_items.push(link_menu_item(
+            "Privacy Policy...",
+            links::PRIVACY_POLICY_URL.into(),
+        ));
 
-    let debug_menu_items = debug_menu_items();
-    if !debug_menu_items.is_empty() {
-        menu_items.push(MenuItem::Custom(CustomMenuItem::new_with_submenu(
-            &menu_text("Debug"),
-            |_| (),
-            no_updates,
-            None,
-            debug_menu_items,
-        )));
+        let debug_menu_items = debug_menu_items();
+        if !debug_menu_items.is_empty() {
+            menu_items.push(MenuItem::Custom(CustomMenuItem::new_with_submenu(
+                &menu_text("Debug"),
+                |_| (),
+                no_updates,
+                None,
+                debug_menu_items,
+            )));
+        }
     }
-
     menu_items.push(MenuItem::Separator);
     menu_items.push(standard_menu_item(StandardAction::Hide, "Hide Warp"));
     menu_items.push(standard_menu_item(
@@ -362,7 +358,7 @@ fn make_new_view_menu(ctx: &AppContext) -> Menu {
     let mut items = vec![];
     if !FeatureFlag::WarpLite.is_enabled() {
         items.extend([
-            updateable_custom_item_without_checkmark(CustomAction::ToggleWarpDrive, ctx),
+            updateable_custom_item_without_checkmark(CustomAction::ToggleLeftPanel, ctx),
             MenuItem::Separator,
         ]);
     }
@@ -372,7 +368,14 @@ fn make_new_view_menu(ctx: &AppContext) -> Menu {
         updateable_custom_item_without_checkmark(CustomAction::LaunchConfigPalette, ctx),
         updateable_custom_item_without_checkmark(CustomAction::FilesPalette, ctx),
         updateable_custom_item_without_checkmark(CustomAction::ToggleProjectExplorer, ctx),
-        updateable_custom_item_without_checkmark(CustomAction::ToggleConversationListView, ctx),
+    ]);
+    if !crate::warp_lite::is_active() {
+        items.push(updateable_custom_item_without_checkmark(
+            CustomAction::ToggleConversationListView,
+            ctx,
+        ));
+    }
+    items.extend([
         updateable_custom_item_without_checkmark(CustomAction::ToggleGlobalSearch, ctx),
         MenuItem::Separator,
         updateable_custom_item_without_checkmark(CustomAction::History, ctx),
@@ -463,14 +466,12 @@ fn make_new_view_menu(ctx: &AppContext) -> Menu {
             updateable_custom_item_without_checkmark(CustomAction::IncreaseZoom, ctx),
             updateable_custom_item_without_checkmark(CustomAction::DecreaseZoom, ctx),
             updateable_custom_item_without_checkmark(CustomAction::ResetZoom, ctx),
-            MenuItem::Separator,
         ]);
     } else {
         items.extend([
             updateable_custom_item_without_checkmark(CustomAction::IncreaseFontSize, ctx),
             updateable_custom_item_without_checkmark(CustomAction::DecreaseFontSize, ctx),
             updateable_custom_item_without_checkmark(CustomAction::ResetFontSize, ctx),
-            MenuItem::Separator,
         ]);
     }
 
@@ -577,12 +578,10 @@ fn make_new_drive_menu(ctx: &AppContext) -> Menu {
         ctx,
     ));
     items.push(MenuItem::Separator);
-    if !FeatureFlag::WarpLite.is_enabled() {
-        items.push(updateable_custom_item_without_checkmark(
-            CustomAction::ToggleWarpDrive,
-            ctx,
-        ));
-    }
+    items.push(updateable_custom_item_without_checkmark(
+        CustomAction::ToggleLeftPanel,
+        ctx,
+    ));
     items.push(updateable_custom_item_without_checkmark(
         CustomAction::SearchDrive,
         ctx,

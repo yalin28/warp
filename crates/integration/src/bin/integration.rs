@@ -193,6 +193,8 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_session_restoration_with_multiple_shells);
     register_test!(test_restore_snapshot_with_background_output);
     register_test!(test_restore_snapshot_with_notebooks);
+    register_test!(test_lite_restore_mixed_notebook_window);
+    register_test!(test_lite_restore_workflow_only_window);
     register_test!(test_restore_snapshot_with_workflows);
     register_test!(test_restore_snapshot_with_test_json_object);
     register_test!(test_restore_snapshot_with_common_shareable_metadata_ids);
@@ -396,6 +398,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_execution_profiles_load_from_settings_file);
     register_test!(test_execution_profile_model_persists_and_hot_reloads_settings_file);
     register_test!(test_settings_file_migration_from_native_store);
+    register_test!(test_lite_saved_appearance);
     register_test!(test_settings_file_hot_reload_applies_new_values);
 
     register_test!(test_settings_error_banner_on_startup_with_invalid_toml);
@@ -404,6 +407,7 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     register_test!(test_settings_error_banner_on_reload_with_invalid_value);
 
     // Settings sidebar navigation and search
+    register_test!(test_lite_settings_search);
     register_test!(test_settings_search_filters_top_level_pages);
     register_test!(test_settings_search_subpage_still_renders_content);
 
@@ -479,6 +483,14 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     // Video recording test (manual only)
     register_test!(test_video_recording);
     register_test!(test_lite_workspace_baseline);
+    register_test!(test_lite_session_picker);
+    register_test!(test_lite_tab_close);
+    register_test!(test_lite_layout_wide);
+    register_test!(test_lite_layout_narrow);
+    #[cfg(target_os = "macos")]
+    register_test!(test_lite_native_menus);
+    #[cfg(target_os = "macos")]
+    register_test!(test_lite_local_entries);
 
     // Rich Input Ctrl+Enter submit toggle (issue #11588)
     // Full-stack wiring guard: toggle ON → Enter inserts newline, Ctrl+Enter submits.

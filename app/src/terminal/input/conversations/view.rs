@@ -135,17 +135,18 @@ impl InlineConversationMenuView {
             }
         });
 
-        let active_agent_views_model = ActiveAgentViewsModel::handle(ctx);
-        ctx.subscribe_to_model(&active_agent_views_model, |me, _, _, ctx| {
-            if me
-                .input_suggestions_model
-                .as_ref(ctx)
-                .is_conversation_menu()
-            {
-                me.menu_view.update(ctx, |_, ctx| ctx.notify());
-            }
-        });
-
+        if !crate::warp_lite::is_active() {
+            let active_agent_views_model = ActiveAgentViewsModel::handle(ctx);
+            ctx.subscribe_to_model(&active_agent_views_model, |me, _, _, ctx| {
+                if me
+                    .input_suggestions_model
+                    .as_ref(ctx)
+                    .is_conversation_menu()
+                {
+                    me.menu_view.update(ctx, |_, ctx| ctx.notify());
+                }
+            });
+        }
         Self {
             menu_view,
             mixer,

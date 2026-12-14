@@ -58,11 +58,11 @@ use crate::server::telemetry::TelemetryEvent;
 use crate::settings::native_preference::{NativePreferenceSettings, UserNativePreference};
 use crate::settings::{
     AliasExpansionEnabled, AliasExpansionSettings, AppEditorSettings, AutocompleteSymbols,
-    AutosuggestionKeybindingHint, ChangelogSettings, CloudPreferencesSettings, CodeSettings,
-    CommandCorrections, CompletionsOpenWhileTyping, CopyOnSelect, CtrlTabBehavior,
-    DEFAULT_QUAKE_MODE_SIZE_PERCENTAGES, ErrorUnderliningEnabled, ExtraMetaKeys, GPUSettings,
-    GlobalHotkeyMode, InputSettings, InputSettingsChangedEvent, LinuxSelectionClipboard,
-    MiddleClickPasteEnabled, MouseScrollMultiplier, PreferLowPowerGPU, PreferredGraphicsBackend,
+    AutosuggestionKeybindingHint, CloudPreferencesSettings, CodeSettings, CommandCorrections,
+    CompletionsOpenWhileTyping, CopyOnSelect, CtrlTabBehavior, DEFAULT_QUAKE_MODE_SIZE_PERCENTAGES,
+    ErrorUnderliningEnabled, ExtraMetaKeys, GPUSettings, GlobalHotkeyMode, InputSettings,
+    InputSettingsChangedEvent, LinuxSelectionClipboard, MiddleClickPasteEnabled,
+    MouseScrollMultiplier, PreferLowPowerGPU, PreferredGraphicsBackend,
     QUAKE_WINDOW_AUTOHIDE_SUPPORTED, QuakeModeSettings, RightClickBehavior,
     RightClickBehaviorSetting, ScrollSettings, ScrollSettingsChangedEvent, SelectionSettings,
     SelectionSettingsChangedEvent, ShowAutosuggestionIgnoreButton, SshSettings, SyntaxHighlighting,
@@ -716,6 +716,12 @@ fn max_max_grid_size() -> usize {
 }
 
 fn block_maximum_rows_description() -> String {
+    if crate::localization::current_language()
+        == crate::localization::AppLanguage::SimplifiedChinese
+    {
+        let max_rows = max_max_grid_size() / 10_000;
+        return format!("超过 10 万行可能影响性能，最多支持 {max_rows} 万行。");
+    }
     let max_rows = if ChannelState::enable_debug_features() {
         "10 million"
     } else {
@@ -1852,7 +1858,6 @@ impl FeaturesPageView {
         ctx.subscribe_to_model(&AliasExpansionSettings::handle(ctx), |_, _, _, ctx| {
             ctx.notify()
         });
-        ctx.subscribe_to_model(&ChangelogSettings::handle(ctx), |_, _, _, ctx| ctx.notify());
         ctx.subscribe_to_model(&GPUSettings::handle(ctx), |me, _, _, ctx| {
             me.refresh_preferred_graphics_backend_dropdown(ctx);
             ctx.notify();
@@ -1992,6 +1997,7 @@ impl FeaturesPageView {
                 QuakeModePinPosition::Left => 2,
                 QuakeModePinPosition::Right => 3,
             };
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.add_items(vec![top, bottom, left, right], ctx);
 
             dropdown.set_selected_by_index(selected_index, ctx);
@@ -2584,6 +2590,7 @@ impl FeaturesPageView {
                     0
                 });
 
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(
                 values
                     .into_iter()
@@ -2619,6 +2626,7 @@ impl FeaturesPageView {
                     0
                 });
 
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(
                 values
                     .into_iter()
@@ -2656,6 +2664,7 @@ impl FeaturesPageView {
                     0
                 });
 
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(
                 values
                     .into_iter()
@@ -3056,6 +3065,7 @@ impl FeaturesPageView {
                     FeaturesPageAction::SetTabBehavior(TabBehavior::UserDefined),
                 ));
             }
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(items, ctx);
             dropdown.set_selected_by_name(self.tab_behavior.dropdown_item_label(), ctx);
         });
@@ -3152,6 +3162,7 @@ impl FeaturesPageView {
                 .position(|val| *val == current_value)
                 .unwrap_or(0);
 
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(
                 values
                     .into_iter()
@@ -3260,7 +3271,7 @@ impl FeaturesPageView {
                         .with_child(
                             Container::new(
                                 Text::new_inline(
-                                    "Width %",
+                                    crate::localization::text_owned("Width %"),
                                     appearance.ui_font_family(),
                                     appearance.ui_font_size(),
                                 )
@@ -3298,7 +3309,7 @@ impl FeaturesPageView {
                         .with_child(
                             Container::new(
                                 Text::new_inline(
-                                    "Height %",
+                                    crate::localization::text_owned("Height %"),
                                     appearance.ui_font_family(),
                                     appearance.ui_font_size(),
                                 )
@@ -3376,7 +3387,9 @@ impl FeaturesPageView {
                 .with_child(
                     appearance
                         .ui_builder()
-                        .span("Autohides on loss of keyboard focus")
+                        .span(crate::localization::text_owned(
+                            "Autohides on loss of keyboard focus",
+                        ))
                         .build()
                         .with_margin_left(5.)
                         .finish(),
@@ -3472,7 +3485,7 @@ impl FeaturesPageView {
                 Container::new(
                     Align::new(
                         Text::new_inline(
-                            "When a command takes longer than",
+                            crate::localization::text_owned("When a command takes longer than"),
                             appearance.ui_font_family(),
                             font_size,
                         )
@@ -3508,7 +3521,7 @@ impl FeaturesPageView {
                 Container::new(
                     Align::new(
                         Text::new_inline(
-                            "seconds to complete",
+                            crate::localization::text_owned("seconds to complete"),
                             appearance.ui_font_family(),
                             font_size,
                         )
@@ -3590,9 +3603,13 @@ impl FeaturesPageView {
                     Shrinkable::new(
                         2.,
                         Align::new(
-                            Text::new_inline("Keybinding", appearance.ui_font_family(), 13.)
-                                .with_color(appearance.theme().active_ui_text_color().into())
-                                .finish(),
+                            Text::new_inline(
+                                crate::localization::text_owned("Keybinding"),
+                                appearance.ui_font_family(),
+                                13.,
+                            )
+                            .with_color(appearance.theme().active_ui_text_color().into())
+                            .finish(),
                         )
                         .left()
                         .finish(),
@@ -3611,7 +3628,9 @@ impl FeaturesPageView {
                         } else {
                             appearance
                                 .ui_builder()
-                                .paragraph("Click to set global hotkey".to_string())
+                                .paragraph(crate::localization::text_owned(
+                                    "Click to set global hotkey",
+                                ))
                                 .build()
                                 .finish()
                         })
@@ -3666,7 +3685,7 @@ impl FeaturesPageView {
                 padding: Some(Coords::default().right(10.)),
                 ..Default::default()
             })
-            .with_text_label("Cancel".to_string())
+            .with_text_label(crate::localization::text_owned("Cancel"))
             .build()
             .on_click(move |ctx, _, _| {
                 ctx.dispatch_typed_action(cancel_action.clone());
@@ -3678,7 +3697,7 @@ impl FeaturesPageView {
             appearance
                 .ui_builder()
                 .button(ButtonVariant::Text, save_button_mouse_state)
-                .with_text_label("Save".to_string())
+                .with_text_label(crate::localization::text_owned("Save"))
                 .build()
                 .on_click(move |ctx, _, _| {
                     ctx.dispatch_typed_action(save_action.clone());
@@ -3702,7 +3721,9 @@ impl FeaturesPageView {
                                 2.,
                                 Align::new(
                                     Text::new_inline(
-                                        "Press new keyboard shortcut",
+                                        crate::localization::text_owned(
+                                            "Press new keyboard shortcut",
+                                        ),
                                         appearance.ui_font_family(),
                                         13.,
                                     )
@@ -3753,9 +3774,13 @@ impl FeaturesPageView {
                 }
 
                 Container::new(
-                    Text::new_inline("Change keybinding", appearance.ui_font_family(), 12.)
-                        .with_color(button_color)
-                        .finish(),
+                    Text::new_inline(
+                        crate::localization::text_owned("Change keybinding"),
+                        appearance.ui_font_family(),
+                        12.,
+                    )
+                    .with_color(button_color)
+                    .finish(),
                 )
                 .with_border(border)
                 .finish()
@@ -3908,6 +3933,7 @@ fn init_global_hotkey_dropdown(
         ),
     ];
 
+    dropdown.set_menu_header_text_override(crate::localization::text_owned);
     dropdown.set_items(items, ctx);
     dropdown.set_selected_by_name(hotkey_mode.as_dropdown_label(), ctx);
 }
@@ -3938,6 +3964,7 @@ fn init_display_count_dropdown(
         ));
     });
 
+    dropdown.set_menu_header_text_override(crate::localization::text_owned);
     dropdown.set_items(items, ctx);
     match quake_mode_settings.pin_screen {
         Some(idx) if idx.is_valid_given_display_count(display_count) => {
@@ -3957,7 +3984,7 @@ impl SettingsWidget for NativeRedirectWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "link open desktop native redirect url intent deep link deeplink"
+        "link open desktop native redirect url intent deep link deeplink 打开链接 桌面应用"
     }
 
     fn render(
@@ -4017,7 +4044,7 @@ impl SettingsWidget for SessionRestorationWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "restore session window tab pane startup"
+        "restore session window tab pane startup 启动恢复 窗口 标签页 窗格 会话"
     }
 
     fn render(
@@ -4112,7 +4139,7 @@ impl SettingsWidget for SnackbarHeaderWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "sticky command block header snackbar"
+        "sticky command block header snackbar 固定命令标题 命令块"
     }
 
     fn render(
@@ -4165,7 +4192,7 @@ impl SettingsWidget for LinkTooltipWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "link tooltip click open"
+        "link tooltip click open 链接 点击 提示"
     }
 
     fn render(
@@ -4211,7 +4238,7 @@ impl SettingsWidget for QuitWarningModalWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "warning popup modal dialog quit logout log out close"
+        "warning popup modal dialog quit logout log out close 退出 关闭 确认 警告"
     }
 
     fn render(
@@ -4258,7 +4285,7 @@ impl SettingsWidget for LoginItemWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "login item startup start mac windows app restart automatic"
+        "login item startup start mac windows app restart automatic 开机启动 登录 自动启动"
     }
 
     fn render(
@@ -4309,7 +4336,7 @@ impl SettingsWidget for QuitWhenAllWindowsClosedWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "quit all windows closed"
+        "quit all windows closed 关闭所有窗口 退出"
     }
 
     fn render(
@@ -4356,7 +4383,7 @@ impl SettingsWidget for MouseScrollMultiplierWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "mouse scroll wheel multiplier lines"
+        "mouse scroll wheel multiplier lines 鼠标 滚轮 滚动行数"
     }
 
     fn render(
@@ -4442,7 +4469,7 @@ impl SettingsWidget for DefaultTerminalWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "warp default terminal application"
+        "warp default terminal application 默认终端"
     }
 
     fn render(
@@ -4487,7 +4514,7 @@ impl SettingsWidget for BlockLimitWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "max block size lines maximum limit memory"
+        "max block size lines maximum limit memory 命令块 最大行数 限制"
     }
 
     fn render(
@@ -4548,7 +4575,7 @@ impl SettingsWidget for DesktopNotificationsWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "desktop notifications"
+        "desktop notifications 桌面通知 声音"
     }
 
     fn render(
@@ -4604,7 +4631,11 @@ impl SettingsWidget for DesktopNotificationsWidget {
                 ),
                 view.render_notification_toggle(
                     session_settings.notifications.is_needs_attention_enabled,
-                    "Notify when a command or agent needs your attention to continue",
+                    if crate::warp_lite::is_active() {
+                        "Notify when a command needs your attention to continue"
+                    } else {
+                        "Notify when a command or agent needs your attention to continue"
+                    },
                     FeaturesPageAction::ToggleNeedsAttentionNotifications,
                     view.button_mouse_states
                         .agent_needs_attention_notifications_checkbox
@@ -4640,7 +4671,7 @@ impl SettingsWidget for StartupShellWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "startup shell session"
+        "startup shell session 默认 新会话 启动"
     }
 
     fn render(
@@ -4679,7 +4710,7 @@ impl SettingsWidget for WorkingDirectoryWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "starting working directory pwd session"
+        "starting working directory pwd session 工作目录 初始路径 新会话"
     }
 
     fn render(
@@ -4716,7 +4747,7 @@ impl SettingsWidget for UndoCloseWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "reopen restore recover closed tab session"
+        "reopen restore recover closed tab session 恢复关闭的会话 重新打开 标签页"
     }
 
     fn render(
@@ -4739,7 +4770,7 @@ impl SettingsWidget for ExtraMetaKeysWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "extra meta key alt option"
+        "extra meta key alt option 修饰键 选项键"
     }
 
     fn render(
@@ -4815,7 +4846,7 @@ impl SettingsWidget for GlobalHotkeyWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "global hotkey quake mode keybinding quick terminal"
+        "global hotkey quake mode keybinding quick terminal 全局快捷键 快速终端"
     }
 
     fn render(
@@ -4960,7 +4991,7 @@ impl SettingsWidget for AutocompleteSymbolsWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "autocomplete autoclose symbol bracket quote parentheses braces"
+        "completions autocomplete autoclose symbol bracket quote parentheses braces 自动补全 符号 引号 括号"
     }
 
     fn render(
@@ -5006,7 +5037,7 @@ impl SettingsWidget for ErrorUnderliningWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "error underline editor"
+        "error underline editor 命令错误 下划线"
     }
 
     fn render(
@@ -5052,7 +5083,7 @@ impl SettingsWidget for SyntaxHighlightingWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "syntax highlighting editor"
+        "syntax highlighting editor 语法高亮 命令"
     }
 
     fn render(
@@ -5098,7 +5129,7 @@ impl SettingsWidget for CompletionsMenuWhileTypingWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "completions menu type typing"
+        "completions autocomplete menu type typing 补全 自动补全 输入时显示"
     }
 
     fn render(
@@ -5148,7 +5179,7 @@ impl SettingsWidget for CommandCorrectionsWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "suggest command corrections"
+        "suggest command corrections 命令纠错 修正建议"
     }
 
     fn render(
@@ -5194,7 +5225,7 @@ impl SettingsWidget for AliasExpansionWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "expand alias expansion"
+        "expand alias expansion 别名 展开"
     }
 
     fn render(
@@ -5241,7 +5272,7 @@ impl SettingsWidget for MiddleClickPasteWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "middle click paste clipboard"
+        "middle click paste clipboard 鼠标中键 粘贴"
     }
 
     fn render(
@@ -5286,7 +5317,7 @@ impl SettingsWidget for RightClickBehaviorWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "right click behavior paste context menu shift"
+        "right click behavior paste context menu shift 鼠标右键 菜单 粘贴"
     }
 
     fn render(
@@ -5337,7 +5368,7 @@ impl SettingsWidget for VimModeWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "vim mode keybindings"
+        "vim mode keybindings 编辑 快捷键"
     }
 
     fn render(
@@ -5446,7 +5477,7 @@ impl SettingsWidget for PreserveInputFocusOnBlockSelectionWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "preserve input focus block selection navigate arrow keys"
+        "preserve input focus block selection navigate arrow keys 选中命令块 保持输入焦点"
     }
 
     fn render(
@@ -5494,7 +5525,7 @@ impl SettingsWidget for AutosuggestionKeybindingHintWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "autosuggestion keybinding hint"
+        "autosuggestion keybinding hint 自动建议 快捷键提示"
     }
 
     fn render(
@@ -5549,7 +5580,7 @@ impl SettingsWidget for AutosuggestionIgnoreButtonWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "autosuggestion ignore button hide"
+        "autosuggestion ignore button hide 自动建议 忽略按钮"
     }
 
     fn render(
@@ -5607,12 +5638,20 @@ impl TabKeyBehaviorWidget {
         app: &AppContext,
     ) -> Box<dyn Element> {
         let input_settings = InputSettings::as_ref(app);
+        let chinese = crate::localization::current_language()
+            == crate::localization::AppLanguage::SimplifiedChinese;
         let other_keybinding_info = match *view.tab_behavior {
             TabBehavior::Completions if view.autosuggestions_keystroke.is_empty() => {
                 // If the "Accept autosuggestions" keybinding is unbound, the
                 // user can always still accept with right arrow.
-                Some("→ accepts autosuggestions.".into())
+                Some(crate::localization::text_owned(
+                    "→ accepts autosuggestions.",
+                ))
             }
+            TabBehavior::Completions if chinese => Some(format!(
+                "按 {} 接受自动建议。",
+                *view.autosuggestions_keystroke
+            )),
             TabBehavior::Completions => Some(format!(
                 "{} accepts autosuggestions.",
                 *view.autosuggestions_keystroke
@@ -5621,7 +5660,14 @@ impl TabKeyBehaviorWidget {
                 if *input_settings.completions_open_while_typing.value() =>
             {
                 if view.completions_keystroke.is_empty() {
-                    Some("Completions open as you type.".into())
+                    Some(crate::localization::text_owned(
+                        "Completions open as you type.",
+                    ))
+                } else if chinese {
+                    Some(format!(
+                        "输入时自动打开补全菜单，也可按 {} 打开。",
+                        *view.completions_keystroke
+                    ))
                 } else {
                     Some(format!(
                         "Completions open as you type (or {}).",
@@ -5629,8 +5675,11 @@ impl TabKeyBehaviorWidget {
                     ))
                 }
             }
-            TabBehavior::Autosuggestions if view.completions_keystroke.is_empty() => {
-                Some("Opening the completion menu is unbound.".into())
+            TabBehavior::Autosuggestions if view.completions_keystroke.is_empty() => Some(
+                crate::localization::text_owned("Opening the completion menu is unbound."),
+            ),
+            TabBehavior::Autosuggestions if chinese => {
+                Some(format!("按 {} 打开补全菜单。", *view.completions_keystroke))
             }
             TabBehavior::Autosuggestions => Some(format!(
                 "{} opens completion menu.",
@@ -5679,7 +5728,7 @@ impl SettingsWidget for TabKeyBehaviorWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "completions autosuggestions tab keybinding arrow accept"
+        "completions autocomplete autosuggestions tab keybinding arrow accept 补全 自动建议 接受建议"
     }
 
     fn render(
@@ -5693,7 +5742,7 @@ impl SettingsWidget for TabKeyBehaviorWidget {
             .with_child(
                 appearance
                     .ui_builder()
-                    .span("Tab key behavior")
+                    .span(crate::localization::text_owned("Tab key behavior"))
                     .with_style(UiComponentStyles {
                         font_size: Some(CONTENT_FONT_SIZE + 1.),
                         ..Default::default()
@@ -5701,7 +5750,9 @@ impl SettingsWidget for TabKeyBehaviorWidget {
                     .build()
                     .finish(),
             );
-        if *CloudPreferencesSettings::as_ref(app).settings_sync_enabled {
+        if !crate::warp_lite::is_active()
+            && *CloudPreferencesSettings::as_ref(app).settings_sync_enabled
+        {
             tab_key_span.add_child(render_local_only_icon(
                 appearance,
                 view.button_mouse_states
@@ -5737,7 +5788,7 @@ impl SettingsWidget for CtrlTabBehaviorWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "ctrl tab behavior pane switch session recent"
+        "ctrl tab behavior pane switch session recent 切换窗格 最近会话"
     }
 
     fn render(
@@ -5784,7 +5835,7 @@ impl SettingsWidget for MouseReportingWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "mouse reporting"
+        "mouse reporting 鼠标报告"
     }
 
     fn render(
@@ -5839,7 +5890,7 @@ impl SettingsWidget for ScrollReportingWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "scroll reporting"
+        "scroll reporting 滚动报告"
     }
 
     fn render(
@@ -5897,7 +5948,7 @@ impl SettingsWidget for FocusReportingWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "focus reporting"
+        "focus reporting 焦点报告"
     }
 
     fn render(
@@ -5944,7 +5995,7 @@ impl SettingsWidget for AudibleBellWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "audible bell"
+        "audible bell 响铃 提示音"
     }
 
     fn render(
@@ -6000,7 +6051,9 @@ impl SmartSelectWidget {
         Flex::column()
             .with_child(
                 ui_builder
-                    .label("Characters considered part of a word".to_string())
+                    .label(crate::localization::text_owned(
+                        "Characters considered part of a word",
+                    ))
                     .with_style(UiComponentStyles {
                         margin: Some(Coords {
                             top: 10.0,
@@ -6048,7 +6101,7 @@ impl SettingsWidget for SmartSelectWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "word smart select semantic separator"
+        "word smart select semantic separator 双击 智能选择 分词"
     }
 
     fn render(
@@ -6116,7 +6169,7 @@ impl SettingsWidget for CopyOnSelectWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "copy on select"
+        "copy on select 选中即复制"
     }
 
     fn render(
@@ -6161,7 +6214,7 @@ impl SettingsWidget for Osc52ClipboardAccessWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "clipboard osc 52 osc52 paste copy access terminal program"
+        "clipboard osc 52 osc52 paste copy access terminal program 剪贴板 访问权限"
     }
 
     fn render(
@@ -6199,7 +6252,7 @@ impl SettingsWidget for NewTabPlacementWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "new tab placement"
+        "new tab placement 新标签页 位置"
     }
 
     fn render(
@@ -6238,7 +6291,7 @@ impl SettingsWidget for LinuxSelectionClipboardWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "linux selection clipboard middle click"
+        "linux selection clipboard middle click 选区剪贴板"
     }
 
     fn render(
@@ -6291,7 +6344,7 @@ impl SettingsWidget for GPUWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "render integrated discrete gpu graphics"
+        "render integrated discrete gpu graphics 显卡 集成图形 低功耗"
     }
 
     fn render(
@@ -6360,7 +6413,7 @@ impl SettingsWidget for WindowSystemWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "wayland x11 window system compositor"
+        "wayland x11 window system compositor 窗口系统"
     }
 
     fn render(
@@ -6436,7 +6489,7 @@ impl SettingsWidget for GraphicsBackendWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "gpu graphics backend vulkan dx12 directx12 opengl driver"
+        "gpu graphics backend vulkan dx12 directx12 opengl driver 图形后端"
     }
 
     fn render(
@@ -6508,7 +6561,7 @@ impl SettingsWidget for AsyncFindWidget {
     type View = FeaturesPageView;
 
     fn search_terms(&self) -> &str {
-        "async asynchronous fast find search"
+        "async asynchronous fast find search 异步查找 搜索"
     }
 
     fn should_render(&self, _app: &AppContext) -> bool {

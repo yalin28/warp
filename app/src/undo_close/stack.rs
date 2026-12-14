@@ -2,8 +2,8 @@ use uuid::Uuid;
 use warp_errors::report_error;
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{
-    AppContext, ClosedWindowData, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity,
-    ViewHandle, WeakViewHandle, WindowId,
+    AppContext, ClosedWindowData, Entity, EntityId, ModelContext, SingletonEntity, ViewHandle,
+    WeakViewHandle, WindowId,
 };
 
 use super::UndoCloseSettings;
@@ -69,23 +69,19 @@ pub enum ClosedItem {
 
 impl ClosedItem {
     fn discard(self, ctx: &mut ModelContext<UndoCloseStack>) {
-        let history_model = BlocklistAIHistoryModel::handle(ctx);
-
         match self {
             ClosedItem::Window(data) => {
                 let ClosedWindowData { window_id, .. } = *data;
-                ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
-                    model.remove_focused_state_for_window(window_id, ctx);
-                });
+                if !crate::warp_lite::is_active() {
+                    ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
+                        model.remove_focused_state_for_window(window_id, ctx);
+                    });
+                }
                 if let Some(workspace) = window_workspace(window_id, ctx) {
                     workspace.update(ctx, |workspace, ctx| {
                         for pane_group in workspace.tab_views() {
                             // Mark conversations from all terminal panes in each tab
-                            Self::mark_conversations_historical_for_pane_group(
-                                pane_group,
-                                &history_model,
-                                ctx,
-                            );
+                            Self::mark_conversations_historical_for_pane_group(pane_group, ctx);
                             Self::clean_up_pane_group(pane_group, ctx);
                         }
                     });
@@ -93,11 +89,7 @@ impl ClosedItem {
             }
             ClosedItem::Tab { data, .. } => {
                 // Mark conversations from all terminal panes in the tab
-                Self::mark_conversations_historical_for_pane_group(
-                    &data.pane_group,
-                    &history_model,
-                    ctx,
-                );
+                Self::mark_conversations_historical_for_pane_group(&data.pane_group, ctx);
                 Self::clean_up_pane_group(&data.pane_group, ctx);
             }
             ClosedItem::Pane { data } => {
@@ -111,9 +103,13 @@ impl ClosedItem {
     /// and conversations (recorded here) that were live this session but have now been cleared.
     fn mark_conversations_historical_for_pane_group(
         pane_group: &ViewHandle<PaneGroup>,
-        history_model: &ModelHandle<BlocklistAIHistoryModel>,
+
         ctx: &mut AppContext,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
+        let history_model = BlocklistAIHistoryModel::handle(ctx);
         // Check if the window and view still exist before attempting to read
         let window_id = pane_group.window_id(ctx);
         let view_id = pane_group.id();

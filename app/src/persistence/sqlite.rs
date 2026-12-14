@@ -26,7 +26,9 @@ use cloud_object_persistence::{
     upsert_generic_string_objects as upsert_generic_string_object_rows,
 };
 use diesel::connection::{DefaultLoadingMode, SimpleConnection};
+use diesel::dsl::sql;
 use diesel::result::Error;
+use diesel::sql_types::{Bool, Text};
 use diesel::sqlite::SqliteConnection;
 use diesel::{
     BelongingToDsl, BoolExpressionMethods, Connection, ExpressionMethods, GroupedBy,
@@ -40,6 +42,7 @@ use num_traits::FromPrimitive;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
 use persistence::model::AMBIENT_AGENT_PANE_KIND;
+use tempfile::NamedTempFile;
 use uuid::Uuid;
 use warp_core::features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
@@ -142,6 +145,11 @@ pub fn initialize(
         Ok(mut conn) => {
             let mut persisted_data = read_persisted_data(&mut conn, ctx, data_scope);
 
+            if persisted_data.is_none() && crate::warp_lite::is_active() {
+                show_storage_error(ctx, &database_path);
+                return (None, None);
+            }
+
             let writer_handles = match start_writer(conn, database_path.clone()) {
                 Ok(writer_handles) => Some(writer_handles),
                 Err(err) => {
@@ -149,6 +157,7 @@ pub fn initialize(
                         TelemetryEvent::DatabaseWriteError(err.to_string()),
                         ctx
                     );
+                    show_storage_error(ctx, &database_path);
                     report_db_error("starting writer", err, &database_path);
                     None
                 }
@@ -178,9 +187,28 @@ pub fn initialize(
                 TelemetryEvent::DatabaseStartUpError(err.to_string()),
                 ctx
             );
+            show_storage_error(ctx, &database_path);
             report_db_error("initialization", err, &database_path);
             (None, None)
         }
+    }
+}
+
+fn show_storage_error(ctx: &mut AppContext, path: &Path) {
+    use warpui::modals::{AlertDialogWithCallbacks, ModalButton};
+
+    use crate::localization::text_owned;
+
+    if cfg!(target_os = "macos") && crate::warp_lite::is_active() {
+        let message = text_owned(
+            "Database writes are disabled for this session. Quit Warp and check disk space and permissions before retrying.",
+        );
+        ctx.show_native_platform_modal(AlertDialogWithCallbacks::for_app(
+            text_owned("Local database unavailable"),
+            format!("{message}\n\n{}", path.display()),
+            vec![ModalButton::for_app(text_owned("Continue"), |_| {})],
+            |_| {},
+        ));
     }
 }
 
@@ -369,7 +397,12 @@ pub(super) fn init_db(scope: &PersistenceScope) -> Result<SqliteConnection> {
     }
 
     if matches!(scope, PersistenceScope::App) {
-        migrate_old_sqlite_into_secure_container_if_needed(&db_path);
+        if crate::warp_lite::is_active() {
+            let old = warp_core::paths::state_dir().join(WARP_SQLITE_FILE_NAME);
+            import_legacy_database(&old, &db_path)?;
+        } else {
+            migrate_old_sqlite_into_secure_container_if_needed(&db_path);
+        }
     }
 
     let conn = setup_database(&db_path)?;
@@ -429,20 +462,84 @@ fn migrate_old_sqlite_into_secure_container_if_needed(db_path: &Path) {
     }
 }
 
-/// Creates or connects to the database at `database_path` and runs any migrations.
-fn setup_database(database_path: &Path) -> Result<SqliteConnection> {
-    let db_url = database_path
-        .to_str()
-        .ok_or_else(|| anyhow!("Failed to convert db path to a string"))?;
-    let mut conn = establish_connection(db_url, false)?;
+fn database_url(path: &Path) -> Result<&str> {
+    path.to_str().context("Invalid SQLite path")
+}
 
-    safe_info!(
-        safe: ("Connecting to SQLite database"),
-        full: ("Connecting to SQLite database at {db_url}")
-    );
-    conn.run_pending_migrations(persistence::MIGRATIONS)
-        .map_err(|e| anyhow!(e))
-        .context("Failed to perform migrations")?;
+// VACUUM INTO includes committed WAL pages without copying live WAL/SHM files.
+fn snapshot_database(source: &Path, directory: &Path) -> Result<NamedTempFile> {
+    let snapshot = tempfile::Builder::new()
+        .prefix("warp-before-migration-")
+        .suffix(".sqlite")
+        .tempfile_in(directory)?;
+    ensure_owner_only_file(snapshot.path())?;
+    let mut reader = SqliteConnection::establish(database_url(source)?)?;
+    diesel::sql_query("VACUUM INTO ?")
+        .bind::<Text, _>(database_url(snapshot.path())?)
+        .execute(&mut reader)
+        .context("Failed to snapshot SQLite database")?;
+    snapshot.as_file().sync_all()?;
+    let mut check = SqliteConnection::establish(database_url(snapshot.path())?)?;
+    let valid: bool = diesel::select(sql::<Bool>(
+        "(SELECT quick_check FROM pragma_quick_check) = 'ok'",
+    ))
+    .get_result(&mut check)?;
+    if !valid {
+        bail!("SQLite snapshot failed quick_check");
+    }
+    Ok(snapshot)
+}
+
+fn import_legacy_database(old: &Path, target: &Path) -> Result<()> {
+    if old == target || target.try_exists()? || !old.try_exists()? {
+        return Ok(());
+    }
+    for suffix in ["sqlite-wal", "sqlite-shm", "sqlite-journal"] {
+        if target.with_extension(suffix).try_exists()? {
+            bail!("Found SQLite sidecar without its database");
+        }
+    }
+
+    // Keep the original as the rollback copy. Publish only a fully migrated database.
+    let mut source = SqliteConnection::establish(database_url(old)?)?;
+    source.immediate_transaction::<_, anyhow::Error, _>(|_| {
+        let snapshot =
+            snapshot_database(old, target.parent().context("Missing database directory")?)?;
+        drop(open_and_migrate(snapshot.path(), false)?);
+        snapshot.as_file().sync_all()?;
+        snapshot.persist_noclobber(target)?;
+        Ok(())
+    })
+}
+
+fn setup_database(database_path: &Path) -> Result<SqliteConnection> {
+    let existing = database_path.try_exists()? && fs::metadata(database_path)?.len() > 0;
+    open_and_migrate(database_path, existing)
+}
+
+fn open_and_migrate(database_path: &Path, backup: bool) -> Result<SqliteConnection> {
+    let mut conn = establish_connection(database_url(database_path)?, false)?;
+    // Hold out competing writers from snapshot creation through the last migration.
+    conn.immediate_transaction::<_, anyhow::Error, _>(|conn| {
+        let pending = conn
+            .pending_migrations(persistence::MIGRATIONS)
+            .map_err(|e| anyhow!(e))?;
+        if pending.is_empty() {
+            return Ok(());
+        }
+        if backup {
+            let directory = database_path
+                .parent()
+                .context("Missing database directory")?;
+            let snapshot = snapshot_database(database_path, directory)?;
+            let (_, path) = snapshot.keep()?;
+            log::info!("Saved pre-migration SQLite backup at {}", path.display());
+        }
+        conn.run_migrations(&pending)
+            .map_err(|e| anyhow!(e))
+            .context("Failed to perform migrations")?;
+        Ok(())
+    })?;
     Ok(conn)
 }
 
@@ -907,7 +1004,9 @@ fn save_app_state(conn: &mut SqliteConnection, app_state: &AppState) -> Result<(
         diesel::delete(schema::tabs::dsl::tabs).execute(conn)?;
         diesel::delete(schema::tab_groups::dsl::tab_groups).execute(conn)?;
         diesel::delete(schema::windows::dsl::windows).execute(conn)?;
-        diesel::delete(schema::active_mcp_servers::dsl::active_mcp_servers).execute(conn)?;
+        if !crate::warp_lite::is_active() {
+            diesel::delete(schema::active_mcp_servers::dsl::active_mcp_servers).execute(conn)?;
+        }
         diesel::delete(schema::panels::dsl::panels).execute(conn)?;
 
         let mut active_window_id = None;
@@ -945,9 +1044,7 @@ fn save_app_state(conn: &mut SqliteConnection, app_state: &AppState) -> Result<(
                 origin_y,
                 quake_mode: window.quake_mode,
                 universal_search_width: window.universal_search_width,
-                warp_ai_width: window.warp_ai_width,
                 voltron_width: window.voltron_width,
-                warp_drive_index_width: window.warp_drive_index_width,
                 left_panel_open: Some(window.left_panel_open),
                 vertical_tabs_panel_open: Some(window.vertical_tabs_panel_open),
                 fullscreen_state: window.fullscreen_state as i32,
@@ -1133,19 +1230,21 @@ fn save_app_state(conn: &mut SqliteConnection, app_state: &AppState) -> Result<(
             .values(new_app)
             .execute(conn)?;
 
-        // Save active MCP servers
-        let active_mcp_servers: Vec<NewActiveMCPServer> = app_state
-            .running_mcp_servers
-            .iter()
-            .map(|uuid| NewActiveMCPServer {
-                mcp_server_uuid: uuid.to_string(),
-            })
-            .collect();
+        if !crate::warp_lite::is_active() {
+            // Save active MCP servers
+            let active_mcp_servers: Vec<NewActiveMCPServer> = app_state
+                .running_mcp_servers
+                .iter()
+                .map(|uuid| NewActiveMCPServer {
+                    mcp_server_uuid: uuid.to_string(),
+                })
+                .collect();
 
-        if !active_mcp_servers.is_empty() {
-            diesel::insert_into(schema::active_mcp_servers::dsl::active_mcp_servers)
-                .values(active_mcp_servers)
-                .execute(conn)?;
+            if !active_mcp_servers.is_empty() {
+                diesel::insert_into(schema::active_mcp_servers::dsl::active_mcp_servers)
+                    .values(active_mcp_servers)
+                    .execute(conn)?;
+            }
         }
 
         Ok(())
@@ -2150,7 +2249,10 @@ fn parse_conversation_ids(ids_json: &Option<String>) -> Vec<AIConversationId> {
         })
 }
 
-fn read_root_node(conn: &mut SqliteConnection, tab_id_val: i32) -> Result<PaneNodeSnapshot> {
+fn read_root_node(
+    conn: &mut SqliteConnection,
+    tab_id_val: i32,
+) -> Result<Option<PaneNodeSnapshot>> {
     use schema::pane_nodes::dsl::*;
 
     let pane_node: model::PaneNode = schema::pane_nodes::dsl::pane_nodes
@@ -2161,12 +2263,21 @@ fn read_root_node(conn: &mut SqliteConnection, tab_id_val: i32) -> Result<PaneNo
 }
 
 /// Reads a saved node back into a snapshot.
-fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneNodeSnapshot> {
+fn read_node(
+    conn: &mut SqliteConnection,
+    node: model::PaneNode,
+) -> Result<Option<PaneNodeSnapshot>> {
+    let lite = crate::warp_lite::is_active();
     match node.is_leaf {
         true => {
             let pane = schema::pane_leaves::dsl::pane_leaves
                 .filter(schema::pane_leaves::columns::pane_node_id.eq(node.id))
                 .first::<model::PaneLeaf>(conn)?;
+
+            // Skip retired kinds before touching their potentially missing backing records.
+            if lite && !matches!(pane.kind.as_str(), TERMINAL_PANE_KIND | SETTINGS_PANE_KIND) {
+                return Ok(None);
+            }
 
             let contents = match pane.kind.as_ref() {
                 TERMINAL_PANE_KIND => {
@@ -2193,7 +2304,7 @@ fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneN
                         .active_conversation_id
                         .and_then(|id_str| AIConversationId::try_from(id_str).ok());
 
-                    LeafContents::Terminal(TerminalPaneSnapshot {
+                    let mut snapshot = TerminalPaneSnapshot {
                         uuid: terminal_pane.uuid,
                         cwd: terminal_pane.cwd,
                         is_active: terminal_pane.is_active,
@@ -2204,7 +2315,16 @@ fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneN
                         active_profile_id,
                         conversation_ids_to_restore,
                         active_conversation_id,
-                    })
+                    };
+                    if lite {
+                        snapshot.llm_model_override = None;
+                        snapshot.active_profile_id = None;
+                        snapshot.conversation_ids_to_restore.clear();
+                        snapshot.active_conversation_id = None;
+                        snapshot.input_config =
+                            snapshot.input_config.filter(|config| config.is_shell());
+                    }
+                    LeafContents::Terminal(snapshot)
                 }
                 NOTEBOOK_PANE_KIND => {
                     let notebook_pane = schema::notebook_panes::dsl::notebook_panes
@@ -2376,11 +2496,11 @@ fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneN
                 other => bail!("Unrecognized pane kind: {other}"),
             };
 
-            Ok(PaneNodeSnapshot::Leaf(LeafSnapshot {
+            Ok(Some(PaneNodeSnapshot::Leaf(LeafSnapshot {
                 is_focused: pane.is_focused,
                 custom_vertical_tabs_title: pane.custom_vertical_tabs_title,
                 contents,
-            }))
+            })))
         }
         false => {
             let pane_branch = schema::pane_branches::dsl::pane_branches
@@ -2394,20 +2514,32 @@ fn read_node(conn: &mut SqliteConnection, node: model::PaneNode) -> Result<PaneN
 
             let mut children = Vec::new();
             for child_node in child_nodes {
-                children.push((
-                    PaneFlex(child_node.flex.unwrap_or(1.)),
-                    read_node(conn, child_node)?,
-                ));
+                let flex = PaneFlex(child_node.flex.unwrap_or(1.));
+                match read_node(conn, child_node) {
+                    Ok(Some(child)) => children.push((flex, child)),
+                    Ok(None) => continue,
+                    Err(err)
+                        if lite && matches!(err.downcast_ref::<Error>(), Some(Error::NotFound)) =>
+                    {
+                        continue;
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+
+            if lite && children.len() < 2 {
+                // The parent retains this branch's weight when its only child moves up.
+                return Ok(children.pop().map(|(_, child)| child));
             }
 
             let direction = match pane_branch.horizontal {
                 true => SplitDirection::Horizontal,
                 false => SplitDirection::Vertical,
             };
-            Ok(PaneNodeSnapshot::Branch(BranchSnapshot {
+            Ok(Some(PaneNodeSnapshot::Branch(BranchSnapshot {
                 direction,
                 children,
-            }))
+            })))
         }
     }
 }
@@ -2524,10 +2656,19 @@ fn read_sqlite_data(
                             pinned: group.pinned,
                         });
                     }
+                    let lite = crate::warp_lite::is_active();
+                    let active_index = usize::try_from(window.active_tab_index).unwrap_or(0);
+                    let mut tab_index = active_index;
                     let saved_tabs: Vec<_> = tabs_for_window
                         .into_iter()
-                        .filter_map(|tab| {
-                            let root = read_root_node(conn, tab.id).ok()?;
+                        .enumerate()
+                        .filter_map(|(index, tab)| {
+                            let Some(root) = read_root_node(conn, tab.id).ok().flatten() else {
+                                if lite && index < active_index {
+                                    tab_index -= 1;
+                                }
+                                return None;
+                            };
                             let panel = db_panels.get(&tab.id);
 
                             let left_panel = panel
@@ -2574,8 +2715,13 @@ fn read_sqlite_data(
                         active_window_index = Some(idx);
                     }
 
-                    // Default active tab index to 0 if we overflow when converting.
-                    let tab_index: usize = window.active_tab_index.try_into().unwrap_or(0);
+                    if lite {
+                        // Prefer the next surviving tab, or the previous one at the end.
+                        tab_index = tab_index.min(saved_tabs.len().saturating_sub(1));
+                        tab_groups_snapshots.retain(|group| {
+                            saved_tabs.iter().any(|tab| tab.group_id == Some(group.id))
+                        });
+                    }
 
                     let fullscreen_state_val =
                         FullscreenState::from_i32(window.fullscreen_state).unwrap_or_default();
@@ -2646,9 +2792,7 @@ fn read_sqlite_data(
                         quake_mode: window.quake_mode,
                         bounds,
                         universal_search_width: window.universal_search_width,
-                        warp_ai_width: window.warp_ai_width,
                         voltron_width: window.voltron_width,
-                        warp_drive_index_width: window.warp_drive_index_width,
                         left_panel_open: window_left_panel_open,
                         vertical_tabs_panel_open: window.vertical_tabs_panel_open.unwrap_or(false),
                         fullscreen_state: fullscreen_state_val,
@@ -2663,7 +2807,11 @@ fn read_sqlite_data(
         let restored_blocks = get_all_restored_blocks(conn)?;
 
         // Load active MCP servers from database
-        let running_mcp_servers = load_active_mcp_servers(conn)?;
+        let running_mcp_servers = if !crate::warp_lite::is_active() {
+            load_active_mcp_servers(conn)?
+        } else {
+            Default::default()
+        };
 
         Some(AppState {
             windows: saved_windows,
@@ -2675,28 +2823,31 @@ fn read_sqlite_data(
         None
     };
 
-    let read_context = load_cloud_object_read_context(conn, current_user_id)?;
     let mut cloud_objects: Vec<Box<dyn CloudObject>> = Vec::new();
-    cloud_objects.extend(
-        workflow_persistence::read_workflows(conn, &read_context)?
-            .into_iter()
-            .map(|workflow| Box::new(workflow) as Box<dyn CloudObject>),
-    );
-    cloud_objects.extend(
-        notebook_persistence::read_notebooks(conn, &read_context)?
-            .into_iter()
-            .map(|notebook| Box::new(notebook) as Box<dyn CloudObject>),
-    );
-    cloud_objects.extend(
-        folder_persistence::read_folders(conn, &read_context)?
-            .into_iter()
-            .map(|folder| Box::new(folder) as Box<dyn CloudObject>),
-    );
-    cloud_objects.extend(
-        generic_string_persistence::read_generic_string_objects(conn, &read_context)?
-            .into_iter()
-            .map(box_persisted_generic_string_object),
-    );
+    let load_cloud_data = !crate::warp_lite::is_active();
+    if load_cloud_data {
+        let read_context = load_cloud_object_read_context(conn, current_user_id)?;
+        cloud_objects.extend(
+            workflow_persistence::read_workflows(conn, &read_context)?
+                .into_iter()
+                .map(|workflow| Box::new(workflow) as Box<dyn CloudObject>),
+        );
+        cloud_objects.extend(
+            notebook_persistence::read_notebooks(conn, &read_context)?
+                .into_iter()
+                .map(|notebook| Box::new(notebook) as Box<dyn CloudObject>),
+        );
+        cloud_objects.extend(
+            folder_persistence::read_folders(conn, &read_context)?
+                .into_iter()
+                .map(|folder| Box::new(folder) as Box<dyn CloudObject>),
+        );
+        cloud_objects.extend(
+            generic_string_persistence::read_generic_string_objects(conn, &read_context)?
+                .into_iter()
+                .map(box_persisted_generic_string_object),
+        );
+    }
 
     let db_teams: Vec<model::Team> = schema::teams::dsl::teams.load(conn)?;
 
@@ -2811,7 +2962,7 @@ fn read_sqlite_data(
         Vec::new()
     };
 
-    let object_actions: Vec<ObjectAction> = if data_scope.gui_only_data() {
+    let object_actions: Vec<ObjectAction> = if load_cloud_data && data_scope.gui_only_data() {
         schema::object_actions::dsl::object_actions
             .load_iter::<model::PersistedObjectAction, DefaultLoadingMode>(conn)?
             .filter_map(|object_action| object_action.ok()) // parse into PersistedObjectAction
@@ -2821,21 +2972,33 @@ fn read_sqlite_data(
         Vec::new()
     };
 
-    let server_experiments = schema::server_experiments::dsl::server_experiments
-        .load_iter::<model::ServerExperiment, DefaultLoadingMode>(conn)?
-        .filter_map(|server_experiment| server_experiment.ok())
-        .filter_map(|server_experiment| {
-            ServerExperiment::from_string(server_experiment.experiment).ok()
-        })
-        .collect();
+    let server_experiments = if load_cloud_data {
+        schema::server_experiments::dsl::server_experiments
+            .load_iter::<model::ServerExperiment, DefaultLoadingMode>(conn)?
+            .filter_map(|server_experiment| server_experiment.ok())
+            .filter_map(|server_experiment| {
+                ServerExperiment::from_string(server_experiment.experiment).ok()
+            })
+            .collect()
+    } else {
+        vec![]
+    };
 
-    let time_of_next_force_object_refresh = read_time_of_next_force_object_refresh(conn)?;
+    let time_of_next_force_object_refresh = if load_cloud_data {
+        read_time_of_next_force_object_refresh(conn)?
+    } else {
+        None
+    };
 
     // Seed up-arrow prompt history and (optionally) NLD prompt-history matching from a single
     // SQLite read, deriving both from the same in-memory query vector instead of reading twice.
     // TODO: Once up-arrow prompt history supports pagination, drop the 100-row up-arrow cap and
     // serve both up-arrow and NLD matching from one consolidated query list.
-    let recent_ai_queries = read_recent_ai_queries(conn)?;
+    let recent_ai_queries = if load_cloud_data {
+        read_recent_ai_queries(conn)?
+    } else {
+        Default::default()
+    };
     let nld_prompts = if FeatureFlag::NldPromptHistoryMatch.is_enabled() {
         process_ai_queries_for_nld_history_match(&recent_ai_queries)
     } else {
@@ -2847,13 +3010,24 @@ fn read_sqlite_data(
     let workspace_language_servers = get_all_workspace_language_servers_by_workspace(conn)?;
     // Load conversation metadata only; task payloads are hydrated lazily
     // per-conversation via `read_agent_conversation_by_id`.
-    let (multi_agent_conversations, conversation_summary_backfills) =
-        read_agent_conversation_metadata(conn)?;
+    let (multi_agent_conversations, conversation_summary_backfills) = if load_cloud_data {
+        read_agent_conversation_metadata(conn)?
+    } else {
+        Default::default()
+    };
     let projects = get_all_projects(conn)?;
     let project_rules = get_all_project_rules(conn)?;
     let ignored_suggestions = get_all_ignored_suggestions(conn)?;
-    let mcp_server_installations = get_all_mcp_server_installations(conn)?;
-    let mcp_servers_to_restore = get_mcp_servers_to_restore(conn)?;
+    let mcp_server_installations = if load_cloud_data {
+        get_all_mcp_server_installations(conn)?
+    } else {
+        Default::default()
+    };
+    let mcp_servers_to_restore = if load_cloud_data {
+        get_mcp_servers_to_restore(conn)?
+    } else {
+        Default::default()
+    };
 
     Ok(PersistedData {
         app_state,

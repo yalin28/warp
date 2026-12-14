@@ -1,7 +1,27 @@
 use super::*;
 
 #[test]
+fn lite_startup_skips_both_persisted_and_pending_credentials() {
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    for api_key in [None, Some("unused".to_owned())] {
+        let app = LaunchMode::App {
+            args: Default::default(),
+            api_key,
+        };
+        assert!(matches!(
+            app.auth_initialization(),
+            AuthInitialization::Local
+        ));
+    }
+    let state = AuthState::new_local();
+    assert!(state.user_id().is_none());
+    assert!(state.credentials().is_none());
+    assert!(!state.is_logged_in());
+}
+
+#[test]
 fn app_api_key_requires_validation() {
+    let _full = FeatureFlag::WarpLite.override_enabled(false);
     let app = LaunchMode::App {
         args: Default::default(),
         api_key: Some("app-api-key".to_owned()),
@@ -30,6 +50,7 @@ fn tui_api_key_requires_validation() {
 
 #[test]
 fn startup_without_api_key_loads_persisted_auth() {
+    let _full = FeatureFlag::WarpLite.override_enabled(false);
     let app = LaunchMode::App {
         args: Default::default(),
         api_key: None,

@@ -67,7 +67,7 @@ impl SystemThemes {
 /// Returns a derived value for whether to respect the system theme based on
 /// the current theme settings.
 pub fn respect_system_theme(theme_settings: &ThemeSettings) -> RespectSystemTheme {
-    if *theme_settings.use_system_theme.value() {
+    if !crate::warp_lite::is_active() && *theme_settings.use_system_theme.value() {
         RespectSystemTheme::On(theme_settings.selected_system_themes.value().clone())
     } else {
         RespectSystemTheme::Off
@@ -76,6 +76,9 @@ pub fn respect_system_theme(theme_settings: &ThemeSettings) -> RespectSystemThem
 
 /// Returns the current theme kind based on the theme settings and the system theme.
 pub fn derived_theme_kind(theme_settings: &ThemeSettings, system_theme: SystemTheme) -> ThemeKind {
+    if crate::warp_lite::is_active() {
+        return ThemeKind::Light;
+    }
     let respect_system_theme = respect_system_theme(theme_settings);
     match respect_system_theme {
         RespectSystemTheme::On(selected_system_themes) => match system_theme {

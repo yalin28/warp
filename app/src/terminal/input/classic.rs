@@ -314,7 +314,8 @@ impl Input {
                         } else {
                             None
                         },
-                        Some(ChildView::new(&self.agent_status_view).finish()),
+                        self.agent_status_bar()
+                            .map(|bar| ChildView::new(bar).finish()),
                         Some(input),
                     ]
                     .into_iter()
@@ -325,7 +326,8 @@ impl Input {
                 column.add_children(
                     [
                         Some(input),
-                        Some(ChildView::new(&self.agent_status_view).finish()),
+                        self.agent_status_bar()
+                            .map(|bar| ChildView::new(bar).finish()),
                         if is_model_selector {
                             Some(ChildView::new(&self.inline_model_selector_view).finish())
                         } else if is_slash_commands {
@@ -371,7 +373,10 @@ impl Input {
                     column.add_child(ChildView::new(&self.inline_repos_menu_view).finish());
                 }
 
-                column.add_children([ChildView::new(&self.agent_status_view).finish(), input]);
+                if let Some(bar) = self.agent_status_bar() {
+                    column.add_child(ChildView::new(bar).finish());
+                }
+                column.add_child(input);
 
                 if is_model_selector && should_render_below {
                     column.add_child(ChildView::new(&self.inline_model_selector_view).finish());

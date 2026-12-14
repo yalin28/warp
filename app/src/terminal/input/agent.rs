@@ -150,7 +150,7 @@ impl Input {
         );
         column.add_child(
             SavePosition::new(
-                ChildView::new(&self.agent_input_footer).finish(),
+                ChildView::new(self.agent_input_footer()).finish(),
                 &self.prompt_save_position_id(),
             )
             .finish(),
@@ -310,7 +310,9 @@ impl Input {
                 app,
             ));
         }
-        column.add_child(ChildView::new(&self.agent_status_view).finish());
+        if let Some(bar) = self.agent_status_bar() {
+            column.add_child(ChildView::new(bar).finish());
+        }
         if let Some(panel) = self.queued_prompts_panel.as_ref()
             && panel.as_ref(app).should_render(app)
         {
@@ -630,7 +632,7 @@ impl Input {
 
         let editor = editor_column.finish();
 
-        let footer = Container::new(ChildView::new(&self.agent_input_footer).finish())
+        let footer = Container::new(ChildView::new(self.agent_input_footer()).finish())
             .with_padding_bottom(CLOUD_MODE_V2_INPUT_BOTTOM_PADDING)
             .with_padding_left(CLOUD_MODE_V2_INPUT_HORIZONTAL_PADDING)
             .with_padding_right(CLOUD_MODE_V2_INPUT_HORIZONTAL_PADDING)
@@ -676,8 +678,8 @@ impl Input {
             .finish();
 
         let mut column = Flex::column();
-        if show_status_bar {
-            column.add_child(ChildView::new(&self.agent_status_view).finish());
+        if show_status_bar && let Some(bar) = self.agent_status_bar() {
+            column.add_child(ChildView::new(bar).finish());
         }
         column.add_child(input);
 

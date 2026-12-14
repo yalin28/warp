@@ -7,6 +7,7 @@ use warpui::modals::{AlertDialogWithCallbacks, AppModalCallback, ModalButton};
 use warpui::{AppContext, EntityId, SingletonEntity, ViewContext, WeakViewHandle, WindowId};
 
 use crate::code::editor_management::{CodeEditorStatus, CodeEditorSummary};
+use crate::localization::{self, AppLanguage, text_owned};
 use crate::pane_group::{PaneGroup, PaneId, TerminalPane};
 use crate::server::telemetry::CloseTarget;
 use crate::session_management::{RunningSessionSummary, SessionNavigationData};
@@ -251,8 +252,48 @@ impl<'a> UnsavedStateSummary<'a> {
         QuitWarningDialog::new(self)
     }
 
+    fn chinese_warning_text(&self) -> String {
+        let scope = match &self.scope {
+            QuitScope::Tabs(tabs) if tabs.len() == 1 => "此标签页中",
+            QuitScope::Window(_) => "此窗口中",
+            QuitScope::Pane { .. } => "此窗格中",
+            QuitScope::App | QuitScope::Tabs(_) | QuitScope::EditorTab { .. } => "",
+        };
+        let mut lines = Vec::new();
+        if self.total_long_running_commands > 0 {
+            let location = if self.windows_with_long_running_commands > 1 {
+                format!("{} 个窗口中", self.windows_with_long_running_commands)
+            } else if self.tabs_with_long_running_commands > 1 {
+                format!("{} 个标签页中", self.tabs_with_long_running_commands)
+            } else {
+                scope.to_owned()
+            };
+            lines.push(format!(
+                "{location}仍有 {} 个进程在运行。",
+                self.total_long_running_commands
+            ));
+        }
+        if self.shared_sessions > 0 {
+            lines.push(format!("{scope}正在共享 {} 个会话。", self.shared_sessions));
+        }
+        if self.unsaved_code_changes {
+            if let QuitScope::EditorTab { file_name, .. } = &self.scope {
+                let name = file_name.as_deref().unwrap_or("此文件");
+                lines.push(format!(
+                    "要保存对「{name}」的更改吗？不保存将丢失这些更改。"
+                ));
+            } else {
+                lines.push(format!("{scope}有尚未保存的文件更改。"));
+            }
+        }
+        lines.join("\n")
+    }
+
     /// Builds warning text describing what unsaved data there is.
     pub fn warning_text(&self) -> String {
+        if localization::current_language() == AppLanguage::SimplifiedChinese {
+            return self.chinese_warning_text();
+        }
         let mut info_text_lines = Vec::<String>::new();
 
         let scope_suffix = match self.scope {
@@ -367,22 +408,22 @@ impl<'a> QuitWarningDialog<'a> {
                 QuitScope::App => "Yes, quit",
                 _ => "",
             };
-            buttons.push(ModalButton::for_app(confirm_title.to_string(), callback));
+            buttons.push(ModalButton::for_app(text_owned(confirm_title), callback));
         }
 
         if let Some(callback) = on_save_changes {
-            buttons.push(ModalButton::for_app("Save".to_string(), callback));
+            buttons.push(ModalButton::for_app(text_owned("Save"), callback));
         }
 
         if let Some(callback) = on_discard_changes {
-            buttons.push(ModalButton::for_app("Don't Save".to_string(), callback));
+            buttons.push(ModalButton::for_app(text_owned("Don't Save"), callback));
         }
 
         if let Some(callback) = on_show_processes
             && state.total_long_running_commands > 0
         {
             buttons.push(ModalButton::for_app(
-                "Show running processes".to_string(),
+                text_owned("Show running processes"),
                 move |app| {
                     callback(app);
                 },
@@ -390,7 +431,7 @@ impl<'a> QuitWarningDialog<'a> {
         }
 
         if let Some(callback) = on_cancel {
-            buttons.push(ModalButton::for_app("Cancel".to_string(), callback));
+            buttons.push(ModalButton::for_app(text_owned("Cancel"), callback));
         }
 
         let title = match &state.scope {
@@ -403,7 +444,7 @@ impl<'a> QuitWarningDialog<'a> {
         };
 
         AlertDialogWithCallbacks::for_app(
-            title,
+            text_owned(title),
             state.warning_text(),
             buttons,
             on_disable_warning_modal,

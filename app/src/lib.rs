@@ -8,10 +8,8 @@ mod app_menus;
 mod app_services;
 mod app_state;
 mod auth;
-mod autoupdate;
 mod banner;
 mod billing;
-mod changelog_model;
 mod chip_configurator;
 mod cloud_object;
 mod code;
@@ -63,11 +61,9 @@ mod profiling;
 mod projects;
 mod prompt;
 mod quit_warning;
-mod referral_theme_status;
 #[allow(dead_code)]
 mod remote_server;
 mod resource_limits;
-mod reward_view;
 mod safe_triangle;
 mod search_bar;
 mod server;
@@ -203,7 +199,6 @@ use itertools::Itertools;
 pub use persistence::testing as sqlite_testing;
 #[cfg(feature = "plugin_host")]
 pub use plugin::{PLUGIN_HOST_FLAG, run_plugin_host};
-use referral_theme_status::ReferralThemeStatus;
 use server::server_api::ServerApiProvider;
 use settings::{ExtraMetaKeys, PrivacySettings};
 #[cfg(feature = "local_fs")]
@@ -253,8 +248,6 @@ use crate::ai::skills::SkillManager;
 use crate::ai::tui_api_keys::TuiApiKeyRefresher;
 use crate::antivirus::AntivirusInfo;
 use crate::app_state::AppState;
-use crate::autoupdate::{AutoupdateState, RelaunchModel};
-use crate::changelog_model::ChangelogModel;
 use crate::cloud_object::model::actions::{ObjectAction, ObjectActions};
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
@@ -410,6 +403,7 @@ enum TuiEntryPoint {
 }
 
 enum AuthInitialization {
+    Local,
     Persisted,
     PendingApiKey(String),
 }
@@ -441,6 +435,9 @@ impl LaunchMode {
     }
 
     fn auth_initialization(&self) -> AuthInitialization {
+        if matches!(self, Self::App { .. } | Self::Test { .. }) && warp_lite::is_active() {
+            return AuthInitialization::Local;
+        }
         match self.api_key() {
             Some(api_key) => AuthInitialization::PendingApiKey(api_key),
             None => AuthInitialization::Persisted,
@@ -907,7 +904,7 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     features::init_feature_flags();
 
     #[cfg(feature = "crash_reporting")]
-    if launch_mode.needs_crash_reporting() {
+    if !warp_lite::is_active() && launch_mode.needs_crash_reporting() {
         // Ensure that the main/root Sentry hub is initialized on the main
         // thread.  PtySpawner creates a background thread to receive logs from
         // the terminal server process, and we don't want it to be the host of
@@ -1097,10 +1094,11 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
         let mut tracing_initialization = tracing_initialization.take();
         warpui::platform::AppCallbacks {
             on_will_terminate: Some(Box::new(move |ctx| {
-                TelemetryCollector::handle(ctx).update(ctx, |telemetry_collector, ctx| {
-                    telemetry_collector.flush_telemetry_events_for_shutdown(ctx);
-                });
-
+                if !warp_lite::is_active() {
+                    TelemetryCollector::handle(ctx).update(ctx, |telemetry_collector, ctx| {
+                        telemetry_collector.flush_telemetry_events_for_shutdown(ctx);
+                    });
+                }
                 profiling::teardown();
                 if let Some(initialization) = tracing_initialization.as_mut() {
                     initialization.shutdown();
@@ -1414,6 +1412,7 @@ pub(crate) fn initialize_app(
     }
 
     let (auth_state, pending_api_key) = match launch_mode.auth_initialization() {
+        AuthInitialization::Local => (AuthState::new_local(), None),
         AuthInitialization::Persisted => (AuthState::initialize(ctx), None),
         AuthInitialization::PendingApiKey(api_key) => (
             AuthState::initialize_for_credential_validation(ctx),
@@ -1473,7 +1472,9 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(|_ctx| AuthStateProvider::new(auth_state.clone()));
 
-    ctx.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
+    if !warp_lite::is_active() {
+        ctx.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
+    }
 
     ctx.add_singleton_model(|ctx| {
         AuthManager::new(
@@ -1521,7 +1522,6 @@ pub(crate) fn initialize_app(
 
     let model_event_sender = persistence_writer.sender();
 
-    let referral_theme_status = ctx.add_model(ReferralThemeStatus::new);
     let tips_handle = ctx.add_model(|_| user_defaults_on_startup.tips_data);
     let user_default_shell_unsupported_banner_model_handle =
         ctx.add_model(|_| user_defaults_on_startup.user_default_shell_unsupported_banner_state);
@@ -1542,7 +1542,6 @@ pub(crate) fn initialize_app(
         GlobalResourceHandlesProvider::new(GlobalResourceHandles {
             model_event_sender,
             tips_completed: tips_handle,
-            referral_theme_status,
             user_default_shell_unsupported_banner_model_handle,
             settings_file_error,
         })
@@ -1628,7 +1627,9 @@ pub(crate) fn initialize_app(
     // Initialize a global model to track server-side experiment state.
     // This depends on the [`GlobalResourceHandlesProvider`] and so it must
     // be initialized after it.
-    ctx.add_singleton_model(|ctx| ServerExperiments::new_from_cache(experiments, ctx));
+    if !warp_lite::is_active() {
+        ctx.add_singleton_model(|ctx| ServerExperiments::new_from_cache(experiments, ctx));
+    }
 
     ctx.add_singleton_model(|ctx| AIRequestUsageModel::new(ai_client, ctx));
 
@@ -1704,44 +1705,27 @@ pub(crate) fn initialize_app(
 
     cfg_if::cfg_if! {
         if #[cfg(feature = "crash_reporting")] {
-            let is_crash_reporting_enabled = crash_reporting::init(ctx);
+            let is_crash_reporting_enabled = !warp_lite::is_active() && crash_reporting::init(ctx);
         } else {
             let is_crash_reporting_enabled = false;
         }
     }
     // Send buffered pre-init errors to Sentry now that the client is ready.
     #[cfg(feature = "crash_reporting")]
-    for err in _pre_sentry_errors {
-        sentry::integrations::anyhow::capture_anyhow(&err);
+    if !warp_lite::is_active() {
+        for err in _pre_sentry_errors {
+            sentry::integrations::anyhow::capture_anyhow(&err);
+        }
     }
     timer.mark_interval_end("INIT_CRASH_REPORTING");
-
-    if let LaunchMode::App { .. } = launch_mode {
-        autoupdate::check_and_report_update_errors(ctx);
-    }
 
     ctx.set_fallback_font_source_provider(|url| ::asset_cache::url_source(url));
 
     ctx.set_default_binding_validator(is_binding_cross_platform);
 
-    // Attempt to clean up any old executable, whether or not we were explicitly
-    // launched as part of the auto-update process. We may have failed to remove
-    // the executable on a previous launch of the app and should try again.
-    //
-    // On macOS this deletes `Contents/MacOS/old` from inside the installed app
-    // bundle, so it runs behind the same `can_autoupdate` guard as the rest of
-    // the autoupdate machinery: an execution mode that never autoupdates must
-    // not mutate that bundle. The bundled CLI runs the GUI executable from
-    // inside `Warp.app`, so without this it would rewrite a bundle it does not
-    // own. See APP-2946.
-    if FeatureFlag::Autoupdate.is_enabled()
-        && AppExecutionMode::as_ref(ctx).can_autoupdate()
-        && let Err(e) = autoupdate::remove_old_executable()
-    {
-        report_error!(e.context("Failed to remove old executable"));
+    if !warp_lite::is_active() {
+        experiments::init(ctx);
     }
-
-    experiments::init(ctx);
 
     // Initialize timestamp for session id and last active event
     App::record_last_active_timestamp();
@@ -1821,7 +1805,7 @@ pub(crate) fn initialize_app(
 
     let user_is_logged_in = auth_state.is_logged_in();
 
-    if user_is_logged_in {
+    if user_is_logged_in && !warp_lite::is_active() {
         // Set the first frame callback to record the app's startup time.
         // This is only sent for logged-in users so that new users don't skew performance metrics.
         let is_screen_reader_enabled = ctx.is_screen_reader_enabled();
@@ -1854,14 +1838,7 @@ pub(crate) fn initialize_app(
 
             send_telemetry_from_app_ctx!(event, ctx);
         });
-
-        #[cfg(enable_crash_recovery)]
-        ctx.on_frame_drawn(|ctx, window_id| {
-            crash_recovery::CrashRecovery::handle(ctx).update(ctx, |crash_recovery, ctx| {
-                crash_recovery.on_frame_drawn(window_id, ctx);
-            });
-        })
-    } else {
+    } else if !warp_lite::is_active() {
         // If the app was opened while logged out, record an event for measuring new users.
         // This is sent immediately in case they quit the app on the signup screen.
         send_telemetry_sync_from_app_ctx!(TelemetryEvent::LoggedOutStartup, ctx);
@@ -1871,6 +1848,14 @@ pub(crate) fn initialize_app(
         );
     }
 
+    #[cfg(enable_crash_recovery)]
+    if user_is_logged_in || warp_lite::is_active() {
+        ctx.on_frame_drawn(|ctx, window_id| {
+            crash_recovery::CrashRecovery::handle(ctx).update(ctx, |crash_recovery, ctx| {
+                crash_recovery.on_frame_drawn(window_id, ctx);
+            });
+        });
+    }
     #[cfg(not(target_family = "wasm"))]
     {
         ctx.add_singleton_model(DirectoryWatcher::new);
@@ -1951,17 +1936,20 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(CustomSecretRegexUpdater::new);
 
-    // Register the `TelemetryCollection` singleton model.
-    let server_api_clone = server_api.clone();
-    ctx.add_singleton_model(|ctx| {
-        let telemetry_collector = TelemetryCollector::new(server_api_clone);
-        telemetry_collector.initialize_telemetry_collection(ctx);
-        telemetry_collector
-    });
-    timer.mark_interval_end("INITIALIZE_TELEMETRY_COLLECTION");
-
+    if !warp_lite::is_active() {
+        // Register the `TelemetryCollection` singleton model.
+        let server_api_clone = server_api.clone();
+        ctx.add_singleton_model(|ctx| {
+            let telemetry_collector = TelemetryCollector::new(server_api_clone);
+            telemetry_collector.initialize_telemetry_collection(ctx);
+            telemetry_collector
+        });
+        timer.mark_interval_end("INITIALIZE_TELEMETRY_COLLECTION");
+    }
     // Register initial keybindings prior to creating menus
-    ai::init(ctx);
+    if !warp_lite::is_active() {
+        ai::init(ctx);
+    }
     app_services::init(ctx);
     // // TODO: Temporarily disabling keybindings for WASM builds. Will be implemented in future WASM support.
     #[cfg(not(target_family = "wasm"))]
@@ -1981,7 +1969,6 @@ pub(crate) fn initialize_app(
     root_view::init(ctx);
     if !FeatureFlag::WarpLite.is_enabled() {
         voltron::init(ctx);
-        reward_view::init(ctx);
     }
     crate::view_components::find::init(ctx);
     prompt::editor_modal::init(ctx);
@@ -2006,10 +1993,6 @@ pub(crate) fn initialize_app(
     let display_count = ctx.windows().display_count();
     ctx.add_singleton_model(|_| DisplayCount(display_count));
 
-    ctx.add_singleton_model(|_| RelaunchModel::new());
-    // Changelog model stays registered so the workspace can subscribe to it.
-    // Fetching is a no-op while Warp Lite is active.
-    ctx.add_singleton_model(|_| ChangelogModel::new(server_api.clone()));
     ctx.add_singleton_model(|_| GitHubAuthNotifier::new());
     ctx.add_singleton_model(|_| NetworkStatus::new());
     ctx.add_singleton_model(|_| SystemStats::new());
@@ -2060,7 +2043,9 @@ pub(crate) fn initialize_app(
             time_of_next_force_object_refresh,
         )
     });
-    ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
+    if !warp_lite::is_active() {
+        ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
+    }
 
     let unsynced_actions: Vec<(CloudObjectTypeAndId, ObjectAction)> = object_actions
         .iter()
@@ -2087,7 +2072,7 @@ pub(crate) fn initialize_app(
         )
     });
 
-    {
+    if !warp_lite::is_active() {
         let conversations = &multi_agent_conversations;
         ctx.add_singleton_model(move |_| {
             // Only wire NLD prompt history when the feature is enabled; disabled
@@ -2099,24 +2084,26 @@ pub(crate) fn initialize_app(
             };
             BlocklistAIHistoryModel::new(ai_queries, nld_prompts, conversations)
         });
+        // Per-conversation queued prompts. Registered after the history model
+        // since it subscribes to history events for cleanup.
+        ctx.add_singleton_model(ai::blocklist::QueuedQueryModel::new);
+        // Conversations restore lazily from the local DB on demand; startup only
+        // loads metadata.
+        ctx.add_singleton_model(|_| RestoredAgentConversations::new());
+        ctx.add_singleton_model(|_| CLIAgentSessionsModel::new());
+        // ActiveAgentViewsModel is used to track active agent conversations and notify listeners when they change.
+        ctx.add_singleton_model(|_| ActiveAgentViewsModel::new());
+        ctx.add_singleton_model(BlocklistAIPermissions::new);
+        ctx.add_singleton_model(
+            ai::blocklist::orchestration_events::OrchestrationEventService::new,
+        );
+        ctx.add_singleton_model(
+            ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel::new,
+        );
+        ctx.add_singleton_model(
+            ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer::new,
+        );
     }
-    // Per-conversation queued prompts. Registered after the history model
-    // since it subscribes to history events for cleanup.
-    ctx.add_singleton_model(ai::blocklist::QueuedQueryModel::new);
-    // Conversations restore lazily from the local DB on demand; startup only
-    // loads metadata.
-    ctx.add_singleton_model(|_| RestoredAgentConversations::new());
-    ctx.add_singleton_model(|_| CLIAgentSessionsModel::new());
-    // ActiveAgentViewsModel is used to track active agent conversations and notify listeners when they change.
-    ctx.add_singleton_model(|_| ActiveAgentViewsModel::new());
-    ctx.add_singleton_model(BlocklistAIPermissions::new);
-    ctx.add_singleton_model(ai::blocklist::orchestration_events::OrchestrationEventService::new);
-    ctx.add_singleton_model(
-        ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel::new,
-    );
-    ctx.add_singleton_model(
-        ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer::new,
-    );
 
     if FeatureFlag::WarpLite.is_enabled() {
         ctx.add_singleton_model(|ctx| RepoOutlines::new_with_indexing_enabled(false, ctx));
@@ -2176,51 +2163,42 @@ pub(crate) fn initialize_app(
     // LogManager must be registered before any subsystem (e.g. MCP, LSP) that creates file-based loggers.
     ctx.add_singleton_model(|_| simple_logger::manager::LogManager::new());
 
-    let running_mcp_servers = app_state
-        .as_ref()
-        .map(|app_state| app_state.running_mcp_servers.as_slice())
-        .unwrap_or(&[]);
+    if !warp_lite::is_active() {
+        let running_mcp_servers = app_state
+            .as_ref()
+            .map(|app_state| app_state.running_mcp_servers.as_slice())
+            .unwrap_or(&[]);
 
-    // FileMCPWatcher must be registered before FileBasedMCPManager, which subscribes to it.
-    ctx.add_singleton_model(FileMCPWatcher::new);
-    ctx.add_singleton_model(FileBasedMCPManager::new);
+        // FileMCPWatcher must be registered before FileBasedMCPManager, which subscribes to it.
+        ctx.add_singleton_model(FileMCPWatcher::new);
+        ctx.add_singleton_model(FileBasedMCPManager::new);
 
-    // TemplatableMCPServerManager must be registered after UpdateManager and MCPServerManager so it can migrate legacy MCPs on start up
-    // It should also be registered after FileBasedMCPManager so it can receive file-based server updates.
-    ctx.add_singleton_model(|ctx| {
-        TemplatableMCPServerManager::new(
-            persisted_mcp_server_installations,
-            mcp_servers_to_restore,
-            running_mcp_servers,
-            ctx,
-        )
-    });
+        // TemplatableMCPServerManager must be registered after UpdateManager and MCPServerManager so it can migrate legacy MCPs on start up
+        // It should also be registered after FileBasedMCPManager so it can receive file-based server updates.
+        ctx.add_singleton_model(|ctx| {
+            TemplatableMCPServerManager::new(
+                persisted_mcp_server_installations,
+                mcp_servers_to_restore,
+                running_mcp_servers,
+                ctx,
+            )
+        });
 
-    if !FeatureFlag::WarpLite.is_enabled() {
         // MCPGalleryManager subscribes to UpdateManager so that it can be notified when gallery items are updated.
         // The registration of this singleton must be after UpdateManager is registered.
         ctx.add_singleton_model(MCPGalleryManager::new);
-    }
 
-    if !FeatureFlag::WarpLite.is_enabled() {
         // SkillManager is used to cache SKILL.md files for all active terminal views and their working directories
         ctx.add_singleton_model(SkillManager::new);
-    }
 
-    if !FeatureFlag::WarpLite.is_enabled() {
         // CloudViewModel subscribes to UpdateManager so that it can be notified when objects are
         // created on the server.
         ctx.add_singleton_model(CloudViewModel::new);
-    }
-    ctx.add_singleton_model(AIDocumentModel::new);
-    // Terminal panes subscribe to this model. Warp Lite constructs an empty
-    // model that does not poll or sync conversations.
-    ctx.add_singleton_model(AgentConversationsModel::new);
+        ctx.add_singleton_model(AIDocumentModel::new);
+        ctx.add_singleton_model(AgentConversationsModel::new);
 
-    // ByoLlmAuthBannerSessionState tracks dismissal of the BYO LLM auth banner (e.g., AWS Bedrock login).
-    ctx.add_singleton_model(ByoLlmAuthBannerSessionState::new);
-
-    if !FeatureFlag::WarpLite.is_enabled() {
+        // ByoLlmAuthBannerSessionState tracks dismissal of the BYO LLM auth banner (e.g., AWS Bedrock login).
+        ctx.add_singleton_model(ByoLlmAuthBannerSessionState::new);
         ctx.add_singleton_model(ExportManager::new);
         ctx.add_singleton_model(|_| OpenedFilesModel::new());
     }
@@ -2335,17 +2313,17 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(EnvVarCollectionManager::new);
     ctx.add_singleton_model(WorkflowManager::new);
 
-    if FeatureFlag::ScheduledAmbientAgents.is_enabled() {
+    if !warp_lite::is_active() && FeatureFlag::ScheduledAmbientAgents.is_enabled() {
         ctx.add_singleton_model(ScheduledAgentManager::new);
     }
-
-    AutoupdateState::register(ctx, server_api.clone());
 
     ctx.add_singleton_model(LocalWorkflows::new);
 
     ctx.add_singleton_model(LLMPreferences::new);
-    ctx.add_singleton_model(HarnessAvailabilityModel::new);
-    ctx.add_singleton_model(ConnectedSelfHostedWorkersModel::new);
+    if !warp_lite::is_active() {
+        ctx.add_singleton_model(HarnessAvailabilityModel::new);
+        ctx.add_singleton_model(ConnectedSelfHostedWorkersModel::new);
+    }
 
     timer.mark_interval_end("SINGLETON_MODELS_REGISTERED");
 
@@ -2399,9 +2377,9 @@ pub(crate) fn initialize_app(
 
     // Index global rules (e.g. ~/.agents/AGENTS.md) on a background task so
     // they are available to subsequent agent queries.
-    ProjectContextModel::handle(ctx).update(ctx, |me, ctx| me.index_global_rules(ctx));
-    #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
-    {
+    if !warp_lite::is_active() {
+        ProjectContextModel::handle(ctx).update(ctx, |me, ctx| me.index_global_rules(ctx));
+        #[cfg(all(not(target_family = "wasm"), feature = "local_fs"))]
         ctx.add_singleton_model(ai::remote_agent_context::RemoteAgentContext::new);
     }
 
@@ -2460,11 +2438,13 @@ pub(crate) fn app_callbacks(
                 .update(ctx, move |me, ctx| me.reachability_changed(reachable, ctx));
         })),
         on_become_active: Some(Box::new(move |ctx| {
-            let auth_state = AuthStateProvider::as_ref(ctx).get();
-            ctx.record_app_focus(
-                auth_state.user_id().map(|uid| uid.as_string()),
-                auth_state.anonymous_id(),
-            );
+            if !warp_lite::is_active() {
+                let auth_state = AuthStateProvider::as_ref(ctx).get();
+                ctx.record_app_focus(
+                    auth_state.user_id().map(|uid| uid.as_string()),
+                    auth_state.anonymous_id(),
+                );
+            }
         })),
         on_screen_changed: Some(Box::new(move |ctx| {
             ctx.dispatch_global_action(
@@ -2499,11 +2479,13 @@ pub(crate) fn app_callbacks(
 
             ctx.dispatch_global_action("root_view:update_quake_mode_state", &update_quake_mode_arg);
 
-            let auth_state = AuthStateProvider::as_ref(ctx).get();
-            ctx.record_app_blur(
-                auth_state.user_id().map(|uid| uid.as_string()),
-                auth_state.anonymous_id(),
-            );
+            if !warp_lite::is_active() {
+                let auth_state = AuthStateProvider::as_ref(ctx).get();
+                ctx.record_app_blur(
+                    auth_state.user_id().map(|uid| uid.as_string()),
+                    auth_state.anonymous_id(),
+                );
+            }
         })),
         on_will_terminate: Some(Box::new(move |ctx| {
             NotebookManager::handle(ctx).update(ctx, |manager, ctx| {
@@ -2516,25 +2498,21 @@ pub(crate) fn app_callbacks(
                 writer.terminate();
             });
 
-            let auth_state = AuthStateProvider::as_ref(ctx).get();
-            ctx.try_record_daily_app_focus_duration(
-                auth_state.user_id().map(|uid| uid.as_string()),
-                auth_state.anonymous_id(),
-            );
-            TelemetryCollector::handle(ctx).update(ctx, |telemetry_collector, ctx| {
-                telemetry_collector.flush_telemetry_events_for_shutdown(ctx);
-            });
-
+            if !warp_lite::is_active() {
+                let auth_state = AuthStateProvider::as_ref(ctx).get();
+                ctx.try_record_daily_app_focus_duration(
+                    auth_state.user_id().map(|uid| uid.as_string()),
+                    auth_state.anonymous_id(),
+                );
+                TelemetryCollector::handle(ctx).update(ctx, |telemetry_collector, ctx| {
+                    telemetry_collector.flush_telemetry_events_for_shutdown(ctx);
+                });
+            }
             // Shutdown all LSP servers gracefully before app termination
             lsp::LspManagerModel::handle(ctx).update(ctx, |manager, ctx| {
                 manager.terminate(ctx);
             });
 
-            // We want to tear down the terminal server before relaunching for
-            // autoupdate, to ensure we're not running any extra Warp processes
-            // when we bring up the new process.  Additionally, this must occur
-            // after terminating the persistence writer, so we don't keep track
-            // of the fact that the shell sessions terminated.
             #[cfg(feature = "local_tty")]
             terminal::local_tty::spawner::PtySpawner::handle(ctx).update(ctx, |pty_spawner, _| {
                 pty_spawner.prepare_for_app_termination();
@@ -2543,11 +2521,7 @@ pub(crate) fn app_callbacks(
             #[cfg(all(feature = "local_tty", windows))]
             terminal::local_tty::shutdown_all_pty_event_loops(ctx);
 
-            // Tear down app services before spawning the new process, to
-            // ensure that the new process doesn't find the old process while
-            // attempting to enforce our single-instance policy on Linux.
             app_services::teardown(ctx);
-            autoupdate::spawn_child_if_necessary(ctx);
 
             // Tear down any application profilers that are running, writing
             // results to disk.
@@ -2618,10 +2592,7 @@ pub(crate) fn app_callbacks(
             // `ApproveTerminateResult::Cancel`, which macOS interprets as Warp
             // refusing to quit. That can abort a scheduled OS update while the
             // quit-warning modal has no visible window to attach to, leaving
-            // Warp waiting on a prompt nobody can see (#12441). Skipping
-            // `apply_pending_update` here doesn't lose the update: the next
-            // update check re-detects it (autoupdate state isn't persisted
-            // across restarts, so the artifact may be re-downloaded).
+            // Warp waiting on a prompt nobody can see (#12441).
             if source == TerminationRequestSource::System {
                 return ApproveTerminateResult::Terminate;
             }
@@ -2632,18 +2603,6 @@ pub(crate) fn app_callbacks(
                 },
                 ctx
             );
-
-            // If there's a pending autoupdate, apply that before showing the unsaved changes
-            // dialog. We apply the update first so that the dialog can force-terminate.
-            let applying_update = autoupdate::apply_pending_update(ctx, |ctx| {
-                // Once the deferred update is applied, re-terminate the app. This termination is
-                // cancellable so that we still show the unsaved changes dialog.
-                log::info!("Deferred autoupdate applied, terminating app");
-                ctx.terminate_app(TerminationMode::Cancellable, None);
-            });
-            if applying_update {
-                return ApproveTerminateResult::Cancel;
-            }
 
             let summary = UnsavedStateSummary::for_app(ctx);
             // Don't show dialog on integration test. Machine can't press buttons.
@@ -2766,8 +2725,6 @@ pub(crate) fn app_callbacks(
 }
 
 fn on_close_app_cancelled(open_navigation_palette: bool, ctx: &mut AppContext) {
-    autoupdate::cancel_relaunch(ctx);
-
     send_telemetry_from_app_ctx!(
         TelemetryEvent::QuitModalCancel {
             nav_palette: open_navigation_palette,

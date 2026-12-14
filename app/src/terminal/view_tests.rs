@@ -5151,6 +5151,8 @@ fn test_clear_buffer_clears_autosuggestion() {
 
 #[test]
 fn test_bookmark_blocks_navigation() {
+    drop(warp_core::channel::ChannelState::mock_server());
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
 
@@ -5181,6 +5183,12 @@ fn test_bookmark_blocks_navigation() {
             assert_eq!(view.selected_blocks.tail(), Some(0.into()));
             view.bookmark_down(ctx);
             assert_eq!(view.selected_blocks.tail(), Some(1.into()));
+            view.bookmark_down(ctx);
+            assert_eq!(view.selected_blocks.tail(), Some(4.into()));
+
+            view.bookmark_block(&BlockIndex::from(1), ctx);
+            view.bookmark_up(ctx);
+            assert_eq!(view.selected_blocks.tail(), Some(0.into()));
             view.bookmark_down(ctx);
             assert_eq!(view.selected_blocks.tail(), Some(4.into()));
         });

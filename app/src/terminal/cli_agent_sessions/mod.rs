@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use event::{CLIAgentEvent, CLIAgentEventSource, CLIAgentEventType};
 use warpui::r#async::SpawnedFutureHandle;
-use warpui::{Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
+use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
 
 use self::listener::CLIAgentSessionListener;
 use super::CLIAgent;
@@ -373,6 +373,18 @@ impl CLIAgentSessionsModel {
             ctrl_c_cancel_state: HashMap::new(),
             next_ctrl_c_token: 0,
         }
+    }
+
+    pub(crate) fn for_terminal(id: EntityId, ctx: &AppContext) -> Option<&CLIAgentSession> {
+        if crate::warp_lite::is_active() {
+            return None;
+        }
+        Self::as_ref(ctx).session(id)
+    }
+
+    pub(crate) fn input_open_for_terminal(id: EntityId, ctx: &AppContext) -> bool {
+        Self::for_terminal(id, ctx)
+            .is_some_and(|session| matches!(session.input_state, CLIAgentInputState::Open { .. }))
     }
 
     pub fn session(&self, terminal_view_id: EntityId) -> Option<&CLIAgentSession> {

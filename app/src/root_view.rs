@@ -28,7 +28,6 @@ use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::app_state::{AppState, PaneUuid, WindowSnapshot};
 use crate::appearance::Appearance;
-use crate::autoupdate::AutoupdateState;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::{GenericStringObjectFormat, JsonObjectType, ObjectType};
 use crate::drive::{OpenWarpDriveObjectArgs, OpenWarpDriveObjectSettings};
@@ -429,6 +428,9 @@ fn active_workspace(ctx: &mut AppContext) -> Option<ViewHandle<Workspace>> {
 }
 
 fn open_launch_config(arg: &OpenLaunchConfigArg, ctx: &mut AppContext) {
+    if !arg.launch_config.is_supported() {
+        return;
+    }
     let active_window_workspace = active_workspace(ctx);
     if arg.launch_config.windows.is_empty() {
         open_new(&(), ctx);
@@ -1508,20 +1510,11 @@ impl RootView {
             workspace_setting,
         }
         .create_workspace(ctx);
-        let root_view = Self {
+        Self {
             workspace,
             server_api: server_api.clone(),
             model_event_sender,
-        };
-        root_view.start_autoupdate_polling(ctx);
-        root_view
-    }
-
-    fn start_autoupdate_polling(&self, ctx: &mut ViewContext<Self>) {
-        if FeatureFlag::WarpLite.is_enabled() {
-            return;
         }
-        AutoupdateState::handle(ctx).update(ctx, |state, ctx| state.start_polling(ctx));
     }
 
     /// Used for integration tests.

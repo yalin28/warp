@@ -4,7 +4,6 @@ mod alias_expansion;
 pub mod app_icon;
 pub mod app_installation_detection;
 mod block_visibility;
-mod changelog;
 pub mod cloud_preferences;
 pub mod cloud_preferences_syncer;
 mod code;
@@ -46,7 +45,6 @@ pub use accessibility::*;
 pub use ai::*;
 pub use alias_expansion::*;
 pub use block_visibility::*;
-pub use changelog::*;
 pub use cloud_preferences::*;
 pub use code::*;
 pub use debug::*;
@@ -75,7 +73,6 @@ pub use tui_autoupdate::*;
 pub use tui_theme::*;
 pub use tui_zero_state::*;
 pub use vim_banner::*;
-use warp_core::user_preferences::GetUserPreferences as _;
 
 /// Describes errors encountered when loading settings from `settings.toml`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +104,17 @@ impl SettingsFileError {
     /// (`Workspace::render_settings_error_banner`) and the settings nav rail
     /// footer (`render_settings_error_alert`) so the two UIs stay in sync.
     pub fn heading_and_description(&self) -> (String, String) {
+        if crate::localization::current_language()
+            == crate::localization::AppLanguage::SimplifiedChinese
+        {
+            let description = match self {
+                Self::FileParseFailed(_) => "无法解析设置文件，请打开文件检查语法。".to_owned(),
+                Self::InvalidSettings(keys) => {
+                    format!("以下设置的值无效，已使用默认值：{}", keys.join("、"))
+                }
+            };
+            return ("设置文件有误".to_owned(), description);
+        }
         match self {
             Self::FileParseFailed(_) => (
                 "Your settings file contains an error.".to_owned(),
@@ -134,7 +142,6 @@ use lazy_static::lazy_static;
 use pathfinder_geometry::rect::RectF;
 use pathfinder_geometry::vector::Vector2F;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use settings::Setting as _;
 use warpui::elements::DEFAULT_UI_LINE_HEIGHT_RATIO;
 use warpui::keymap::Keystroke;
@@ -146,7 +153,6 @@ use crate::themes::theme::{ThemeKind, WarpTheme};
 use crate::user_config::WarpConfig;
 
 // The following are user preferences keys.
-pub const CHANGELOG_VERSIONS: &str = "ChangelogVersions";
 pub const RESTORE_SESSION: &str = "RestoreSession";
 pub const INPUT_MODE: &str = "InputMode";
 pub const ACTIVATION_HOTKEY_ENABLED: &str = "ActivationHotkeyEnabled";
@@ -490,44 +496,6 @@ pub enum EnforceMinimumContrast {
 }
 
 impl Settings {
-    pub fn has_changelog_been_shown(changelog_version: &str, ctx: &mut AppContext) -> bool {
-        let changelog_versions = ctx
-            .private_user_preferences()
-            .read_value(CHANGELOG_VERSIONS)
-            .unwrap_or_default();
-        changelog_versions.is_some_and(|versions| -> bool {
-            let res = serde_json::from_str::<Value>(&versions);
-            match res {
-                Ok(versions) => versions[&changelog_version].as_bool().unwrap_or(false),
-                Err(e) => {
-                    log::warn!("Error deserializing changelog user default {e}");
-                    false
-                }
-            }
-        })
-    }
-
-    pub fn mark_changelog_shown(changelog_version: &str, ctx: &mut AppContext) -> bool {
-        ctx.private_user_preferences()
-            .read_value(CHANGELOG_VERSIONS)
-            .unwrap_or_default()
-            .map_or(Ok(json!({})), |versions| {
-                serde_json::from_str::<Value>(&versions)
-            })
-            .is_ok_and(|mut versions| {
-                log::info!(
-                    "Marking changelog {changelog_version} as shown in versions {versions:?}"
-                );
-
-                versions[&changelog_version] = Value::Bool(true);
-                let _ = ctx.private_user_preferences().write_value(
-                    CHANGELOG_VERSIONS,
-                    serde_json::to_string(&versions).expect("changelog versions should serialize"),
-                );
-                true
-            })
-    }
-
     pub fn theme_for_theme_kind(theme_kind: &ThemeKind, ctx: &mut AppContext) -> WarpTheme {
         match theme_kind {
             ThemeKind::InMemory(in_memory_theme) => in_memory_theme.theme(),

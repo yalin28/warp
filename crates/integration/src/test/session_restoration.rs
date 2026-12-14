@@ -358,6 +358,41 @@ pub fn test_restore_snapshot_with_notebooks() -> Builder {
     )
 }
 
+pub fn test_lite_restore_mixed_notebook_window() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    restore_snapshot_with_removed_panes(
+        "restored_notebooks.sqlite",
+        "test_lite_restore_mixed_notebook_window",
+    )
+    .with_step(
+        TestStep::new("Keep the original terminal UUID").add_assertion(|app, window_id| {
+            let uuid = [
+                0xfa, 0x9d, 0x60, 0x2e, 0x0d, 0xad, 0x45, 0xbc, 0x99, 0xd6, 0x41, 0xc5, 0x82, 0xbc,
+                0xc2, 0x68,
+            ];
+            pane_group_view(app, window_id, 0).read(app, |group, _| {
+                assert!(group.find_terminal_pane_by_session_uuid(&uuid).is_some());
+            });
+            AssertionOutcome::Success
+        }),
+    )
+}
+
+pub fn test_lite_restore_workflow_only_window() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    restore_snapshot_with_removed_panes(
+        "restored_workflows.sqlite",
+        "test_lite_restore_workflow_only_window",
+    )
+    .with_step(
+        TestStep::new("Restore exactly one local tab").add_assertion(|app, window_id| {
+            let workspaces: Vec<ViewHandle<Workspace>> = app.views_of_type(window_id).unwrap();
+            workspaces[0].read(app, |workspace, _| assert_eq!(workspace.tab_count(), 1));
+            AssertionOutcome::Success
+        }),
+    )
+}
+
 /// Test restoring a snapshot that includes workflow panes - the second pane exists, but the first
 /// is for a deleted workflow.
 pub fn test_restore_snapshot_with_workflows() -> Builder {
@@ -465,9 +500,9 @@ pub fn test_restore_snapshot_with_settings_page() -> Builder {
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(
             TestStep::new("Verify settings pane restoration")
-                .add_assertion(assert_pane_title(0, 1, "Settings"))
+                .add_assertion(assert_pane_title(0, 1, "设置"))
                 .add_assertion(move |app, window_id| {
-                    // Verify the settings view exists and is on the Referrals page.
+                    // The removed Referrals page falls back to Appearance.
                     let settings_views: Vec<ViewHandle<SettingsView>> = app
                         .views_of_type(window_id)
                         .expect("Settings view must exist");

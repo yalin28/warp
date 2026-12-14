@@ -187,6 +187,7 @@ pub fn load_launch_configs(launch_config_path: &Path) -> Vec<LaunchConfig> {
     for_each_dir_entry(launch_config_path, parse_multi_launch_config_dir_entry)
         .into_iter()
         .flatten()
+        .filter(LaunchConfig::is_supported)
         .collect_vec()
 }
 
@@ -199,7 +200,8 @@ pub fn load_tab_configs(tab_config_path: &Path) -> (Vec<TabConfig>, Vec<TabConfi
     let mut errors = Vec::new();
     for result in results {
         match result {
-            Ok(config) => configs.push(config),
+            Ok(config) if config.is_supported() => configs.push(config),
+            Ok(_) => continue,
             Err(error) => errors.push(error),
         }
     }

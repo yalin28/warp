@@ -255,12 +255,14 @@ impl SharingDialog {
             },
         );
 
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                me.handle_ai_history_event(event, ctx);
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |me, _, event, ctx| {
+                    me.handle_ai_history_event(event, ctx);
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _, event, ctx| {
             me.handle_user_workspaces_event(event, ctx);

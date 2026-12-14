@@ -71,6 +71,9 @@ pub(crate) fn warp_home_mcp_config_file_path() -> Option<PathBuf> {
 }
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn active_mcp_config_file_path() -> Option<PathBuf> {
+    if crate::warp_lite::is_active() {
+        return None;
+    }
     match settings::settings_mode() {
         settings::SettingsMode::Gui => warp_home_mcp_config_file_path(),
         settings::SettingsMode::Tui => Some(warp_core::paths::tui_mcp_config_file_path()),

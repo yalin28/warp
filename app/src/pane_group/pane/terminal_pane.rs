@@ -276,33 +276,35 @@ impl PaneContent for TerminalPane {
 
         #[cfg(feature = "local_fs")]
         {
-            ctx.subscribe_to_model(
-                &BlocklistAIHistoryModel::handle(ctx),
-                move |group, _, event, ctx| {
-                    let Some(model_event_sender) = group.model_event_sender.clone() else {
-                        return;
-                    };
+            if !crate::warp_lite::is_active() {
+                ctx.subscribe_to_model(
+                    &BlocklistAIHistoryModel::handle(ctx),
+                    move |group, _, event, ctx| {
+                        let Some(model_event_sender) = group.model_event_sender.clone() else {
+                            return;
+                        };
 
-                    let is_shared_ambient_agent_session = group
-                        .terminal_view_from_pane_id(terminal_pane_id, ctx)
-                        .map(|view| {
-                            view.as_ref(ctx)
-                                .model
-                                .lock()
-                                .is_shared_ambient_agent_session()
-                        })
-                        .unwrap_or(false);
+                        let is_shared_ambient_agent_session = group
+                            .terminal_view_from_pane_id(terminal_pane_id, ctx)
+                            .map(|view| {
+                                view.as_ref(ctx)
+                                    .model
+                                    .lock()
+                                    .is_shared_ambient_agent_session()
+                            })
+                            .unwrap_or(false);
 
-                    handle_ai_history_event(
-                        event,
-                        terminal_view_id,
-                        terminal_pane_id,
-                        model_event_sender,
-                        is_shared_ambient_agent_session,
-                        ctx,
-                    );
-                },
-            );
+                        handle_ai_history_event(
+                            event,
+                            terminal_view_id,
+                            terminal_pane_id,
+                            model_event_sender,
+                            is_shared_ambient_agent_session,
+                            ctx,
+                        );
+                    },
+                );
+            }
         }
 
         // Store the pane group entity ID on the agent view controller so the
@@ -329,23 +331,25 @@ impl PaneContent for TerminalPane {
                 );
             }
         });
-        let active_session = terminal_view.as_ref(ctx).active_session().clone();
-        let active_stack_view = pane_stack.as_ref(ctx).active_view().clone();
-        let active_ambient_session_registration = active_stack_view
-            .as_ref(ctx)
-            .ambient_agent_task_id_for_details_panel(ctx)
-            .map(|task_id| (active_stack_view.id(), task_id));
-        ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
-            model.register_agent_view_controller(
-                &agent_view_controller,
-                &active_session,
-                terminal_view_id,
-                ctx,
-            );
-            if let Some((terminal_view_id, task_id)) = active_ambient_session_registration {
-                model.register_ambient_session(terminal_view_id, task_id, ctx);
-            }
-        });
+        if !crate::warp_lite::is_active() {
+            let active_session = terminal_view.as_ref(ctx).active_session().clone();
+            let active_stack_view = pane_stack.as_ref(ctx).active_view().clone();
+            let active_ambient_session_registration = active_stack_view
+                .as_ref(ctx)
+                .ambient_agent_task_id_for_details_panel(ctx)
+                .map(|task_id| (active_stack_view.id(), task_id));
+            ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
+                model.register_agent_view_controller(
+                    &agent_view_controller,
+                    &active_session,
+                    terminal_view_id,
+                    ctx,
+                );
+                if let Some((terminal_view_id, task_id)) = active_ambient_session_registration {
+                    model.register_ambient_session(terminal_view_id, task_id, ctx);
+                }
+            });
+        }
     }
 
     fn detach(
@@ -357,10 +361,14 @@ impl PaneContent for TerminalPane {
         if matches!(detach_type, DetachType::Closed) {
             // Only immediately clear conversations and delete blocks if the session is being
             // permanently closed.
-            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, ctx| {
-                history_model
-                    .clear_conversations_for_terminal_surface(self.terminal_view(ctx).id(), ctx);
-            });
+            if !crate::warp_lite::is_active() {
+                BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, ctx| {
+                    history_model.clear_conversations_for_terminal_surface(
+                        self.terminal_view(ctx).id(),
+                        ctx,
+                    );
+                });
+            }
             self.delete_blocks(ctx);
         }
 
@@ -381,24 +389,26 @@ impl PaneContent for TerminalPane {
             ctx.unsubscribe_to_view(&view);
         }
 
-        // Notify the active agent views model that the terminal view has been closed
-        // (and that any active views are no longer active). On a `HiddenForClose` detach,
-        // `attach` will re-register via `register_agent_view_controller` when the tab is
-        // restored, so this is safe to run unconditionally.
-        let terminal_view_id = self.terminal_view(ctx).id();
-        ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
-            for terminal_view_id in terminal_view_ids {
-                model.unregister_agent_view_controller(terminal_view_id, ctx);
-                model.unregister_ambient_session(terminal_view_id, ctx);
-            }
-        });
-
-        // Clean up any active CLI agent session so its notification is removed.
-        // Skip this for moves — the session is still running and will re-register in the new tab.
-        if !matches!(detach_type, DetachType::Moved) {
-            CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions, ctx| {
-                sessions.remove_session(terminal_view_id, ctx);
+        if !crate::warp_lite::is_active() {
+            // Notify the active agent views model that the terminal view has been closed
+            // (and that any active views are no longer active). On a `HiddenForClose` detach,
+            // `attach` will re-register via `register_agent_view_controller` when the tab is
+            // restored, so this is safe to run unconditionally.
+            let terminal_view_id = self.terminal_view(ctx).id();
+            ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
+                for terminal_view_id in terminal_view_ids {
+                    model.unregister_agent_view_controller(terminal_view_id, ctx);
+                    model.unregister_ambient_session(terminal_view_id, ctx);
+                }
             });
+
+            // Clean up any active CLI agent session so its notification is removed.
+            // Skip this for moves — the session is still running and will re-register in the new tab.
+            if !matches!(detach_type, DetachType::Moved) {
+                CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions, ctx| {
+                    sessions.remove_session(terminal_view_id, ctx);
+                });
+            }
         }
 
         ctx.unsubscribe_to_model(&pane_stack);
@@ -415,7 +425,7 @@ impl PaneContent for TerminalPane {
         ctx.unsubscribe_to_model(&Manager::handle(ctx));
 
         #[cfg(feature = "local_fs")]
-        {
+        if !crate::warp_lite::is_active() {
             ctx.unsubscribe_to_model(&BlocklistAIHistoryModel::handle(ctx));
         }
     }
@@ -424,6 +434,20 @@ impl PaneContent for TerminalPane {
         let view = self.terminal_view(app).as_ref(app);
         let is_active = view.is_active_session(app);
 
+        if crate::warp_lite::is_active() {
+            return LeafContents::Terminal(TerminalPaneSnapshot {
+                uuid: self.uuid.clone(),
+                cwd: view.pwd_if_local(app),
+                is_active,
+                shell_launch_data: view.shell_launch_data_if_local(app),
+                is_read_only: view.model.lock().is_read_only(),
+                input_config: None,
+                llm_model_override: None,
+                active_profile_id: None,
+                conversation_ids_to_restore: vec![],
+                active_conversation_id: None,
+            });
+        }
         // Capture the current input_config from the AI input model
         let current_input_config = view.input_config(app.as_ref());
 
@@ -1260,12 +1284,8 @@ fn handle_terminal_view_event(
             Event::FileDeleted { path } => {
                 ctx.emit(pane_group::Event::FileDeleted { path: path.clone() });
             }
-            Event::ToggleLeftPanel {
-                target_view,
-                force_open,
-            } => {
-                ctx.emit(pane_group::Event::ToggleLeftPanel {
-                    target_view: *target_view,
+            Event::ToggleProjectExplorer { force_open } => {
+                ctx.emit(pane_group::Event::ToggleProjectExplorer {
                     force_open: *force_open,
                 });
             }

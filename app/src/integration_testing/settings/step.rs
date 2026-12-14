@@ -5,9 +5,11 @@ use warpui::{App, SingletonEntity, WindowId, async_assert};
 
 use crate::integration_testing::step::new_step_with_default_assertions;
 use crate::integration_testing::view_getters::{settings_view, theme_chooser_view};
+pub use crate::localization::AppLanguage;
 use crate::settings_view::{
     SEARCH_EDITOR_POSITION_ID, SettingsAction, SettingsSection, nav_page_position_id,
 };
+use crate::terminal::general_settings::GeneralSettings;
 use crate::window_settings::WindowSettings;
 use crate::workspace::{Workspace, WorkspaceAction};
 
@@ -33,6 +35,22 @@ pub fn toggle_setting(action: SettingsAction) -> TestStep {
             dispatch_workspace_action(app, WorkspaceAction::DispatchToSettingsTab(action.clone()));
         },
     )
+}
+
+pub fn set_interface_language(language: AppLanguage) -> TestStep {
+    TestStep::new("Change application language").with_action(move |app, _, _| {
+        GeneralSettings::handle(app).update(app, |settings, ctx| {
+            settings.language.set_value(language, ctx).unwrap();
+        });
+    })
+}
+
+pub fn assert_only_settings_results(section: SettingsSection, count: usize) -> TestStep {
+    TestStep::new("Check matching settings rows").with_action(move |app, window_id, _| {
+        settings_view(app, window_id).read(app, |view, ctx| {
+            assert_eq!(view.search_results(ctx), vec![(section, Some(count))]);
+        });
+    })
 }
 
 /// Opens the settings pane at `section` and waits until it is showing.

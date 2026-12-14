@@ -129,8 +129,8 @@ use crate::terminal::shared_session::{
 use crate::terminal::view::load_ai_conversation::RestoredAIConversation;
 use crate::terminal::view::ssh_file_upload::FileUploadId;
 use crate::terminal::view::{
-    BlockNotification, ConversationRestorationInNewPaneType, ExecuteCommandEvent,
-    LeftPanelTargetView, SyncEvent, TerminalViewState,
+    BlockNotification, ConversationRestorationInNewPaneType, ExecuteCommandEvent, SyncEvent,
+    TerminalViewState,
 };
 use crate::terminal::{
     MockTerminalManager, ShellLaunchData, ShellLaunchState, TerminalManager, TerminalModel,
@@ -657,8 +657,7 @@ pub enum Event {
     OpenFilesPalette {
         source: PaletteSource,
     },
-    ToggleLeftPanel {
-        target_view: LeftPanelTargetView,
+    ToggleProjectExplorer {
         force_open: bool,
     },
     #[cfg(feature = "local_fs")]
@@ -1575,32 +1574,34 @@ impl PaneGroup {
                     .map(PathBuf::from)
                     .filter(|path| path.is_dir());
 
-                // Filter conversation IDs to only include those that have task messages
-                // and are not entirely passive (ignored suggestions).
-                // This prevents showing the "Previous session" banner when there's nothing to restore
-                // and avoids restoring passive code diffs that the user never acted on.
-                let filtered_conversation_ids: Vec<AIConversationId> = terminal_snapshot
-                    .conversation_ids_to_restore
-                    .iter()
-                    .filter(|&conversation_id| {
-                        RestoredAgentConversations::handle(ctx).update(ctx, |store, _| {
-                            store
-                                .get_conversation(conversation_id)
-                                .is_some_and(|persisted_conv| {
-                                    // Filter conversations that contain no tasks.
-                                    if persisted_conv.all_tasks().next().is_none() {
-                                        return false;
-                                    }
+                let conversation_restoration = if crate::warp_lite::is_active() {
+                    None
+                } else {
+                    // Filter conversation IDs to only include those that have task messages
+                    // and are not entirely passive (ignored suggestions).
+                    // This prevents showing the "Previous session" banner when there's nothing to restore
+                    // and avoids restoring passive code diffs that the user never acted on.
+                    let filtered_conversation_ids: Vec<AIConversationId> = terminal_snapshot
+                        .conversation_ids_to_restore
+                        .iter()
+                        .filter(|&conversation_id| {
+                            RestoredAgentConversations::handle(ctx).update(ctx, |store, _| {
+                                store.get_conversation(conversation_id).is_some_and(
+                                    |persisted_conv| {
+                                        // Filter conversations that contain no tasks.
+                                        if persisted_conv.all_tasks().next().is_none() {
+                                            return false;
+                                        }
 
-                                    // Filter conversations that are entirely passive.
-                                    !persisted_conv.is_entirely_passive()
-                                })
+                                        // Filter conversations that are entirely passive.
+                                        !persisted_conv.is_entirely_passive()
+                                    },
+                                )
+                            })
                         })
-                    })
-                    .copied()
-                    .collect();
+                        .copied()
+                        .collect();
 
-                let conversation_restoration = {
                     let conversations = RestoredAgentConversations::handle(ctx)
                         .update(ctx, |store, _| {
                             store.take_conversations(&filtered_conversation_ids)
@@ -2902,18 +2903,20 @@ impl PaneGroup {
         // started sharing — `inherit_share_for_local_child` only fires at
         // child-pane creation time.
         #[cfg(not(target_family = "wasm"))]
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                if let BlocklistAIHistoryEvent::LocalSharedSessionEstablished {
-                    conversation_id,
-                    ..
-                } = event
-                {
-                    me.transitively_share_existing_local_children(*conversation_id, ctx);
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |me, _, event, ctx| {
+                    if let BlocklistAIHistoryEvent::LocalSharedSessionEstablished {
+                        conversation_id,
+                        ..
+                    } = event
+                    {
+                        me.transitively_share_existing_local_children(*conversation_id, ctx);
+                    }
+                },
+            );
+        }
 
         let active_file_model = ctx.add_model(|_| ActiveFileModel::new());
 
@@ -3055,7 +3058,8 @@ impl PaneGroup {
     /// `pending_remote_child_hydrations`, and `pending_child_hydrations` if
     /// it has not been installed yet. Idempotent across multiple callers.
     fn ensure_pending_ambient_restoration_subscription(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.pending_ambient_restoration_subscription_installed {
+        if crate::warp_lite::is_active() || self.pending_ambient_restoration_subscription_installed
+        {
             return;
         }
         self.pending_ambient_restoration_subscription_installed = true;
@@ -4173,24 +4177,26 @@ impl PaneGroup {
     /// Definitively close the pane. This does not go through the undo close check where we might hide the pane instead of
     /// discarding it.
     fn discard_pane(&mut self, pane_id: PaneId, ctx: &mut ViewContext<Self>) {
-        // Skip ownership transfer for child agent panes (their view
-        // canonically owns the conversation).
-        if !self.is_child_agent_pane(pane_id) {
-            self.transfer_child_agent_conversations_to_parents_on_close(pane_id, ctx);
+        if !crate::warp_lite::is_active() {
+            // Skip ownership transfer for child agent panes (their view
+            // canonically owns the conversation).
+            if !self.is_child_agent_pane(pane_id) {
+                self.transfer_child_agent_conversations_to_parents_on_close(pane_id, ctx);
+            }
+
+            if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
+                let terminal_view_id = terminal_view.id();
+
+                // Discard any child agent panes parented by this terminal view.
+                self.remove_child_agent_panes(terminal_view_id, ctx);
+
+                // Preserve conversations from terminal views before cleaning up the pane
+                BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, _| {
+                    history_model
+                        .mark_conversations_historical_for_terminal_surface(terminal_view_id);
+                });
+            }
         }
-
-        if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
-            let terminal_view_id = terminal_view.id();
-
-            // Discard any child agent panes parented by this terminal view.
-            self.remove_child_agent_panes(terminal_view_id, ctx);
-
-            // Preserve conversations from terminal views before cleaning up the pane
-            BlocklistAIHistoryModel::handle(ctx).update(ctx, |history_model, _| {
-                history_model.mark_conversations_historical_for_terminal_surface(terminal_view_id);
-            });
-        }
-
         self.cleanup_closed_pane(pane_id, ctx);
     }
 
@@ -4439,14 +4445,12 @@ impl PaneGroup {
             return;
         }
 
-        // Best-effort: re-bind any child conversations on this view back
-        // to the pane that owns their parent so the pill bar keeps
-        // working after this pane closes.
-        self.transfer_child_agent_conversations_to_parents_on_close(pane_id, ctx);
-
-        // If this is a parent with child agents, discard the children first.
-        if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
-            self.remove_child_agent_panes(terminal_view.id(), ctx);
+        if !crate::warp_lite::is_active() {
+            // Re-bind child conversations to their parent before removing child panes.
+            self.transfer_child_agent_conversations_to_parents_on_close(pane_id, ctx);
+            if let Some(terminal_view) = self.terminal_view_from_pane_id(pane_id, ctx) {
+                self.remove_child_agent_panes(terminal_view.id(), ctx);
+            }
         }
 
         if FeatureFlag::UndoClosedPanes.is_enabled() {

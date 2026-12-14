@@ -184,7 +184,9 @@ impl Input {
         } else {
             None
         };
-        let status = (!lite).then(|| ChildView::new(&self.agent_status_view).finish());
+        let status = self
+            .agent_status_bar()
+            .map(|bar| ChildView::new(bar).finish());
         let children = match input_mode {
             InputMode::PinnedToBottom => [menu, status, Some(input)],
             InputMode::PinnedToTop => [Some(input), status, menu],

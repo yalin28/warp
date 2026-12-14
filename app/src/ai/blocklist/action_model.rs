@@ -216,7 +216,7 @@ fn can_start_action_with_current_phase(
 }
 
 pub struct BlocklistAIActionModel {
-    executor: ModelHandle<BlocklistAIActionExecutor>,
+    executor: Option<ModelHandle<BlocklistAIActionExecutor>>,
 
     pending_preprocessed_actions: HashMap<AIConversationId, PendingPreprocessedActions>,
 
@@ -260,48 +260,54 @@ impl BlocklistAIActionModel {
         team_context_resolver: TeamContextResolver,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
-        let executor = ctx.add_model(|ctx| {
-            BlocklistAIActionExecutor::new(
-                terminal_model,
-                active_session.clone(),
-                model_event_dispatcher,
-                terminal_view_id,
-                team_context_resolver,
-                ctx,
-            )
-        });
-        ctx.subscribe_to_model(&executor, move |me, _, event, ctx| match event {
-            BlocklistAIActionExecutorEvent::ExecutingAction { action_id } => {
-                ctx.emit(BlocklistAIActionEvent::ExecutingAction(action_id.clone()));
-            }
-            BlocklistAIActionExecutorEvent::FinishedAction {
-                result,
-                conversation_id,
-                cancellation_reason,
-            } => {
-                me.handle_action_result(*conversation_id, result.clone(), *cancellation_reason, ctx)
-            }
-            BlocklistAIActionExecutorEvent::InitProject(id) => {
-                ctx.emit(BlocklistAIActionEvent::InitProject(id.clone()))
-            }
-            BlocklistAIActionExecutorEvent::OpenCodeReview(id) => {
-                ctx.emit(BlocklistAIActionEvent::ToggleCodeReview(id.clone()))
-            }
-            BlocklistAIActionExecutorEvent::InsertCodeReviewComments {
-                action_id,
-                repo_path,
-                comments,
-                base_branch,
-            } => {
-                ctx.emit(BlocklistAIActionEvent::InsertCodeReviewComments {
-                    action_id: action_id.clone(),
-                    repo_path: repo_path.clone(),
-                    comments: comments.clone(),
-                    base_branch: base_branch.clone(),
-                });
-            }
-        });
+        let executor = (!crate::warp_lite::is_active()).then(|| {
+            let executor = ctx.add_model(|ctx| {
+                BlocklistAIActionExecutor::new(
+                    terminal_model,
+                    active_session.clone(),
+                    model_event_dispatcher,
+                    terminal_view_id,
+                    team_context_resolver,
+                    ctx,
+                )
+            });
+            ctx.subscribe_to_model(&executor, move |me, _, event, ctx| match event {
+                BlocklistAIActionExecutorEvent::ExecutingAction { action_id } => {
+                    ctx.emit(BlocklistAIActionEvent::ExecutingAction(action_id.clone()));
+                }
+                BlocklistAIActionExecutorEvent::FinishedAction {
+                    result,
+                    conversation_id,
+                    cancellation_reason,
+                } => me.handle_action_result(
+                    *conversation_id,
+                    result.clone(),
+                    *cancellation_reason,
+                    ctx,
+                ),
+                BlocklistAIActionExecutorEvent::InitProject(id) => {
+                    ctx.emit(BlocklistAIActionEvent::InitProject(id.clone()))
+                }
+                BlocklistAIActionExecutorEvent::OpenCodeReview(id) => {
+                    ctx.emit(BlocklistAIActionEvent::ToggleCodeReview(id.clone()))
+                }
+                BlocklistAIActionExecutorEvent::InsertCodeReviewComments {
+                    action_id,
+                    repo_path,
+                    comments,
+                    base_branch,
+                } => {
+                    ctx.emit(BlocklistAIActionEvent::InsertCodeReviewComments {
+                        action_id: action_id.clone(),
+                        repo_path: repo_path.clone(),
+                        comments: comments.clone(),
+                        base_branch: base_branch.clone(),
+                    });
+                }
+            });
 
+            executor
+        });
         Self {
             pending_actions: Default::default(),
             finished_action_results: Default::default(),
@@ -355,15 +361,21 @@ impl BlocklistAIActionModel {
         self.is_view_only
     }
 
+    fn executor(&self) -> &ModelHandle<BlocklistAIActionExecutor> {
+        self.executor
+            .as_ref()
+            .expect("only agent actions have an executor")
+    }
+
     pub fn shell_command_executor(&self, app: &AppContext) -> ModelHandle<ShellCommandExecutor> {
-        self.executor.as_ref(app).shell_command_executor().clone()
+        self.executor().as_ref(app).shell_command_executor().clone()
     }
 
     pub fn suggest_new_conversation_executor(
         &self,
         app: &AppContext,
     ) -> ModelHandle<SuggestNewConversationExecutor> {
-        self.executor
+        self.executor()
             .as_ref(app)
             .suggest_new_conversation_executor()
             .clone()
@@ -373,7 +385,7 @@ impl BlocklistAIActionModel {
         &self,
         app: &AppContext,
     ) -> ModelHandle<RequestFileEditsExecutor> {
-        self.executor
+        self.executor()
             .as_ref(app)
             .request_file_edits_executor()
             .clone()
@@ -383,11 +395,14 @@ impl BlocklistAIActionModel {
         &self,
         app: &AppContext,
     ) -> ModelHandle<PromptSuggestionExecutor> {
-        self.executor.as_ref(app).suggest_prompt_executor().clone()
+        self.executor()
+            .as_ref(app)
+            .suggest_prompt_executor()
+            .clone()
     }
 
     pub fn start_agent_executor(&self, app: &AppContext) -> ModelHandle<StartAgentExecutor> {
-        self.executor.as_ref(app).start_agent_executor().clone()
+        self.executor().as_ref(app).start_agent_executor().clone()
     }
 
     pub fn set_ambient_agent_task_id(
@@ -395,8 +410,11 @@ impl BlocklistAIActionModel {
         id: Option<crate::ai::ambient_agents::AmbientAgentTaskId>,
         ctx: &mut ModelContext<Self>,
     ) {
+        if self.executor.is_none() {
+            return;
+        }
         self.ambient_agent_task_id = id;
-        self.executor.update(ctx, |executor, ctx| {
+        self.executor().update(ctx, |executor, ctx| {
             executor.set_ambient_agent_task_id(id, ctx);
         });
     }
@@ -559,7 +577,12 @@ impl BlocklistAIActionModel {
         self.running_actions
             .get(&conversation_id)
             .and_then(RunningActions::first_action_id)
-            .and_then(|action_id| self.executor.as_ref(app).async_executing_action(action_id))
+            .and_then(|action_id| {
+                self.executor
+                    .as_ref()?
+                    .as_ref(app)
+                    .async_executing_action(action_id)
+            })
     }
 
     /// Returns whether there is a pending or running action for the active conversation.
@@ -729,7 +752,7 @@ impl BlocklistAIActionModel {
 
     /// Gets the active conversation ID for this terminal view.
     fn active_conversation_id(&self, app: &AppContext) -> Option<AIConversationId> {
-        BlocklistAIHistoryModel::as_ref(app).active_conversation_id(self.terminal_view_id)
+        BlocklistAIHistoryModel::active_id_for_terminal(self.terminal_view_id, app)
     }
 
     fn update_conversation_in_progress_status(
@@ -777,7 +800,7 @@ impl BlocklistAIActionModel {
         action: &AIAgentAction,
         ctx: &ModelContext<Self>,
     ) -> RunningActionPhase {
-        self.executor.as_ref(ctx).action_phase(action, ctx)
+        self.executor().as_ref(ctx).action_phase(action, ctx)
     }
 
     fn can_start_action_in_current_phase(
@@ -791,7 +814,7 @@ impl BlocklistAIActionModel {
         // (for example, whether the active session can run shell commands in parallel) are applied
         // using the latest runtime state.
         let next_phase = self.action_phase_for_action(action, ctx);
-        let can_autoexecute = self.executor.update(ctx, |executor, ctx| {
+        let can_autoexecute = self.executor().update(ctx, |executor, ctx| {
             executor.can_autoexecute_action(action, conversation_id, ctx)
         });
         can_start_action_with_current_phase(current_phase, next_phase, can_autoexecute)
@@ -825,7 +848,7 @@ impl BlocklistAIActionModel {
         // WaitForEvents owns its own status transition; skip the default
         // in-progress update.
         let is_wait_for_events = matches!(action.action, AIAgentActionType::WaitForEvents { .. });
-        let execute_result = self.executor.update(ctx, |executor, ctx| {
+        let execute_result = self.executor().update(ctx, |executor, ctx| {
             executor.try_to_execute_action(action, conversation_id, is_user_initiated, ctx)
         });
 
@@ -860,7 +883,7 @@ impl BlocklistAIActionModel {
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
     ) -> BoxFuture<'static, ()> {
-        self.executor.update(ctx, |executor, ctx| {
+        self.executor().update(ctx, |executor, ctx| {
             executor.preprocess_action(action, conversation_id, ctx)
         })
     }
@@ -873,6 +896,9 @@ impl BlocklistAIActionModel {
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
     ) {
+        if self.executor.is_none() {
+            return;
+        }
         self.action_order.insert(
             conversation_id,
             actions
@@ -1011,7 +1037,7 @@ impl BlocklistAIActionModel {
             .get(&conversation_id)
             .is_some_and(|running| running.contains(action_id))
         {
-            self.executor.update(ctx, |executor, ctx| {
+            self.executor().update(ctx, |executor, ctx| {
                 executor.cancel_running_async_action(action_id, Some(reason), ctx)
             });
         } else {
@@ -1047,7 +1073,10 @@ impl BlocklistAIActionModel {
         conversation_id: AIConversationId,
         ctx: &mut ModelContext<Self>,
     ) {
-        let action_id = self.executor.update(ctx, |executor, _| {
+        if self.executor.is_none() {
+            return;
+        }
+        let action_id = self.executor().update(ctx, |executor, _| {
             executor.find_running_wait_for_events(conversation_id)
         });
         if let Some(action_id) = action_id {
@@ -1068,7 +1097,10 @@ impl BlocklistAIActionModel {
         reason: Option<CancellationReason>,
         ctx: &mut ModelContext<Self>,
     ) {
-        self.executor.update(ctx, |executor, ctx| {
+        if self.executor.is_none() {
+            return;
+        }
+        self.executor().update(ctx, |executor, ctx| {
             executor.cancel_all_running_async_actions_for_conversation(conversation_id, reason, ctx)
         });
         #[cfg(not(target_family = "wasm"))]
@@ -1266,7 +1298,7 @@ impl BlocklistAIActionModel {
         // Every terminal outcome (success, failure, cancellation — from any
         // path) funnels through here, so this is the one place executor-held
         // per-action state is released.
-        self.executor.update(ctx, |executor, ctx| {
+        self.executor().update(ctx, |executor, ctx| {
             executor.discard_action_state(&action_id, ctx);
         });
 

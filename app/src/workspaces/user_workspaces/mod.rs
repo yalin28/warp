@@ -211,10 +211,12 @@ impl UserWorkspaces {
         current_workspace_uid: Option<WorkspaceUid>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
-        ctx.subscribe_to_model(&ServerExperiments::handle(ctx), |me, _, event, ctx| {
-            let ServerExperimentsEvent::ExperimentsUpdated = event;
-            me.update_session_sharing_enablement(ctx);
-        });
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&ServerExperiments::handle(ctx), |me, _, event, ctx| {
+                let ServerExperimentsEvent::ExperimentsUpdated = event;
+                me.update_session_sharing_enablement(ctx);
+            });
+        }
 
         ctx.subscribe_to_model(
             &CodeSettings::handle(ctx),
@@ -1615,7 +1617,7 @@ impl UserWorkspaces {
 
     /// Updates whether or not session sharing is enabled based on the current team's tier policy.
     fn update_session_sharing_enablement(&self, ctx: &AppContext) {
-        if cfg!(any(test, feature = "integration_tests")) {
+        if crate::warp_lite::is_active() || cfg!(any(test, feature = "integration_tests")) {
             return;
         }
 

@@ -194,7 +194,7 @@ pub struct LeftPanelView {
     resizable_state_handle: ResizableStateHandle,
     mouse_state_handles: MouseStateHandles,
     close_button_mouse_state: MouseStateHandle,
-    conversation_list_view: ViewHandle<ConversationListView>,
+    conversation_list_view: Option<ViewHandle<ConversationListView>>,
     active_view: active_view_state::ActiveViewState,
     toolbelt_buttons: Vec<ToolbeltButtonConfig>,
     active_pane_group: Option<WeakViewHandle<PaneGroup>>,
@@ -306,22 +306,25 @@ impl LeftPanelView {
                 resizable_state_handle(600.0)
             }
         };
-        let conversation_list_view = ctx.add_typed_action_view(ConversationListView::new);
+        let conversation_list_view = (!crate::warp_lite::is_active()).then(|| {
+            let conversation_list_view = ctx.add_typed_action_view(ConversationListView::new);
 
-        ctx.subscribe_to_view(&conversation_list_view, |_me, _, event, ctx| match event {
-            ConversationListViewEvent::ShowDeleteConfirmationDialog {
-                conversation_id,
-                conversation_title,
-                terminal_view_id,
-            } => {
-                ctx.emit(LeftPanelEvent::ShowDeleteConfirmationDialog {
-                    conversation_id: *conversation_id,
-                    conversation_title: conversation_title.clone(),
-                    terminal_view_id: *terminal_view_id,
-                });
-            }
+            ctx.subscribe_to_view(&conversation_list_view, |_me, _, event, ctx| match event {
+                ConversationListViewEvent::ShowDeleteConfirmationDialog {
+                    conversation_id,
+                    conversation_title,
+                    terminal_view_id,
+                } => {
+                    ctx.emit(LeftPanelEvent::ShowDeleteConfirmationDialog {
+                        conversation_id: *conversation_id,
+                        conversation_title: conversation_title.clone(),
+                        terminal_view_id: *terminal_view_id,
+                    });
+                }
+            });
+
+            conversation_list_view
         });
-
         let active_view = views
             .first()
             .copied()
@@ -783,9 +786,11 @@ impl LeftPanelView {
                 );
             }
             ToolPanelView::ConversationListView => {
-                self.conversation_list_view.update(ctx, |view, ctx| {
-                    view.on_left_panel_focused(ctx);
-                });
+                if let Some(list) = &self.conversation_list_view {
+                    list.update(ctx, |view, ctx| {
+                        view.on_left_panel_focused(ctx);
+                    });
+                }
             }
         }
     }
@@ -911,12 +916,12 @@ impl LeftPanelView {
 
         let tooltip = if let Some(keybinding) = tooltip_keybinding {
             ui_builder
-                .tool_tip_with_sublabel("Close panel".to_string(), keybinding)
+                .tool_tip_with_sublabel(crate::localization::text_owned("Close panel"), keybinding)
                 .build()
                 .finish()
         } else {
             ui_builder
-                .tool_tip("Close panel".to_string())
+                .tool_tip(crate::localization::text_owned("Close panel"))
                 .build()
                 .finish()
         };
@@ -976,12 +981,15 @@ impl LeftPanelView {
 
         let tooltip = if let Some(keybinding) = tooltip_keybinding {
             ui_builder
-                .tool_tip_with_sublabel(button_config.tooltip_text.clone(), keybinding)
+                .tool_tip_with_sublabel(
+                    crate::localization::text_owned(&button_config.tooltip_text),
+                    keybinding,
+                )
                 .build()
                 .finish()
         } else {
             ui_builder
-                .tool_tip(button_config.tooltip_text.clone())
+                .tool_tip(crate::localization::text_owned(&button_config.tooltip_text))
                 .build()
                 .finish()
         };
@@ -1069,6 +1077,7 @@ impl LeftPanelView {
                     send_telemetry_from_ctx!(TelemetryEvent::GlobalSearchOpened, ctx);
                 }
             }
+            LeftPanelAction::ConversationListView if crate::warp_lite::is_active() => (),
             LeftPanelAction::ConversationListView => {
                 active_view_state::set(self, ToolPanelView::ConversationListView, ctx);
                 if self.active_view_availability(ctx) == ToolPanelAvailability::Available {
@@ -1136,7 +1145,10 @@ impl LeftPanelView {
         let is_available = self.active_view.get() == ToolPanelView::ConversationListView
             && self.active_view_availability(ctx) == ToolPanelAvailability::Available;
         let window_id = ctx.window_id();
-        let view_id = self.conversation_list_view.id();
+        let Some(list) = &self.conversation_list_view else {
+            return;
+        };
+        let view_id = list.id();
         AgentConversationsModel::handle(ctx).update(ctx, |model, ctx| {
             if is_now_open && is_available {
                 model.register_view_open(window_id, view_id, ctx);
@@ -1176,7 +1188,11 @@ impl View for LeftPanelView {
                         ctx.focus(&view);
                     }
                 }
-                ToolPanelView::ConversationListView => ctx.focus(&self.conversation_list_view),
+                ToolPanelView::ConversationListView => {
+                    if let Some(list) = &self.conversation_list_view {
+                        ctx.focus(list);
+                    }
+                }
             }
         }
     }
@@ -1243,8 +1259,10 @@ impl View for LeftPanelView {
                         .finish(),
                 },
                 ToolPanelView::ConversationListView => {
-                    Shrinkable::new(1.0, ChildView::new(&self.conversation_list_view).finish())
-                        .finish()
+                    let Some(list) = &self.conversation_list_view else {
+                        return Empty::new().finish();
+                    };
+                    Shrinkable::new(1.0, ChildView::new(list).finish()).finish()
                 }
             }
         };

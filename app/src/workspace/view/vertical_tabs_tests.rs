@@ -782,7 +782,7 @@ fn terminal_primary_line_falls_back_to_new_session() {
         None,
     );
 
-    assert_eq!(line.text(), "New session");
+    assert_eq!(line.text(), crate::localization::text_owned("New session"));
     assert!(matches!(
         line,
         TerminalPrimaryLineData::Text {

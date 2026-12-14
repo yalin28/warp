@@ -105,7 +105,7 @@ fn rich_input_submit_strategy(agent: CLIAgent) -> RichInputSubmitStrategy {
 
 impl TerminalView {
     pub(super) fn has_active_cli_agent_input_session(&self, app: &AppContext) -> bool {
-        CLIAgentSessionsModel::as_ref(app).is_input_open(self.view_id)
+        CLIAgentSessionsModel::input_open_for_terminal(self.view_id, app)
     }
 
     /// Returns the detected CLI agent for the active block's command, if any.
@@ -252,9 +252,8 @@ impl TerminalView {
             sessions_model.close_input(view_id, should_auto_toggle_input, ctx);
         });
 
-        let cli_agent_type: Option<CLIAgentType> = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
-            .map(|s| s.agent.into());
+        let cli_agent_type: Option<CLIAgentType> =
+            CLIAgentSessionsModel::for_terminal(self.view_id, ctx).map(|s| s.agent.into());
         if let Some(cli_agent) = cli_agent_type {
             send_telemetry_from_ctx!(
                 TelemetryEvent::CLIAgentRichInputClosed { cli_agent, reason },
@@ -271,7 +270,7 @@ impl TerminalView {
     /// status, rich input stays open (status-change events manage visibility
     /// instead). Otherwise, respects the auto-dismiss-after-submit setting.
     fn maybe_close_rich_input_after_submit(&mut self, ctx: &mut ViewContext<Self>) {
-        let session = CLIAgentSessionsModel::as_ref(ctx).session(self.view_id);
+        let session = CLIAgentSessionsModel::for_terminal(self.view_id, ctx);
         let has_plugin = session
             .as_ref()
             .is_some_and(|s| s.supports_rich_status() && s.should_auto_toggle_input);
@@ -305,9 +304,8 @@ impl TerminalView {
         }
 
         let prompt_length = text.chars().count();
-        let cli_agent: Option<CLIAgentType> = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
-            .map(|s| s.agent.into());
+        let cli_agent: Option<CLIAgentType> =
+            CLIAgentSessionsModel::for_terminal(self.view_id, ctx).map(|s| s.agent.into());
         if let Some(cli_agent) = cli_agent {
             send_telemetry_from_ctx!(
                 TelemetryEvent::CLIAgentRichInputSubmitted {
@@ -324,8 +322,7 @@ impl TerminalView {
             sessions_model.clear_draft(view_id);
         });
 
-        let strategy = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
+        let strategy = CLIAgentSessionsModel::for_terminal(self.view_id, ctx)
             .map(|s| rich_input_submit_strategy(s.agent))
             .unwrap_or(RichInputSubmitStrategy::Inline);
 
@@ -389,9 +386,7 @@ impl TerminalView {
         text: String,
         ctx: &mut ViewContext<Self>,
     ) {
-        let Some(agent) = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
-            .map(|s| s.agent)
+        let Some(agent) = CLIAgentSessionsModel::for_terminal(self.view_id, ctx).map(|s| s.agent)
         else {
             return;
         };
@@ -680,9 +675,8 @@ impl TerminalView {
 
         // The Ctrl-G binding and footer button are both gated on an active CLI
         // agent session, so the session should always exist here.
-        let Some(cli_agent) = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
-            .map(|session| session.agent)
+        let Some(cli_agent) =
+            CLIAgentSessionsModel::for_terminal(self.view_id, ctx).map(|session| session.agent)
         else {
             return;
         };

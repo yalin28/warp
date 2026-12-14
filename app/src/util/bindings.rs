@@ -31,7 +31,6 @@ pub enum CustomAction {
     ShowSettings,
     ConfigureKeybindings,
     ShowAppearance,
-    ReferAFriend,
     FocusInput,
     ClearBlocks,
     AddNextOccurrence,
@@ -95,7 +94,7 @@ pub enum CustomAction {
     ToggleSyncTerminalInputsInCurrentTab,
     DisableSyncTerminalInputs,
     ReopenClosedSession,
-    ToggleWarpDrive,
+    ToggleLeftPanel,
     AddWindow,
     CloseCurrentSession,
     CloseWindow,
@@ -253,7 +252,16 @@ pub fn trigger_to_keystroke(trigger: &Trigger) -> Option<Keystroke> {
 
 /// Returns the corresponding [`Keystroke`], if any, of a [`CustomTag`].
 pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
-    match custom.into() {
+    let action = custom.into();
+    if crate::warp_lite::is_active()
+        && matches!(
+            action,
+            CustomAction::AISearch | CustomAction::ToggleConversationListView
+        )
+    {
+        return None;
+    }
+    match action {
         CustomAction::FocusInput => Keystroke::parse(cmd_or_ctrl_shift("l")).ok(),
         CustomAction::NewTab => Keystroke::parse(cmd_or_ctrl_shift("t")).ok(),
         CustomAction::Cut => Keystroke::parse("cmdorctrl-x").ok(),
@@ -381,7 +389,7 @@ pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
 
         // This is one of the app's hardcoded keybindings.
         CustomAction::AddWindow => Keystroke::parse(cmd_or_ctrl_shift("n")).ok(),
-        CustomAction::ToggleWarpDrive => {
+        CustomAction::ToggleLeftPanel => {
             if OperatingSystem::get().is_mac() {
                 Keystroke::parse("cmd-\\").ok()
             } else {
@@ -430,7 +438,6 @@ pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
         | CustomAction::CloseTab
         | CustomAction::CloseOtherTabs
         | CustomAction::CloseTabsRight
-        | CustomAction::ReferAFriend
         | CustomAction::ShowAppearance
         | CustomAction::SaveCurrentConfig
         | CustomAction::TriggerWelcomeBlock
@@ -730,6 +737,9 @@ impl CommandBinding {
     ///
     /// Returns `None` when the source binding has no description.
     pub fn from_lens(lens: BindingLens<'_>, ctx: &AppContext) -> Option<Self> {
+        if crate::warp_lite::is_active() && !BindingGroup::is_local(lens.group) {
+            return None;
+        }
         lens.description.map(|desc| CommandBinding {
             description: materialize_description(desc, ctx),
             trigger: trigger_to_keystroke(lens.trigger),
@@ -786,13 +796,19 @@ pub enum BindingGroup {
     Notebooks,
     Folders,
     KeyboardShortcuts,
-    AutoUpdate,
     Notifications,
     EnvVarCollection,
     Terminal,
 }
 
 impl BindingGroup {
+    pub(crate) fn is_local(group: Option<&'static str>) -> bool {
+        !matches!(
+            group.and_then(Self::from_str),
+            Some(Self::WarpAi | Self::Notebooks | Self::EnvVarCollection)
+        )
+    }
+
     /// Returns a string representation of the [`BindingGroup`].
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -804,7 +820,6 @@ impl BindingGroup {
             Self::Folders => "folders",
             Self::KeyboardShortcuts => "keyboard_shortcuts",
             Self::Close => "close",
-            Self::AutoUpdate => "autoupdate",
             Self::Notifications => "notifications",
             Self::EnvVarCollection => "env_var_collections",
             Self::Terminal => "terminal",

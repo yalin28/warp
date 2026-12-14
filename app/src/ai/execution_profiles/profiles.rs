@@ -439,12 +439,14 @@ impl AIExecutionProfilesModel {
             }
         }
 
-        ctx.subscribe_to_model(
-            &TemplatableMCPServerManager::handle(ctx),
-            |me, _, event, ctx| {
-                me.handle_templatable_mcp_server_manager_event(event, ctx);
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &TemplatableMCPServerManager::handle(ctx),
+                |me, _, event, ctx| {
+                    me.handle_templatable_mcp_server_manager_event(event, ctx);
+                },
+            );
+        }
 
         // In dev, it's possible the SQLite data read in for the default profile actually comes from a different environment
         // (say, we switch between local and staging servers). When that happens the default profile starts as synced but

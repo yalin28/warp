@@ -1679,16 +1679,7 @@ pub fn test_open_and_close_context_menu_with_keybinding() -> Builder {
         .with_step(
             new_step_with_default_assertions("Press keybinding again to close context menu")
                 .with_keystrokes(&["ctrl-m"])
-                .add_assertion(|app, window_id| {
-                    let views = app.views_of_type(window_id).unwrap();
-                    let workspace: &ViewHandle<Workspace> = views.first().unwrap();
-                    let is_overflow_menu_showing =
-                        workspace.read(app, |workspace, _| workspace.is_overflow_menu_showing());
-                    async_assert!(
-                        !is_overflow_menu_showing,
-                        "Expected overflow menu not to be showing",
-                    )
-                }),
+                .add_assertion(assert_context_menu_is_open(false)),
         )
 }
 
@@ -1981,11 +1972,8 @@ pub fn test_add_and_close_session() -> Builder {
     let pid = Rc::new(std::cell::RefCell::new(0_u32));
     let pid_clone = pid.clone();
     new_builder()
-        .with_user_defaults(HashMap::from([(
-            "UndoCloseEnabled".to_string(),
-            false.to_string(),
-        )]))
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(warp::integration_testing::workspace::disable_undo_close())
         .with_step(
             new_step_with_default_assertions(
                 "Add a second session using cmd-t and verify it bootstraps",

@@ -527,27 +527,29 @@ impl UniversalDeveloperInputButtonBar {
             ctx.notify();
         });
 
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                if event
-                    .terminal_surface_id()
-                    .is_some_and(|id| id != me.terminal_view_id)
-                {
-                    return;
-                }
-
-                match event {
-                    BlocklistAIHistoryEvent::StartedNewConversation { .. }
-                    | BlocklistAIHistoryEvent::SetActiveConversation { .. }
-                    | BlocklistAIHistoryEvent::UpdatedTodoList { .. }
-                    | BlocklistAIHistoryEvent::UpdatedConversationStatus { .. } => {
-                        ctx.notify();
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |me, _, event, ctx| {
+                    if event
+                        .terminal_surface_id()
+                        .is_some_and(|id| id != me.terminal_view_id)
+                    {
+                        return;
                     }
-                    _ => (),
-                }
-            },
-        );
+
+                    match event {
+                        BlocklistAIHistoryEvent::StartedNewConversation { .. }
+                        | BlocklistAIHistoryEvent::SetActiveConversation { .. }
+                        | BlocklistAIHistoryEvent::UpdatedTodoList { .. }
+                        | BlocklistAIHistoryEvent::UpdatedConversationStatus { .. } => {
+                            ctx.notify();
+                        }
+                        _ => (),
+                    }
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&input_model, move |me, input_model, event, ctx| {
             if !event.did_update_input_config() {

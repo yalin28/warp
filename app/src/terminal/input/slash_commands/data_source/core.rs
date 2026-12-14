@@ -120,47 +120,49 @@ pub(super) fn subscribe_to_shared_dependencies<T>(
             recompute_active_commands(me, ctx);
         }
     });
-    ctx.subscribe_to_model(
-        &CLIAgentSessionsModel::handle(ctx),
-        move |me, _, event, ctx| {
-            if let CLIAgentSessionsModelEvent::InputSessionChanged {
-                terminal_view_id: event_terminal_view_id,
-                ..
-            } = event
-                && *event_terminal_view_id == terminal_view_id
-            {
-                recompute_active_commands(me, ctx);
-            }
-        },
-    );
-    // Recompute when the active conversation switches so commands gated on the active
-    // conversation's task (e.g. /continue-locally) update on navigation.
-    ctx.subscribe_to_model(
-        &BlocklistAIHistoryModel::handle(ctx),
-        move |me, _, event, ctx| {
-            if matches!(
-                event,
-                BlocklistAIHistoryEvent::SetActiveConversation { .. }
-                    | BlocklistAIHistoryEvent::ClearedActiveConversation { .. }
-            ) {
-                recompute_active_commands(me, ctx);
-            }
-        },
-    );
-    // Recompute when task data is updated so commands gated on a conversation's task
-    // harness (e.g. /continue-locally) appear once the task fetch resolves.
-    ctx.subscribe_to_model(
-        &AgentConversationsModel::handle(ctx),
-        move |me, _, event, ctx| {
-            if matches!(
-                event,
-                AgentConversationsModelEvent::TasksUpdated
-                    | AgentConversationsModelEvent::NewTasksReceived
-            ) {
-                recompute_active_commands(me, ctx);
-            }
-        },
-    );
+    if !crate::warp_lite::is_active() {
+        ctx.subscribe_to_model(
+            &CLIAgentSessionsModel::handle(ctx),
+            move |me, _, event, ctx| {
+                if let CLIAgentSessionsModelEvent::InputSessionChanged {
+                    terminal_view_id: event_terminal_view_id,
+                    ..
+                } = event
+                    && *event_terminal_view_id == terminal_view_id
+                {
+                    recompute_active_commands(me, ctx);
+                }
+            },
+        );
+        // Recompute when the active conversation switches so commands gated on the active
+        // conversation's task (e.g. /continue-locally) update on navigation.
+        ctx.subscribe_to_model(
+            &BlocklistAIHistoryModel::handle(ctx),
+            move |me, _, event, ctx| {
+                if matches!(
+                    event,
+                    BlocklistAIHistoryEvent::SetActiveConversation { .. }
+                        | BlocklistAIHistoryEvent::ClearedActiveConversation { .. }
+                ) {
+                    recompute_active_commands(me, ctx);
+                }
+            },
+        );
+        // Recompute when task data is updated so commands gated on a conversation's task
+        // harness (e.g. /continue-locally) appear once the task fetch resolves.
+        ctx.subscribe_to_model(
+            &AgentConversationsModel::handle(ctx),
+            move |me, _, event, ctx| {
+                if matches!(
+                    event,
+                    AgentConversationsModelEvent::TasksUpdated
+                        | AgentConversationsModelEvent::NewTasksReceived
+                ) {
+                    recompute_active_commands(me, ctx);
+                }
+            },
+        );
+    }
 }
 
 /// State shared by GUI and TUI slash command data sources.
@@ -454,14 +456,16 @@ pub trait SlashCommandDataSource {
     /// There is always an active conversation in the agent view.
     fn has_active_conversation(&self, is_agent_view_active: bool, ctx: &AppContext) -> bool {
         is_agent_view_active
-            || crate::ai::blocklist::BlocklistAIHistoryModel::as_ref(ctx)
-                .active_conversation(self.terminal_view_id())
-                .is_some()
+            || crate::ai::blocklist::BlocklistAIHistoryModel::active_for_terminal(
+                self.terminal_view_id(),
+                ctx,
+            )
+            .is_some()
     }
 
     /// Returns `true` if the CLI agent rich input is currently open for this terminal.
     fn is_cli_agent_input_open(&self, ctx: &AppContext) -> bool {
-        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id())
+        CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id(), ctx)
     }
 
     /// Returns the supported skill providers for the active CLI agent, or `None` if
@@ -470,8 +474,7 @@ pub trait SlashCommandDataSource {
         &self,
         ctx: &AppContext,
     ) -> Option<&'static [ai::skills::SkillProvider]> {
-        CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.terminal_view_id())
+        CLIAgentSessionsModel::for_terminal(self.terminal_view_id(), ctx)
             .filter(|s| matches!(s.input_state, CLIAgentInputState::Open { .. }))
             .map(|s| s.agent.supported_skill_providers())
     }

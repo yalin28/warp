@@ -66,12 +66,16 @@ pub fn text_owned(text: &str) -> String {
 fn chinese_text(text: &str) -> Option<&'static str> {
     Some(match text {
         // Native application menus and common actions.
+        "Local database unavailable" => "本地数据库不可用",
+        "Database writes are disabled for this session. Quit Warp and check disk space and permissions before retrying." => {
+            "本次运行已暂停数据库写入。请退出 Warp，检查磁盘空间和文件权限后重试。"
+        }
+        "Continue" => "继续",
         "New Window" => "新建窗口",
         "Preferences" => "偏好设置",
         "Privacy Policy..." => "隐私政策…",
         "Debug" => "调试",
         "Set Warp as Default Terminal" => "将 Warp 设为默认终端",
-        "Log out" => "退出登录",
         "Hide Warp" => "隐藏 Warp",
         "Hide Others" => "隐藏其他应用",
         "Show All" => "显示全部",
@@ -103,7 +107,6 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "Help" => "帮助",
         "Warp Documentation..." => "Warp 文档…",
         "GitHub Issues..." => "GitHub Issues…",
-        "Join our Slack community..." => "加入 Slack 社区…",
         "Save New..." => "另存为…",
         "New Terminal Tab" => "新建终端标签页",
         "Reopen closed session" => "重新打开已关闭的会话",
@@ -128,30 +131,32 @@ fn chinese_text(text: &str) -> Option<&'static str> {
 
         // Settings navigation and categories.
         "About" => "关于",
-        "Account" => "账户",
-        "Billing and usage" => "账单与用量",
         "Appearance" => "外观",
         "Features" => "功能",
         "Keyboard shortcuts" => "键盘快捷键",
         "Privacy" => "隐私",
+        "Local command history" => "本地命令历史",
+        "History search includes commands stored on this device and in your shell history. Hiding secrets in terminal output does not erase existing history." => {
+            "历史搜索包含本机和 Shell 保存的命令。遮盖终端输出中的敏感信息不会删除已有历史记录。"
+        }
+        "Detect sensitive information in terminal blocks. Add regular expressions to match your own patterns." => {
+            "检测命令块中的敏感信息。你可以添加正则表达式，自定义匹配规则。"
+        }
+        "Secret redaction" => "遮盖敏感信息",
+        "Secret visual redaction mode" => "敏感信息显示方式",
+        "Custom secret redaction" => "自定义遮盖规则",
+        "Add regex" => "添加正则表达式",
+        "Notify when a command needs your attention to continue" => {
+            "命令需要你操作才能继续时通知你"
+        }
         "Shared blocks" => "共享块",
         "Scripting" => "脚本",
         "Warp Drive" => "Warp Drive",
         "Warp Agent" => "Warp Agent",
         "Profiles" => "配置文件",
-        "MCP servers" => "MCP 服务器",
-        "Knowledge" => "知识库",
         "Third party CLI agents" => "第三方 CLI Agent",
-        "Indexing and projects" => "索引与项目",
-        "Editor and Code Review" => "编辑器与代码审查",
-        "Environments" => "环境",
-        "API keys" => "API 密钥",
-        "Agents" => "Agent",
         "Code" => "代码",
-        "Cloud platform" => "云平台",
-        "Teams" => "团队",
         "Warpify" => "Warpify",
-        "Referrals" => "推荐",
         "Language" => "语言",
         "Themes" => "主题",
         "Icon" => "图标",
@@ -196,7 +201,6 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "Use vertical tab layout" => "使用垂直标签栏布局",
         "Preserve active tab color" => "保留活动标签页颜色",
         "Terminal font" => "终端字体",
-        "AI font" => "AI 字体",
         "Notebook font size" => "笔记本字体大小",
         "Ligatures" => "连字",
         "Blinking cursor" => "闪烁光标",
@@ -240,6 +244,259 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         }
         "Default (no color)" => "默认（无颜色）",
 
+        "General" => "常规",
+        "Session" => "会话",
+        "Keys" => "按键",
+        "Text Editing" => "文本编辑",
+        "Terminal Input" => "终端输入",
+        "Terminal" => "终端",
+        "Notifications" => "通知",
+        "System" => "系统",
+        "Open settings file" => "打开设置文件",
+        "No settings match your search." => "没有匹配的设置",
+        "You may want to try using different keywords or checking for any possible typos." => {
+            "请检查拼写或换个关键词试试。"
+        }
+        "Restore windows, tabs, and panes on startup" => "启动时恢复窗口、标签页和窗格",
+        "Show sticky command header" => "滚动时固定命令标题",
+        "Show tooltip on click on links" => "点击链接时显示提示",
+        "Show warning before quitting/logging out" => "退出或注销前显示警告",
+        "Start Warp at login (requires macOS 13+)" => "登录时启动 Warp（需要 macOS 13 或更高版本）",
+        "Start Warp at login" => "登录时启动 Warp",
+        "Quit when all windows are closed" => "关闭所有窗口后退出",
+        "Allowed Values: 1-20" => "允许范围为 1–20",
+        "Lines scrolled by mouse wheel interval" => "鼠标滚轮每格滚动行数",
+        "Supports floating point values between 1 and 20." => "支持 1 到 20 之间的小数。",
+        "Warp is the default terminal" => "Warp 已设为默认终端",
+        "Make Warp the default terminal" => "将 Warp 设为默认终端",
+        "Maximum rows in a block" => "每个命令块的最大行数",
+        "Receive desktop notifications from Warp" => "接收 Warp 的桌面通知",
+        "Play notification sounds" => "播放通知声音",
+        "Default shell for new sessions" => "新会话的默认 Shell",
+        "Working directory for new sessions" => "新会话的工作目录",
+        "Global hotkey:" => "全局快捷键",
+        "Autocomplete quotes, parentheses, and brackets" => "自动补全引号和括号",
+        "Error underlining for commands" => "为命令错误添加下划线",
+        "Syntax highlighting for commands" => "命令语法高亮",
+        "Open completions menu as you type" => "输入时显示补全菜单",
+        "Suggest corrected commands" => "建议修正命令",
+        "Expand aliases as you type" => "输入时展开别名",
+        "Middle-click to paste" => "单击鼠标中键粘贴",
+        "Right-click:" => "右键操作",
+        "Shift+right-click to open the context menu." => "按住 Shift 并单击右键打开菜单。",
+        "Edit code and commands with Vim keybindings" => "使用 Vim 快捷键编辑代码和命令",
+        "Set unnamed register as system clipboard" => "将无名寄存器设为系统剪贴板",
+        "Show Vim status bar" => "显示 Vim 状态栏",
+        "Preserve input focus on block selection" => "选中命令块时保持输入焦点",
+        "Show autosuggestion keybinding hint" => "显示自动建议快捷键提示",
+        "Show autosuggestion ignore button" => "显示忽略自动建议按钮",
+        "Completions open as you type." => "输入时自动打开补全菜单。",
+        "Opening the completion menu is unbound." => "尚未设置打开补全菜单的快捷键。",
+        "→ accepts autosuggestions." => "按 → 接受自动建议。",
+        "Accept Autosuggestion" => "接受自动建议",
+        "Open Completions Menu" => "打开补全菜单",
+        "Tab key behavior" => "Tab 键操作",
+        "Ctrl+Tab behavior:" => "Ctrl+Tab 操作",
+        "Enable Mouse Reporting" => "启用鼠标事件报告",
+        "Enable Scroll Reporting" => "启用滚动事件报告",
+        "Enable Focus Reporting" => "启用焦点事件报告",
+        "Use Audible Bell" => "启用响铃",
+        "Characters considered part of a word" => "视为单词一部分的字符",
+        "Double-click smart selection" => "双击智能选择",
+        "Copy on select" => "选中即复制",
+        "Clipboard access (OSC 52)" => "剪贴板访问权限（OSC 52）",
+        "Controls whether programs running in the terminal can read or write your system clipboard." => {
+            "控制终端中的程序能否读写系统剪贴板。"
+        }
+        "New tab placement" => "新标签页位置",
+        "Prefer rendering new windows with integrated GPU (low power)" => {
+            "优先使用集成显卡渲染新窗口（低功耗）"
+        }
+        "Changes will apply to new windows." => "更改对新窗口生效。",
+        "Asynchronous find" => "异步查找",
+        "Use an improved implementation of find to keep the UI responsive while searching for matches on large outputs." => {
+            "在大量输出中查找时保持界面流畅。"
+        }
+        "Open new windows with custom size" => "使用自定义大小打开新窗口",
+        "Columns" => "列数",
+        "Rows" => "行数",
+        "Tools panel visibility is consistent across tabs" => "所有标签页共用工具面板的显示状态",
+        "Project explorer" => "项目资源管理器",
+        "Global search" => "全局搜索",
+        "Input position" => "输入框位置",
+        "Show Jump to Bottom of Block button" => "显示跳转到命令块底部的按钮",
+        "Use thin strokes" => "使用细笔画",
+        "Enforce minimum contrast" => "保证最低对比度",
+        "Show ligatures in terminal" => "在终端中显示连字",
+        "Ligatures may reduce performance" => "连字可能影响性能",
+        "Tab close button position" => "标签页关闭按钮位置",
+        "Show tab indicators" => "显示标签页指示器",
+        "Preserve active tab color for new tabs" => "新标签页沿用当前标签页颜色",
+        "Show vertical tabs panel in restored windows" => "恢复窗口时展开竖排标签栏",
+        "When enabled, reopening or restoring a window opens the vertical tabs panel even if it was closed when the window was last saved." => {
+            "即使上次保存窗口时收起了竖排标签栏，恢复窗口时也会展开。"
+        }
+        "Hide search bar in vertical tab layout" => "使用竖排标签时隐藏搜索栏",
+        "Header toolbar layout" => "顶部工具栏布局",
+        "Use custom padding in alt-screen" => "自定义全屏应用边距",
+        "Adjusts the default zoom level across all windows" => "调整所有窗口的默认缩放级别",
+        "Configure keyboard shortcuts" => "配置快捷键",
+        "Command" => "命令",
+        "Choose how secrets are visually presented in the block list while keeping them searchable. This setting only affects what you see in the block list." => {
+            "选择敏感信息在命令块中的显示方式。此设置仅影响显示，仍可搜索原文。"
+        }
+        "Search tabs..." => "搜索标签页…",
+        "New session" => "新会话",
+        "No tabs open" => "没有打开的标签页",
+        "No tabs match your search." => "没有匹配的标签页",
+        "New Group" => "新建分组",
+        "Untitled tab" => "未命名标签页",
+        "View options" => "视图选项",
+        "Tab configs" => "标签页配置",
+        "View as" => "显示方式",
+        "Tab item" => "标签页内容",
+        "Focused session" => "当前会话",
+        "Summary" => "摘要",
+        "Density" => "密度",
+        "Pane title as" => "窗格标题",
+        "Command / Conversation" => "命令或会话",
+        "Working Directory" => "工作目录",
+        "Branch" => "分支",
+        "Additional metadata" => "附加信息",
+        "Show" => "显示",
+        "Show details on hover" => "悬停时显示详情",
+        "Diff stats" => "变更统计",
+        "PR link" => "PR 链接",
+        "Yes, close" => "确认关闭",
+        "Yes, quit" => "确认退出",
+        "Don't Save" => "不保存",
+        "Show running processes" => "查看运行中的进程",
+        "Close pane?" => "关闭窗格？",
+        "Close tab?" => "关闭标签页？",
+        "Close tabs?" => "关闭这些标签页？",
+        "Close window?" => "关闭窗口？",
+        "Quit Warp?" => "退出 Warp？",
+        "Save changes?" => "保存更改？",
+        "A command in this session is still running." => "此会话中仍有命令在运行。",
+        "When a command takes longer than" => "命令运行超过",
+        "seconds to complete" => "秒时通知",
+        "Click to set global hotkey" => "点击设置全局快捷键",
+        "Autohides on loss of keyboard focus" => "失去键盘焦点时自动隐藏",
+        "Width %" => "宽度 %",
+        "Height %" => "高度 %",
+        "Enable dim inactive panes" => "启用非活动窗格调暗",
+        "Disable dim inactive panes" => "关闭非活动窗格调暗",
+        "Enable focus follows mouse" => "启用焦点跟随鼠标",
+        "Disable focus follows mouse" => "关闭焦点跟随鼠标",
+        "Enable block dividers" => "显示命令块分隔线",
+        "Disable block dividers" => "隐藏命令块分隔线",
+        "Enable vertical tab layout" => "启用竖排标签页",
+        "Disable vertical tab layout" => "关闭竖排标签页",
+        "Enable completions while typing" => "启用输入时补全",
+        "Disable completions while typing" => "关闭输入时补全",
+
+        "New Tab" => "新建标签页",
+        "New tab" => "新建标签页",
+        "New window" => "新建窗口",
+        "Split pane" => "分屏",
+        "Rename tab" => "重命名标签页",
+        "Reset tab name" => "重置标签页名称",
+        "Copy tab title" => "复制标签页标题",
+        "Copy pane title" => "复制窗格标题",
+        "Copy branch" => "复制分支名",
+        "Copy pull request link" => "复制拉取请求链接",
+        "Move Tab Down" => "向下移动标签页",
+        "Move Tab Up" => "向上移动标签页",
+        "Move Tab Left" => "向左移动标签页",
+        "Move Tab Right" => "向右移动标签页",
+        "Close tab" => "关闭标签页",
+        "Close Tabs Below" => "关闭下方标签页",
+        "Close Tabs to the Right" => "关闭右侧标签页",
+        "Close tabs above" => "关闭上方标签页",
+        "Close tabs below" => "关闭下方标签页",
+        "Close tabs to the left" => "关闭左侧标签页",
+        "New tab group" => "新建标签页分组",
+        "New group with tab" => "将标签页移至新分组",
+        "Remove from group" => "移出分组",
+        "Close all tabs in group" => "关闭组内所有标签页",
+        "Pin tab" => "固定标签页",
+        "Unpin tab" => "取消固定标签页",
+        "New tab config" => "新建标签页配置",
+        "Save as new config" => "保存为新配置",
+        "Close panel" => "关闭面板",
+        "Open link" => "打开链接",
+        "Clear Blocks" => "清空命令块",
+        "Copy right prompt" => "复制右侧提示符",
+        "Edit prompt" => "编辑提示符",
+        "Re-arrange toolbar items" => "调整工具栏布局",
+        "Left Option key is Meta" => "将左 Option 键用作 Meta 键",
+        "Right Option key is Meta" => "将右 Option 键用作 Meta 键",
+        "Left Alt key is Meta" => "将左 Alt 键用作 Meta 键",
+        "Right Alt key is Meta" => "将右 Alt 键用作 Meta 键",
+        "Enable reopening of closed sessions" => "允许重新打开已关闭的会话",
+        "Grace period (seconds)" => "保留时间（秒）",
+        "Home directory" => "主目录",
+        "Previous session's directory" => "上次会话的目录",
+        "Custom directory" => "自定义目录",
+        "Advanced" => "高级",
+        "Executable path" => "可执行文件路径",
+        "Directory path" => "目录路径",
+        "Custom" => "自定义",
+        "Deny" => "拒绝",
+        "Write only" => "仅写入",
+        "Read and write" => "读取和写入",
+        "Open the context menu" => "打开右键菜单",
+        "Paste from the clipboard" => "从剪贴板粘贴",
+        "Open completions menu" => "打开补全菜单",
+        "Accept autosuggestion" => "接受自动建议",
+        "User defined" => "自定义",
+        "Activate previous/next tab" => "切换到上一个或下一个标签页",
+        "Cycle most recent session" => "按最近使用顺序切换会话",
+        "Cycle most recent tab" => "按最近使用顺序切换标签页",
+        "Disabled" => "已禁用",
+        "Dedicated hotkey window" => "专用快捷键窗口",
+        "Show/hide all windows" => "显示或隐藏所有窗口",
+        "After all tabs" => "所有标签页之后",
+        "After current tab" => "当前标签页之后",
+        "Pin to top" => "固定在顶部",
+        "Pin to bottom" => "固定在底部",
+        "Pin to left" => "固定在左侧",
+        "Pin to right" => "固定在右侧",
+        "Active Screen" => "当前屏幕",
+        "Pin to the bottom (Warp mode)" => "固定在底部（Warp 模式）",
+        "Pin to the top (Reverse mode)" => "固定在顶部（反向模式）",
+        "Start at the top (Classic mode)" => "从顶部开始（经典模式）",
+        "Never" => "从不",
+        "On low-DPI displays" => "在低 DPI 显示器上",
+        "On high-DPI displays" => "在高 DPI 显示器上",
+        "Only for named colors" => "仅限命名颜色",
+        "Left" => "左侧",
+        "Right" => "右侧",
+        "Normal" => "常规",
+        "Regex pattern" => "正则表达式",
+        "Invalid regex" => "正则表达式无效",
+        "Name (optional)" => "名称（可选）",
+        "Add regex pattern" => "添加正则表达式",
+        "Recommended" => "推荐规则",
+        "Add all" => "全部添加",
+        "Asterisks" => "星号",
+        "Strikethrough" => "删除线",
+        "Always show secrets" => "始终显示敏感信息",
+        "Use regex to define additional secrets or data you'd like to redact. This will take effect when the next command runs. You can use the inline (?i) flag as a prefix to your regex to make it case-insensitive." => {
+            "用正则表达式指定要遮盖的内容，从下一条命令起生效。在表达式前加上 (?i) 可忽略大小写。"
+        }
+        "e.g. \"Google API Key\"" => "例如“Google API 密钥”",
+
+        "Requires the GitHub CLI to be installed and authenticated" => "需安装 GitHub CLI 并登录",
+        "Some features may be unavailable offline" => "离线时部分功能可能不可用",
+        "Open tab configs menu" => "打开标签页配置菜单",
+        "Reset font size to default" => "恢复默认字号",
+        "Reset zoom level to default" => "恢复默认缩放级别",
+        "Toggle sticky command header" => "切换固定命令标题",
+        "Open keybindings editor" => "打开快捷键编辑器",
+        "Rename the current pane" => "重命名当前窗格",
+        "Rename the current tab" => "重命名当前标签页",
+
         // Common dialog and command-palette labels.
         "Cancel" => "取消",
         "Save" => "保存",
@@ -276,7 +533,6 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "View Warp logs" => "查看 Warp 日志",
         "Switch team" => "切换团队",
         "Upgrade" => "升级",
-        "Invite a friend" => "邀请好友",
         "Close other tabs" => "关闭其他标签页",
         "Ungroup tabs" => "取消标签页分组",
         "New tab in group" => "在组中创建新标签页",
@@ -285,16 +541,15 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "Copy prompt" => "复制提示符",
         "Copy working directory" => "复制工作目录",
         "Copy git branch" => "复制 Git 分支",
-        "Split pane right" => "向右拆分窗格",
-        "Split pane left" => "向左拆分窗格",
-        "Split pane down" => "向下拆分窗格",
-        "Split pane up" => "向上拆分窗格",
+        "Split pane right" => "向右分屏",
+        "Split pane left" => "向左分屏",
+        "Split pane down" => "向下分屏",
+        "Split pane up" => "向上分屏",
         "Maximize pane" => "放大窗格",
         "Restore pane" => "还原窗格",
         "Close pane" => "关闭窗格",
         "Command search" => "命令搜索",
         "AI command search" => "AI 命令搜索",
-        "Ask Warp AI" => "询问 Warp AI",
         "Save as workflow" => "保存为工作流",
         "Toggle block filter" => "切换块筛选",
         "Toggle bookmark" => "切换书签",
@@ -305,7 +560,6 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "Attach to active session" => "附加到当前会话",
         "Copy plan ID" => "复制计划 ID",
         "No conversations yet" => "暂无会话",
-        "No usage history" => "暂无用量记录",
         "No results found" => "未找到结果",
         "No results found." => "未找到结果。",
         "All" => "全部",
@@ -361,30 +615,17 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "Create a new personal prompt" => "新建个人提示词",
         "Create a new team prompt" => "新建团队提示词",
         "Copy current path" => "复制当前路径",
-        "Open AI Rules" => "打开 AI 规则",
         "Open MCP Servers" => "打开 MCP 服务器",
         "Open Settings" => "打开设置",
         "Appearance..." => "外观…",
         "View Shared Blocks..." => "查看共享块…",
         "Configure Keyboard Shortcuts..." => "配置键盘快捷键…",
         "About Warp" => "关于 Warp",
-        "Open Team Settings" => "打开团队设置",
-        "Configure Warpify..." => "配置 Warpify…",
         "Open Settings: Appearance" => "打开设置：外观",
-        "Open Settings: Shared Blocks" => "打开设置：共享块",
         "Open Settings: Keyboard Shortcuts" => "打开设置：键盘快捷键",
         "Open Settings: About" => "打开设置：关于",
-        "Open Settings: Teams" => "打开设置：团队",
         "Open Settings: Privacy" => "打开设置：隐私",
-        "Open Settings: Warpify" => "打开设置：Warpify",
-        "Open Settings: AI" => "打开设置：AI",
-        "Open Settings: Billing and usage" => "打开设置：账单与用量",
-        "Open Settings: Code" => "打开设置：代码",
-        "Open Settings: Referrals" => "打开设置：推荐",
-        "Open Settings: Environments" => "打开设置：环境",
-        "Open Settings: MCP Servers" => "打开设置：MCP 服务器",
         "Send feedback (opens external link)" => "发送反馈（打开外部链接）",
-        "Join our Slack community (opens external link)" => "加入 Slack 社区（打开外部链接）",
         "View user docs (opens external link)" => "查看用户文档（打开外部链接）",
         "View privacy policy (opens external link)" => "查看隐私政策（打开外部链接）",
         "Invite People..." => "邀请他人…",
@@ -395,8 +636,6 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "Toggle Files Palette" => "切换文件面板",
         "Save new launch configuration" => "保存新的启动配置",
         "Search Warp Drive" => "搜索 Warp Drive",
-        "Install update and relaunch" => "安装更新并重新启动",
-        "View latest changelog" => "查看最新更新日志",
         "Toggle Warp AI" => "切换 Warp AI",
         "Edit Prompt" => "编辑提示词",
         "Write current codebase index snapshot" => "写入当前代码库索引快照",
@@ -459,6 +698,13 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "e.g. replace string in file" => "例如：替换文件中的字符串",
         "Search actions" => "搜索操作",
         "Search sessions" => "搜索会话",
+        "Local sessions" => "本地会话",
+        "Find a session" => "搜索会话、目录或 Shell",
+        "New local session" => "新建本地会话",
+        "No matching sessions" => "没有匹配的会话",
+        "Running" => "运行中",
+        "Completed" => "已完成",
+        "Exit code" => "退出码",
         "Search tabs" => "搜索标签页",
         "Search conversations" => "搜索会话",
         "Search launch configurations" => "搜索启动配置",
@@ -482,7 +728,6 @@ fn chinese_text(text: &str) -> Option<&'static str> {
         "prompts" => "提示词",
         "notebooks" => "笔记本",
         "plans" => "计划",
-        "AI command suggestions" => "AI 命令建议",
         "actions" => "操作",
         "sessions" => "会话",
         "tabs" => "标签页",
@@ -510,41 +755,5 @@ fn chinese_text(text: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{AppLanguage, current_language, set_language, text_owned};
-
-    #[test]
-    fn default_language_is_simplified_chinese() {
-        assert_eq!(AppLanguage::default(), AppLanguage::SimplifiedChinese);
-    }
-
-    #[test]
-    fn language_names_are_stable() {
-        assert_eq!(AppLanguage::SimplifiedChinese.display_name(), "简体中文");
-        assert_eq!(AppLanguage::English.display_name(), "English");
-    }
-
-    #[test]
-    fn chinese_text_has_an_english_fallback() {
-        assert_eq!(
-            text_owned("untranslated test text"),
-            "untranslated test text"
-        );
-    }
-
-    #[test]
-    fn language_switch_round_trips() {
-        let original_language = current_language();
-
-        set_language(AppLanguage::SimplifiedChinese);
-        let chinese_text = text_owned("Settings");
-
-        set_language(AppLanguage::English);
-        let english_text = text_owned("Settings");
-
-        set_language(original_language);
-
-        assert_eq!(chinese_text, "设置");
-        assert_eq!(english_text, "Settings");
-    }
-}
+#[path = "localization_tests.rs"]
+mod tests;

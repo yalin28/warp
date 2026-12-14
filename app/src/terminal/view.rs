@@ -263,7 +263,6 @@ use crate::antivirus::AntivirusInfo;
 use crate::appearance::{Appearance, AppearanceEvent};
 use crate::auth::auth_state::AuthState;
 use crate::auth::{AuthStateProvider, UserUid};
-use crate::autoupdate::{self, AutoupdateStage, get_update_state};
 use crate::banner::{
     Banner, BannerAction, BannerEvent, BannerState, BannerTextButton, BannerTextContent,
     DismissalType,
@@ -1878,9 +1877,7 @@ pub enum Event {
     FileDeleted {
         path: PathBuf,
     },
-    /// Toggle the left panel to a specific view
-    ToggleLeftPanel {
-        target_view: LeftPanelTargetView,
+    ToggleProjectExplorer {
         force_open: bool,
     },
     SlowBootstrap,
@@ -1975,12 +1972,6 @@ pub enum Event {
     /// [`ambient_agent::wire_ambient_agent_session_events`]) so follow-up runs after the
     /// previous VM ends re-attach the viewer to the new execution session.
     AmbientAgentViewModelCreated,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum LeftPanelTargetView {
-    FileTree,
-    WarpDrive,
 }
 
 #[derive(Clone)]
@@ -3427,19 +3418,21 @@ impl TerminalView {
         });
 
         // Subscribe to agent conversations model for task status updates
-        ctx.subscribe_to_model(
-            &AgentConversationsModel::handle(ctx),
-            |me, _, event, ctx| {
-                let is_task_update = matches!(
-                    event,
-                    AgentConversationsModelEvent::TasksUpdated
-                        | AgentConversationsModelEvent::NewTasksReceived
-                );
-                if is_task_update {
-                    me.maybe_insert_tombstone_for_non_running_shared_ambient_task(ctx);
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &AgentConversationsModel::handle(ctx),
+                |me, _, event, ctx| {
+                    let is_task_update = matches!(
+                        event,
+                        AgentConversationsModelEvent::TasksUpdated
+                            | AgentConversationsModelEvent::NewTasksReceived
+                    );
+                    if is_task_update {
+                        me.maybe_insert_tombstone_for_non_running_shared_ambient_task(ctx);
+                    }
+                },
+            );
+        }
 
         let _ = ctx.spawn_stream_local(
             throttle(WAKEUP_THROTTLE_PERIOD, wakeups_rx),
@@ -3522,16 +3515,17 @@ impl TerminalView {
             me.handle_input_event(event, ctx);
         });
 
-        let ai_status_bar = input.as_ref(ctx).agent_status_bar().clone();
-        ctx.subscribe_to_view(&ai_status_bar, |me, _, event, ctx| match event {
-            BlocklistAIStatusBarEvent::SummarizationCancelDialogToggled { is_open } => {
-                me.pane_configuration.update(ctx, |pane_config, ctx| {
-                    pane_config.set_has_open_modal(*is_open, ctx)
-                });
-                ctx.emit(Event::SummarizationCancelDialogToggled { is_open: *is_open });
-            }
-            BlocklistAIStatusBarEvent::Stop => me.ctrl_c(ctx),
-        });
+        if let Some(ai_status_bar) = input.as_ref(ctx).agent_status_bar().cloned() {
+            ctx.subscribe_to_view(&ai_status_bar, |me, _, event, ctx| match event {
+                BlocklistAIStatusBarEvent::SummarizationCancelDialogToggled { is_open } => {
+                    me.pane_configuration.update(ctx, |pane_config, ctx| {
+                        pane_config.set_has_open_modal(*is_open, ctx)
+                    });
+                    ctx.emit(Event::SummarizationCancelDialogToggled { is_open: *is_open });
+                }
+                BlocklistAIStatusBarEvent::Stop => me.ctrl_c(ctx),
+            });
+        }
 
         let ai_render_context = Rc::new(RefCell::new(BlocklistAIRenderContext {
             block_ids: HashMap::from_iter([
@@ -3555,34 +3549,38 @@ impl TerminalView {
         }));
 
         ctx.subscribe_to_model(&ai_context_model, Self::handle_ai_context_model_event);
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            Self::handle_ai_history_model_event,
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                Self::handle_ai_history_model_event,
+            );
+        }
         ctx.subscribe_to_model(&ai_input_model, Self::handle_ai_input_model_event);
         ctx.subscribe_to_model(&ai_action_model, Self::handle_ai_action_model_event);
-        ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
-            if let CLIAgentSessionsModelEvent::Ended {
-                terminal_view_id, ..
-            } = event
-                && *terminal_view_id == me.view_id
-                && me.auto_stop_sharing_on_cli_end
-                && me.model.lock().shared_session_status().is_active_sharer()
-            {
-                me.auto_stop_sharing_on_cli_end = false;
-                me.stop_sharing_session(SharedSessionActionSource::NonUser, ctx);
-            }
-            me.handle_cli_agent_sessions_event(event, ctx)
-        });
-        ctx.subscribe_to_model(
-            &ai_action_model.as_ref(ctx).shell_command_executor(ctx),
-            Self::handle_shell_command_executor_event,
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
+                if let CLIAgentSessionsModelEvent::Ended {
+                    terminal_view_id, ..
+                } = event
+                    && *terminal_view_id == me.view_id
+                    && me.auto_stop_sharing_on_cli_end
+                    && me.model.lock().shared_session_status().is_active_sharer()
+                {
+                    me.auto_stop_sharing_on_cli_end = false;
+                    me.stop_sharing_session(SharedSessionActionSource::NonUser, ctx);
+                }
+                me.handle_cli_agent_sessions_event(event, ctx)
+            });
+            ctx.subscribe_to_model(
+                &ai_action_model.as_ref(ctx).shell_command_executor(ctx),
+                Self::handle_shell_command_executor_event,
+            );
 
-        ctx.subscribe_to_model(
-            &ai_action_model.as_ref(ctx).start_agent_executor(ctx),
-            Self::handle_start_agent_executor_event,
-        );
+            ctx.subscribe_to_model(
+                &ai_action_model.as_ref(ctx).start_agent_executor(ctx),
+                Self::handle_start_agent_executor_event,
+            );
+        }
         let find_bar = ctx.add_typed_action_view(|ctx| Find::new(find_model.clone(), ctx));
         ctx.subscribe_to_view(&find_bar, move |me, _, event, ctx| {
             me.handle_find_event(event, ctx);
@@ -4600,6 +4598,9 @@ impl TerminalView {
     /// No-ops unless a queued command is in flight for a conversation owned by this terminal view;
     /// clearing the flag before draining keeps repeated calls idempotent.
     pub(crate) fn on_queued_command_finished(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let Some(conversation_id) = QueuedQueryModel::as_ref(ctx)
             .command_in_flight_for_terminal_view(
                 self.view_id,
@@ -4616,6 +4617,9 @@ impl TerminalView {
 
     /// Clears queued-command state for this terminal view if dispatch fails.
     pub(crate) fn clear_queued_command_in_flight(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let Some(conversation_id) = QueuedQueryModel::as_ref(ctx)
             .command_in_flight_for_terminal_view(
                 self.view_id,
@@ -4630,6 +4634,9 @@ impl TerminalView {
     }
 
     pub(crate) fn has_queued_command_in_flight(&self, ctx: &AppContext) -> bool {
+        if crate::warp_lite::is_active() {
+            return false;
+        }
         QueuedQueryModel::as_ref(ctx)
             .command_in_flight_for_terminal_view(self.view_id, BlocklistAIHistoryModel::as_ref(ctx))
             .is_some()
@@ -7273,13 +7280,14 @@ impl TerminalView {
     }
 
     pub fn active_conversation_task_id(&self, app: &AppContext) -> Option<AmbientAgentTaskId> {
-        let history = BlocklistAIHistoryModel::as_ref(app);
         let conversation_id = self.active_conversation_id(app).or_else(|| {
             self.ai_context_model
                 .as_ref(app)
                 .selected_conversation_id(app)
         })?;
-        history.conversation(&conversation_id)?.task_id()
+        BlocklistAIHistoryModel::as_ref(app)
+            .conversation(&conversation_id)?
+            .task_id()
     }
 
     pub fn ambient_agent_view_model(
@@ -7927,7 +7935,7 @@ impl TerminalView {
             .agent_view_state()
             .active_conversation_id();
         let history_active_conversation_id =
-            BlocklistAIHistoryModel::as_ref(ctx).active_conversation_id(self.view_id);
+            BlocklistAIHistoryModel::active_id_for_terminal(self.view_id, ctx);
 
         let should_interrupt_active_command = {
             let mut model = self.model.lock();
@@ -8254,10 +8262,11 @@ impl TerminalView {
             });
         }
 
-        let status_bar = self.input.as_ref(ctx).agent_status_bar().clone();
-        status_bar.update(ctx, |status_bar, ctx| {
-            status_bar.handle_ctrl_c(ctx);
-        });
+        if let Some(status_bar) = self.input.as_ref(ctx).agent_status_bar().cloned() {
+            status_bar.update(ctx, |status_bar, ctx| {
+                status_bar.handle_ctrl_c(ctx);
+            });
+        }
     }
 
     /// If there is an active rich content block that is set up to handle ctrl-c
@@ -8268,8 +8277,7 @@ impl TerminalView {
     fn maybe_handle_ctrl_c_in_rich_content_block(&mut self, ctx: &mut ViewContext<Self>) {
         if self.active_ai_block(ctx).is_some() {
             self.cancel_active_conversation_via_status_bar(ctx);
-        } else if BlocklistAIHistoryModel::as_ref(ctx)
-            .active_conversation(self.view_id)
+        } else if BlocklistAIHistoryModel::active_for_terminal(self.view_id, ctx)
             .is_some_and(|c| c.status().is_in_progress())
         {
             // No unfinished AI block, but the conversation is still in progress.
@@ -8591,7 +8599,11 @@ impl TerminalView {
     pub fn write_viewer_bytes_to_pty(&mut self, bytes: Vec<u8>, ctx: &mut ViewContext<Self>) {
         let is_ctrl_c = bytes == [0x03];
         let forwarded = self.write_user_bytes_to_pty(bytes, ctx);
-        if forwarded && is_ctrl_c && FeatureFlag::CtrlCCancelsThirdPartyHarness.is_enabled() {
+        if !crate::warp_lite::is_active()
+            && forwarded
+            && is_ctrl_c
+            && FeatureFlag::CtrlCCancelsThirdPartyHarness.is_enabled()
+        {
             let terminal_view_id = self.view_id;
             CLIAgentSessionsModel::handle(ctx).update(ctx, |sessions, ctx| {
                 sessions.observe_ctrl_c_write(terminal_view_id, ctx);
@@ -8753,10 +8765,7 @@ impl TerminalView {
             self.horizontal_clipped_scroll_state.clone(),
             content_element_size,
             self.input_size_at_last_frame(app).unwrap_or_default(),
-            if BlocklistAIHistoryModel::as_ref(app)
-                .active_conversation(self.view_id)
-                .is_some()
-            {
+            if BlocklistAIHistoryModel::active_for_terminal(self.view_id, app).is_some() {
                 AutoscrollBehavior::WhenScrolledToEnd
             } else {
                 AutoscrollBehavior::Always
@@ -9811,7 +9820,9 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         // Don't show if already displayed
-        if self.inline_banners_state.aws_bedrock_login_banner.is_some() {
+        if crate::warp_lite::is_active()
+            || self.inline_banners_state.aws_bedrock_login_banner.is_some()
+        {
             return;
         }
 
@@ -10404,6 +10415,9 @@ impl TerminalView {
     /// navigates one level up instead of exiting in place, so the label
     /// names the direct parent (see [`agent_view_back_button_label`]).
     pub(crate) fn update_agent_view_back_button_state(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let active_conv_id = self
             .agent_view_controller
             .as_ref(ctx)
@@ -10889,7 +10903,9 @@ impl TerminalView {
                     self.on_user_block_completed(&block_completed_event.block_id, ctx);
                 }
 
-                if matches!(block_completed_event.block_type, BlockType::User(_)) {
+                if !crate::warp_lite::is_active()
+                    && matches!(block_completed_event.block_type, BlockType::User(_))
+                {
                     // Close the rich input editor if it was open (side effects
                     // like input config restore happen reactively).
                     // The auto-toggle flag is irrelevant here because the
@@ -11030,7 +11046,8 @@ impl TerminalView {
                         } else {
                             self.warpify_state.clear_pending_ssh_host();
 
-                            ctx.spawn(
+                            if !crate::warp_lite::is_active() {
+                                ctx.spawn(
                                 Timer::after(Duration::from_millis(
                                     LONG_RUNNING_COMMAND_DURATION_MS,
                                 )),
@@ -11109,6 +11126,7 @@ impl TerminalView {
                                     }
                                 },
                             );
+                            }
                         }
                     }
 
@@ -11755,26 +11773,6 @@ impl TerminalView {
                 }
             }
             ModelEvent::Handler(_) => {}
-            ModelEvent::FinishUpdate(data) => {
-                let AutoupdateStage::UpdateReady {
-                    update_id: expected_update_id,
-                    ..
-                } = get_update_state(ctx)
-                else {
-                    log::warn!(
-                        "Got a FinishUpdate event without AutoupdateState being UpdateReady!"
-                    );
-                    return;
-                };
-                if expected_update_id == data.update_id {
-                    // Terminate this shell session so that it doesn't come
-                    // back when we restore sessions after the relaunch.
-                    self.shutdown_pty(ctx);
-                    autoupdate::initiate_relaunch_for_update(ctx);
-                } else {
-                    log::warn!("Got a FinishUpdate event with non-matching update id!");
-                }
-            }
             ModelEvent::SelectedTextChanged => {
                 ctx.emit(Event::SelectedTextChanged);
             }
@@ -11827,8 +11825,7 @@ impl TerminalView {
                 // Suppress OSC 9 notifications when a Codex listener is active.
                 // The listener's subscription handles these via CodexSessionHandler.
                 if title.is_none() {
-                    let has_codex_listener = CLIAgentSessionsModel::as_ref(ctx)
-                        .session(self.view_id)
+                    let has_codex_listener = CLIAgentSessionsModel::for_terminal(self.view_id, ctx)
                         .is_some_and(|s| s.agent == CLIAgent::Codex && s.listener.is_some());
                     if has_codex_listener {
                         return;
@@ -12196,6 +12193,9 @@ impl TerminalView {
         body: &str,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let Some(notification) = parse_event(title, body) else {
             return;
         };
@@ -12232,11 +12232,13 @@ impl TerminalView {
         notification: &CLIAgentEvent,
         ctx: &mut ViewContext<Self>,
     ) -> bool {
+        if crate::warp_lite::is_active() {
+            return false;
+        }
         if !is_agent_supported(&notification.agent) {
             return false;
         }
-        let has_listener = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
+        let has_listener = CLIAgentSessionsModel::for_terminal(self.view_id, ctx)
             .is_some_and(|s| s.listener.is_some());
         if has_listener {
             return false;
@@ -12311,13 +12313,17 @@ impl TerminalView {
         &self,
         ctx: &AppContext,
     ) -> Option<AIConversationId> {
-        if let Some(conversation_id) = BlocklistAIHistoryModel::as_ref(ctx)
-            .active_conversation(self.view_id)
-            .and_then(|conversation| {
-                conversation
-                    .is_child_agent_conversation()
-                    .then_some(conversation.id())
-            })
+        if crate::warp_lite::is_active() {
+            return None;
+        }
+        if let Some(conversation_id) =
+            BlocklistAIHistoryModel::active_for_terminal(self.view_id, ctx).and_then(
+                |conversation| {
+                    conversation
+                        .is_child_agent_conversation()
+                        .then_some(conversation.id())
+                },
+            )
         {
             return Some(conversation_id);
         }
@@ -12345,8 +12351,7 @@ impl TerminalView {
         {
             return;
         }
-        let should_open = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
+        let should_open = CLIAgentSessionsModel::for_terminal(self.view_id, ctx)
             .is_some_and(|s| s.agent.supports_cli_agent_footer() && s.should_auto_toggle_input);
         if should_open && !self.has_active_cli_agent_input_session(ctx) {
             self.open_cli_agent_rich_input(CLIAgentInputEntrypoint::AutoShow, ctx);
@@ -12441,8 +12446,7 @@ impl TerminalView {
             && *ai_settings.should_render_cli_agent_footer
             && is_rich_input_chip_in_cli_toolbar(ctx)
         {
-            let should_auto_toggle_input = CLIAgentSessionsModel::as_ref(ctx)
-                .session(self.view_id)
+            let should_auto_toggle_input = CLIAgentSessionsModel::for_terminal(self.view_id, ctx)
                 .is_some_and(|s| {
                     s.agent.supports_cli_agent_footer()
                         && s.supports_rich_status()
@@ -14801,10 +14805,7 @@ impl TerminalView {
     }
 
     fn toggle_left_panel_file_tree(&self, force_open: bool, ctx: &mut ViewContext<Self>) {
-        ctx.emit(Event::ToggleLeftPanel {
-            target_view: LeftPanelTargetView::FileTree,
-            force_open,
-        });
+        ctx.emit(Event::ToggleProjectExplorer { force_open });
     }
 
     /// Adds persistent toast to toast stack.
@@ -14930,8 +14931,7 @@ impl TerminalView {
                 }
 
                 // On Windows, Claude Code uses Alt+V for native image paste.
-                let is_claude = CLIAgentSessionsModel::as_ref(ctx)
-                    .session(self.view_id)
+                let is_claude = CLIAgentSessionsModel::for_terminal(self.view_id, ctx)
                     .is_some_and(|s| s.agent == CLIAgent::Claude);
                 if is_claude {
                     self.write_user_bytes_to_pty(vec![escape_sequences::C0::ESC, b'v'], ctx);
@@ -14974,9 +14974,7 @@ impl TerminalView {
     }
 
     fn has_active_cli_agent_session(&self, ctx: &AppContext) -> bool {
-        CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
-            .is_some()
+        CLIAgentSessionsModel::for_terminal(self.view_id, ctx).is_some()
     }
 
     fn is_inverted_blocklist(&self, ctx: &ViewContext<Self>) -> bool {
@@ -15326,11 +15324,11 @@ impl TerminalView {
                     items.push(self.paste_menu_item(ctx));
                 }
 
-                items.push(MenuItem::Separator);
-
-                if FeatureFlag::CreatingSharedSessions.is_enabled()
+                if !crate::warp_lite::is_active()
+                    && FeatureFlag::CreatingSharedSessions.is_enabled()
                     && ContextFlag::CreateSharedSession.is_enabled()
                 {
+                    items.push(MenuItem::Separator);
                     // Sharing a session from a context menu is disabled for multi block selections, restored blocks, and viewers.
                     let is_share_session_disabled = !is_single_selection
                         || model
@@ -15476,7 +15474,8 @@ impl TerminalView {
                 // If selection is empty, only show non-block related options
                 let mut items = Vec::new();
 
-                if FeatureFlag::CreatingSharedSessions.is_enabled()
+                if !crate::warp_lite::is_active()
+                    && FeatureFlag::CreatingSharedSessions.is_enabled()
                     && ContextFlag::CreateSharedSession.is_enabled()
                 {
                     let has_session_link = Manager::as_ref(ctx)
@@ -15822,9 +15821,8 @@ impl TerminalView {
             }))
             .into_item();
 
-        let has_cli_agent_session = CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
-            .is_some();
+        let has_cli_agent_session =
+            CLIAgentSessionsModel::for_terminal(self.view_id, ctx).is_some();
         let is_agent_view_active = self
             .agent_view_controller
             .as_ref(ctx)
@@ -15962,7 +15960,8 @@ impl TerminalView {
                 .into_item(),
         );
 
-        if FeatureFlag::CreatingSharedSessions.is_enabled()
+        if !crate::warp_lite::is_active()
+            && FeatureFlag::CreatingSharedSessions.is_enabled()
             && ContextFlag::CreateSharedSession.is_enabled()
         {
             let has_session_link = Manager::as_ref(ctx)
@@ -16177,7 +16176,8 @@ impl TerminalView {
             );
         }
 
-        if FeatureFlag::CreatingSharedSessions.is_enabled()
+        if !crate::warp_lite::is_active()
+            && FeatureFlag::CreatingSharedSessions.is_enabled()
             && ContextFlag::CreateSharedSession.is_enabled()
         {
             let has_session_link = Manager::as_ref(ctx)
@@ -17428,12 +17428,13 @@ impl TerminalView {
                 .add_subshell_separator(info, self.model.clone(), ctx);
         }
 
-        // When we clear the blocklist, the user can't see past AI exchanges anymore, so these conversations should no longer
-        // appear active for the terminal view anymore.
-        BlocklistAIHistoryModel::handle(ctx).update(ctx, |ai_history_model, ctx| {
-            ai_history_model.clear_conversations_for_terminal_surface(self.view_id, ctx)
-        });
-
+        if !crate::warp_lite::is_active() {
+            // When we clear the blocklist, the user can't see past AI exchanges anymore, so these conversations should no longer
+            // appear active for the terminal view anymore.
+            BlocklistAIHistoryModel::handle(ctx).update(ctx, |ai_history_model, ctx| {
+                ai_history_model.clear_conversations_for_terminal_surface(self.view_id, ctx)
+            });
+        }
         // No more restored blocks, since we just cleared the buffer
         log::info!("Clearing buffer.  resetting any_session_contains_restored_remote_blocks");
         self.any_session_contains_restored_remote_blocks = false;
@@ -17514,12 +17515,10 @@ impl TerminalView {
         let model = self.model.lock();
         let block_list = model.block_list();
 
-        let ai_history_model = BlocklistAIHistoryModel::as_ref(app);
-
         // Check if the active block is a rich content block.
         if let Some(ai_block_handle) = self.active_ai_block(app) {
             let ai_block = ai_block_handle.as_ref(app);
-            if let Some(prompt) = ai_history_model
+            if let Some(prompt) = BlocklistAIHistoryModel::as_ref(app)
                 .conversation(&ai_block.conversation_id())
                 .and_then(|conversation| conversation.latest_user_query())
             {
@@ -17538,7 +17537,7 @@ impl TerminalView {
             && let Some(ai_metadata) = rich_content.ai_block_metadata()
         {
             let ai_block = ai_metadata.ai_block_handle.as_ref(app);
-            if let Some(prompt) = ai_history_model
+            if let Some(prompt) = BlocklistAIHistoryModel::as_ref(app)
                 .conversation(&ai_block.conversation_id())
                 .and_then(|conversation| conversation.latest_user_query())
             {
@@ -18737,8 +18736,7 @@ impl TerminalView {
                         .agent_view_state()
                         .active_conversation_id()
                         .or_else(|| {
-                            BlocklistAIHistoryModel::as_ref(ctx)
-                                .active_conversation(self.view_id)
+                            BlocklistAIHistoryModel::active_for_terminal(self.view_id, ctx)
                                 .map(|conv| conv.id())
                         });
                     fork_button_action(conversation_id, is_cloud_agent_context, ctx).command_name
@@ -21144,7 +21142,7 @@ impl TerminalView {
         &self,
         ctx: &AppContext,
     ) -> Option<ViewHandle<SummarizationCancelDialog>> {
-        let agent_status_bar = self.input.as_ref(ctx).agent_status_bar().as_ref(ctx);
+        let agent_status_bar = self.input.as_ref(ctx).agent_status_bar()?.as_ref(ctx);
         agent_status_bar
             .should_show_summarization_cancel_dialog(ctx)
             .then(|| {
@@ -21194,14 +21192,12 @@ impl TerminalView {
         if !FeatureFlag::HoaCodeReview.is_enabled() {
             return None;
         }
-        CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.view_id)
-            .map(|s| s.agent)
+        CLIAgentSessionsModel::for_terminal(self.view_id, ctx).map(|s| s.agent)
     }
 
     /// Returns `true` if CLI agent rich input is currently open.
     pub fn is_cli_agent_rich_input_open(&self, ctx: &AppContext) -> bool {
-        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.view_id)
+        CLIAgentSessionsModel::input_open_for_terminal(self.view_id, ctx)
     }
 
     /// Appends `text` to CLI agent rich input and focuses it.
@@ -22223,8 +22219,7 @@ impl TerminalView {
     /// Returns true when cursor rendering should be suppressed because the
     /// CLI agent rich input is open.
     fn should_hide_cli_agent_cursor_cell(&self, app: &AppContext) -> bool {
-        CLIAgentSessionsModel::as_ref(app)
-            .session(self.view_id)
+        CLIAgentSessionsModel::for_terminal(self.view_id, app)
             .is_some_and(|s| matches!(s.input_state, CLIAgentInputState::Open { .. }))
     }
 
@@ -23774,7 +23769,7 @@ impl TerminalView {
             && image_filepaths.len() == paths.len()
             && is_in_long_running_command
             && self.has_active_cli_agent_session(ctx)
-            && !CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.view_id)
+            && !CLIAgentSessionsModel::input_open_for_terminal(self.view_id, ctx)
         {
             self.paste_dropped_images_to_cli_agent(image_filepaths, ctx);
             return;
@@ -24871,10 +24866,7 @@ impl TypedActionView for TerminalView {
                 self.drag_and_drop_files(paths, ctx);
             }
             SetInputModeTerminal => {
-                if CLIAgentSessionsModel::as_ref(ctx)
-                    .session(self.view_id)
-                    .is_some()
-                {
+                if CLIAgentSessionsModel::for_terminal(self.view_id, ctx).is_some() {
                     return;
                 }
                 if self
@@ -25047,7 +25039,7 @@ impl TypedActionView for TerminalView {
             }
             ToggleQueueNextPrompt => {
                 let Some(conversation_id) =
-                    BlocklistAIHistoryModel::as_ref(ctx).active_conversation_id(self.view_id)
+                    BlocklistAIHistoryModel::active_id_for_terminal(self.view_id, ctx)
                 else {
                     return;
                 };
@@ -25099,7 +25091,7 @@ impl TypedActionView for TerminalView {
                         .active_conversation_id()
                         .and_then(|id| BlocklistAIHistoryModel::as_ref(ctx).conversation(&id))
                 } else {
-                    BlocklistAIHistoryModel::as_ref(ctx).active_conversation(self.id())
+                    BlocklistAIHistoryModel::active_for_terminal(self.id(), ctx)
                 };
                 if let Some(active_conversation) = active_conversation {
                     let conversation_id = active_conversation.id();
@@ -25128,7 +25120,7 @@ impl TypedActionView for TerminalView {
             }
             ToggleAIDocumentPane => {
                 if let Some(conversation) =
-                    BlocklistAIHistoryModel::as_ref(ctx).active_conversation(self.id())
+                    BlocklistAIHistoryModel::active_for_terminal(self.id(), ctx)
                 {
                     let conversation_id = conversation.id();
                     let doc_model = AIDocumentModel::as_ref(ctx);
@@ -26025,7 +26017,7 @@ impl View for TerminalView {
             context.set.insert(init::KEYBOARD_PROTOCOL_ENABLED_KEY);
         }
 
-        if let Some(session) = CLIAgentSessionsModel::as_ref(app).session(self.view_id) {
+        if let Some(session) = CLIAgentSessionsModel::for_terminal(self.view_id, app) {
             context.set.insert(init::CLI_AGENT_SESSION_ACTIVE_KEY);
             if session.agent.supports_cli_agent_footer()
                 && *AISettings::as_ref(app).should_render_cli_agent_footer
@@ -26042,7 +26034,7 @@ impl View for TerminalView {
             // descendant view currently holds focus, and even when the
             // active block has transitioned out of `LongRunningCommand`
             // (e.g., the CLI agent has paused waiting for user input). See #9916.
-            if CLIAgentSessionsModel::as_ref(app).is_input_open(self.view_id) {
+            if CLIAgentSessionsModel::input_open_for_terminal(self.view_id, app) {
                 context.set.insert(flags::CLI_AGENT_RICH_INPUT_OPEN);
             }
         }
@@ -26085,7 +26077,7 @@ impl View for TerminalView {
                 .active_conversation_id()
                 .and_then(|id| BlocklistAIHistoryModel::as_ref(app).conversation(&id))
         } else {
-            BlocklistAIHistoryModel::as_ref(app).active_conversation(self.id())
+            BlocklistAIHistoryModel::active_for_terminal(self.id(), app)
         };
         // Set CanResumeConversation flag if the latest exchange (across all tasks,
         // including subtasks) was manually cancelled or finished with an error.
@@ -26311,6 +26303,9 @@ impl Drop for TerminalView {
                 "Session abandoned before bootstrap for shell {pending_shell:?} on ssh {has_pending_ssh_session}"
             );
 
+            if crate::warp_lite::is_active() {
+                return;
+            }
             let was_ever_visible = self.was_ever_visible;
             let duration_since_start = self.bootstrap_start.unwrap_or_else(Instant::now).elapsed();
             let server_api = self.server_api.clone();

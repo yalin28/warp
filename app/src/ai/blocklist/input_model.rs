@@ -235,36 +235,38 @@ impl BlocklistAIInputModel {
         ctx: &mut ModelContext<Self>,
     ) -> Self {
         // Reactively restore input config when CLI agent rich input closes.
-        ctx.subscribe_to_model(
-            &CLIAgentSessionsModel::handle(ctx),
-            move |me, _, event, ctx| {
-                let CLIAgentSessionsModelEvent::InputSessionChanged {
-                    terminal_view_id: event_view_id,
-                    previous_input_state,
-                    ..
-                } = event
-                else {
-                    return;
-                };
-                // CLI agent sessions are keyed by terminal view id; GUI surfaces use the
-                // view id as their surface id, so this filters events to our surface.
-                if *event_view_id != terminal_surface_id {
-                    return;
-                }
-                if let CLIAgentInputState::Open {
-                    previous_input_config,
-                    previous_was_lock_set_with_empty_buffer,
-                    ..
-                } = previous_input_state
-                {
-                    me.restore_input_config(
-                        *previous_input_config,
-                        *previous_was_lock_set_with_empty_buffer,
-                        ctx,
-                    );
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &CLIAgentSessionsModel::handle(ctx),
+                move |me, _, event, ctx| {
+                    let CLIAgentSessionsModelEvent::InputSessionChanged {
+                        terminal_view_id: event_view_id,
+                        previous_input_state,
+                        ..
+                    } = event
+                    else {
+                        return;
+                    };
+                    // CLI agent sessions are keyed by terminal view id; GUI surfaces use the
+                    // view id as their surface id, so this filters events to our surface.
+                    if *event_view_id != terminal_surface_id {
+                        return;
+                    }
+                    if let CLIAgentInputState::Open {
+                        previous_input_config,
+                        previous_was_lock_set_with_empty_buffer,
+                        ..
+                    } = previous_input_state
+                    {
+                        me.restore_input_config(
+                            *previous_input_config,
+                            *previous_was_lock_set_with_empty_buffer,
+                            ctx,
+                        );
+                    }
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&AISettings::handle(ctx), move |me, _, event, ctx| {
             // Computing the guarded autodetection state takes the terminal-model

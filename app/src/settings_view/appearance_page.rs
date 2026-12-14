@@ -130,24 +130,24 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
     builder: fn(SettingsAction) -> T,
 ) {
     // Add all the toggle settings from the Appearance Page that you want to show up on the Command Palette here.
-    let mut toggle_binding_pairs = vec![
-        ToggleSettingActionPair::new(
-            "compact mode",
-            builder(SettingsAction::AppearancePageToggle(
-                AppearancePageAction::ToggleCompactMode,
-            )),
-            context,
-            flags::COMPACT_MODE_CONTEXT_FLAG,
-        ),
-        ToggleSettingActionPair::new(
+    let mut toggle_binding_pairs = vec![ToggleSettingActionPair::new(
+        "compact mode",
+        builder(SettingsAction::AppearancePageToggle(
+            AppearancePageAction::ToggleCompactMode,
+        )),
+        context,
+        flags::COMPACT_MODE_CONTEXT_FLAG,
+    )];
+    if !crate::warp_lite::is_active() {
+        toggle_binding_pairs.push(ToggleSettingActionPair::new(
             "themes: sync with OS",
             builder(SettingsAction::AppearancePageToggle(
                 AppearancePageAction::ToggleRespectSystemTheme,
             )),
             context,
             flags::RESPECT_SYSTEM_THEME_CONTEXT_FLAG,
-        ),
-    ];
+        ));
+    }
 
     toggle_binding_pairs.push(
         ToggleSettingActionPair::new(
@@ -283,23 +283,25 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
         flags::LEFT_PANEL_VISIBILITY_ACROSS_TABS_FLAG,
     ));
 
-    toggle_binding_pairs.push(ToggleSettingActionPair::new(
-        "agent font matching terminal font",
-        builder(SettingsAction::AppearancePageToggle(
-            AppearancePageAction::ToggleMatchAIToTerminalFontFamily,
-        )),
-        context,
-        flags::MATCH_AI_FONT_TO_TERMINAL_FONT_FLAG,
-    ));
+    if !crate::warp_lite::is_active() {
+        toggle_binding_pairs.push(ToggleSettingActionPair::new(
+            "agent font matching terminal font",
+            builder(SettingsAction::AppearancePageToggle(
+                AppearancePageAction::ToggleMatchAIToTerminalFontFamily,
+            )),
+            context,
+            flags::MATCH_AI_FONT_TO_TERMINAL_FONT_FLAG,
+        ));
 
-    toggle_binding_pairs.push(ToggleSettingActionPair::new(
-        "notebook font size matching terminal font size",
-        builder(SettingsAction::AppearancePageToggle(
-            AppearancePageAction::ToggleMatchNotebookToMonospaceFontSize,
-        )),
-        context,
-        flags::MATCH_NOTEBOOK_FONT_SIZE_TO_TERMINAL_FONT_SIZE_FLAG,
-    ));
+        toggle_binding_pairs.push(ToggleSettingActionPair::new(
+            "notebook font size matching terminal font size",
+            builder(SettingsAction::AppearancePageToggle(
+                AppearancePageAction::ToggleMatchNotebookToMonospaceFontSize,
+            )),
+            context,
+            flags::MATCH_NOTEBOOK_FONT_SIZE_TO_TERMINAL_FONT_SIZE_FLAG,
+        ));
+    }
 
     toggle_binding_pairs.push(
         ToggleSettingActionPair::new(
@@ -403,14 +405,16 @@ pub fn init_actions_from_parent_view<T: Action + Clone>(
             context,
             flags::SHOW_VERTICAL_TAB_PANEL_IN_RESTORED_WINDOWS_FLAG,
         ));
-        toggle_binding_pairs.push(ToggleSettingActionPair::new(
-            "latest user prompt as conversation title in tab names",
-            builder(SettingsAction::AppearancePageToggle(
-                AppearancePageAction::ToggleUseLatestUserPromptAsConversationTitleInTabNames,
-            )),
-            context,
-            flags::USE_LATEST_USER_PROMPT_AS_CONVERSATION_TITLE_IN_TAB_NAMES_FLAG,
-        ));
+        if !crate::warp_lite::is_active() {
+            toggle_binding_pairs.push(ToggleSettingActionPair::new(
+                "latest user prompt as conversation title in tab names",
+                builder(SettingsAction::AppearancePageToggle(
+                    AppearancePageAction::ToggleUseLatestUserPromptAsConversationTitleInTabNames,
+                )),
+                context,
+                flags::USE_LATEST_USER_PROMPT_AS_CONVERSATION_TITLE_IN_TAB_NAMES_FLAG,
+            ));
+        }
     }
 
     if FeatureFlag::Ligatures.is_enabled() {
@@ -1153,6 +1157,7 @@ impl AppearanceSettingsPageView {
                     )
                 })
                 .collect();
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.add_items(items, ctx);
             dropdown.set_selected_by_name(monospace_font_weight.to_string(), ctx);
             dropdown
@@ -1179,6 +1184,7 @@ impl AppearanceSettingsPageView {
                     0
                 });
 
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.add_items(
                 values
                     .into_iter()
@@ -1215,6 +1221,7 @@ impl AppearanceSettingsPageView {
                     0
                 });
 
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.add_items(
                 values
                     .into_iter()
@@ -1250,6 +1257,7 @@ impl AppearanceSettingsPageView {
                     0
                 });
 
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.add_items(
                 values
                     .into_iter()
@@ -1304,6 +1312,7 @@ impl AppearanceSettingsPageView {
                 0
             });
 
+dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.add_items(
                 values.into_iter().map(|val| {
                     DropdownItem::new(
@@ -1467,7 +1476,8 @@ impl AppearanceSettingsPageView {
         if cfg!(feature = "local_fs") {
             tools_panel_widgets.push(Box::new(ToolsPanelProjectExplorerWidget::default()));
         }
-        if FeatureFlag::AgentViewConversationListView.is_enabled() {
+        if !crate::warp_lite::is_active() && FeatureFlag::AgentViewConversationListView.is_enabled()
+        {
             tools_panel_widgets.push(Box::new(ToolsPanelConversationHistoryWidget::default()));
         }
         if cfg!(feature = "local_fs") && FeatureFlag::GlobalSearch.is_enabled() {
@@ -1569,9 +1579,11 @@ impl AppearanceSettingsPageView {
             tab_settings_widgets.push(Box::new(
                 HideTitleBarSearchBarInVerticalTabsWidget::default(),
             ));
-            tab_settings_widgets.push(Box::new(
-                UseLatestUserPromptAsConversationTitleInTabNamesWidget::default(),
-            ));
+            if !crate::warp_lite::is_active() {
+                tab_settings_widgets.push(Box::new(
+                    UseLatestUserPromptAsConversationTitleInTabNamesWidget::default(),
+                ));
+            }
             if FeatureFlag::ConfigurableToolbar.is_enabled() {
                 tab_settings_widgets.push(Box::new(EditToolbarWidget));
             }
@@ -2645,6 +2657,7 @@ impl AppearanceSettingsPageView {
                 0
             });
 
+dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(values.into_iter().map(|value| {
                 DropdownItem::new(Self::workspace_decoration_visibility_dropdown_item_label(value), AppearancePageAction::SetWorkspaceDecorationVisibility(value))
             }).collect(), ctx);
@@ -2671,6 +2684,7 @@ impl AppearanceSettingsPageView {
                 0
             });
 
+dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(values.into_iter().map(|value| {
                 DropdownItem::new(Self::tab_close_button_position_dropdown_item_label(value), AppearancePageAction::SetTabCloseButtonPosition(value))
             }).collect(), ctx);
@@ -2836,7 +2850,7 @@ impl SettingsWidget for LanguageWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "language locale 中文 chinese english interface"
+        "language locale 中文 chinese english interface 语言 简体中文 英文 界面"
     }
 
     fn render(
@@ -3094,7 +3108,7 @@ impl SettingsWidget for CustomAppIconWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "customize custom app icon icons dock cmd tab app switcher"
+        "customize custom app icon icons dock cmd tab app switcher 应用图标"
     }
 
     fn render(
@@ -3210,7 +3224,7 @@ impl SettingsWidget for CustomWindowSizeWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "open windows with custom size"
+        "open windows with custom size 窗口大小 行数 列数"
     }
 
     fn render(
@@ -3333,7 +3347,7 @@ impl SettingsWidget for WindowOpacityWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "window opacity transparency"
+        "window opacity transparency 窗口透明度 不透明度"
     }
 
     fn render(
@@ -3377,7 +3391,10 @@ impl SettingsWidget for WindowOpacityWidget {
 
         let opacity_value = *window_settings.background_opacity;
         let mut col = Flex::column().with_child(render_body_item::<AppearancePageAction>(
-            format!("Window Opacity: {opacity_value}"),
+            format!(
+                "{} {opacity_value}",
+                localization::text_owned("Window Opacity:")
+            ),
             // TODO(CORE-3384) add AdditionalInfo here.
             None,
             LocalOnlyIconState::for_setting(
@@ -3460,7 +3477,7 @@ impl SettingsWidget for WindowBlurWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "window blur radius"
+        "window blur radius 窗口模糊 半径"
     }
 
     fn render(
@@ -3482,7 +3499,10 @@ impl SettingsWidget for WindowBlurWidget {
 
         Flex::column()
             .with_child(render_body_item::<AppearancePageAction>(
-                format!("Window Blur Radius: {blur_value}"),
+                format!(
+                    "{} {blur_value}",
+                    localization::text_owned("Window Blur Radius:")
+                ),
                 Some(label_info),
                 LocalOnlyIconState::for_setting(
                     BackgroundBlurRadius::storage_key(),
@@ -3527,7 +3547,7 @@ impl SettingsWidget for WindowBlurTextureWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "window blur texture acrylic"
+        "window blur texture acrylic 窗口模糊 纹理"
     }
 
     fn render(
@@ -3591,7 +3611,7 @@ impl SettingsWidget for ToolsPanelStateScopeWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "left tools panel open closed across tabs file tree project explorer global search warp drive conversation list"
+        "left tools panel open closed across tabs 工具面板 跨标签"
     }
 
     fn render(
@@ -3641,7 +3661,7 @@ impl SettingsWidget for ToolsPanelProjectExplorerWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "tools panel tabs file explorer project explorer file tree left panel visibility"
+        "tools panel tabs file explorer project explorer file tree left panel visibility 文件树 项目资源管理器 工具面板"
     }
 
     fn render(
@@ -3721,7 +3741,7 @@ impl SettingsWidget for ToolsPanelGlobalSearchWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "tools panel tabs global file search left panel visibility"
+        "tools panel tabs global file search left panel visibility 全局搜索 工具面板"
     }
 
     fn render(
@@ -3805,7 +3825,7 @@ impl SettingsWidget for InputTypeWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "input type warp universal classic style prompt terminal ai developer mode interface shell chips ps1"
+        "input type warp universal classic style prompt terminal interface shell ps1 输入类型"
     }
 
     fn render(
@@ -3859,7 +3879,7 @@ impl SettingsWidget for InputModeWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "input mode input position pinned top bottom classic waterfall reverse"
+        "input mode input position pinned top bottom classic waterfall reverse 输入位置 输入模式 顶部 底部 瀑布流"
     }
 
     fn render(
@@ -3894,7 +3914,7 @@ impl SettingsWidget for PromptWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "prompt ps1 terminal warp shell custom"
+        "prompt ps1 terminal warp shell custom 提示符"
     }
 
     fn render(
@@ -3982,7 +4002,7 @@ impl SettingsWidget for DimInactivePanesWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "dim inactive panes"
+        "dim inactive panes split pane 分屏 非活动窗格 调暗"
     }
 
     fn render(
@@ -4025,7 +4045,7 @@ impl SettingsWidget for FocusFollowsMouseWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "focus follows mouse"
+        "focus follows mouse split pane 分屏 鼠标聚焦"
     }
 
     fn render(
@@ -4068,7 +4088,7 @@ impl SettingsWidget for CompactModeWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "compact mode spacing padding"
+        "compact mode spacing padding 紧凑模式 间距"
     }
 
     fn render(
@@ -4116,7 +4136,7 @@ impl SettingsWidget for JumpToBottomOfBlockWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "jump to bottom of block button"
+        "jump to bottom of block button 跳转 命令块 底部按钮"
     }
 
     fn render(
@@ -4165,7 +4185,7 @@ impl SettingsWidget for ShowBlockDividersWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "show block dividers"
+        "show block dividers 命令块分隔线"
     }
 
     fn render(
@@ -4371,7 +4391,7 @@ impl SettingsWidget for TerminalFontWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "text terminal font family font size line height monospace"
+        "text terminal font family font size line height monospace 终端 字体 字号 行高"
     }
 
     fn render(
@@ -4629,7 +4649,7 @@ impl SettingsWidget for ThinStrokesWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "text thin strokes high dpi"
+        "text thin strokes high dpi 细笔画"
     }
 
     fn render(
@@ -4662,7 +4682,7 @@ impl SettingsWidget for MinimumContrastWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "text minimum contrast high"
+        "text minimum contrast high 最低对比度"
     }
 
     fn render(
@@ -4698,7 +4718,7 @@ impl SettingsWidget for LigaturesWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "text font ligatures"
+        "text font ligatures 字体连字"
     }
 
     fn render(
@@ -4760,7 +4780,7 @@ impl SettingsWidget for CursorTypeWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "cursor shape cursor type block bar beam underline"
+        "cursor shape cursor type block bar beam underline 光标类型 形状 下划线"
     }
 
     fn render(
@@ -4835,7 +4855,7 @@ impl SettingsWidget for BlinkingCursorWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "blinking cursor"
+        "blinking cursor 光标闪烁"
     }
 
     fn render(
@@ -4878,7 +4898,7 @@ impl SettingsWidget for TabCloseButtonPositionWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "tab bar close button position left right"
+        "tab bar close button position left right 标签页关闭按钮 位置"
     }
 
     fn render(
@@ -4913,7 +4933,7 @@ impl SettingsWidget for TabIndicatorWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "tab indicator"
+        "tab indicator 标签页指示器"
     }
 
     fn render(
@@ -4958,7 +4978,7 @@ impl SettingsWidget for PreserveActiveTabColorWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "tab color preserve new inherit active"
+        "tab color preserve new inherit active 标签页颜色 继承"
     }
 
     fn render(
@@ -5003,7 +5023,7 @@ impl SettingsWidget for VerticalTabsWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "vertical tabs sidebar layout"
+        "vertical tabs sidebar layout 竖排标签页 垂直标签页 侧栏"
     }
 
     fn render(
@@ -5048,7 +5068,7 @@ impl SettingsWidget for ShowVerticalTabPanelInRestoredWindowsWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "vertical tabs panel restore window session snapshot"
+        "vertical tabs panel restore window session snapshot 恢复窗口 展开 竖排标签页 垂直标签页 侧栏"
     }
 
     fn render(
@@ -5098,7 +5118,7 @@ impl SettingsWidget for HideTitleBarSearchBarInVerticalTabsWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "hide title bar search bar vertical tabs chrome minimal"
+        "hide title bar search bar vertical tabs chrome minimal 隐藏搜索栏 竖排标签页 垂直标签页"
     }
 
     fn render(
@@ -5199,7 +5219,7 @@ impl SettingsWidget for EditToolbarWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "edit toolbar header panel buttons configure arrange layout chip chips rearrange re-arrange customize"
+        "edit toolbar header panel buttons configure arrange layout chip chips rearrange re-arrange customize 工具栏 布局"
     }
 
     fn render(
@@ -5299,7 +5319,7 @@ impl SettingsWidget for DirectoryTabColorsWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "directory tab color folder codebase repo"
+        "directory tab color folder codebase repo 目录标签页颜色 文件夹"
     }
 
     fn render(
@@ -5456,7 +5476,7 @@ impl SettingsWidget for ZenModeWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "zen mode minimal tab bar window decoration"
+        "zen mode minimal tab bar window decoration 标签栏 窗口装饰 极简"
     }
 
     fn render(
@@ -5492,7 +5512,7 @@ impl SettingsWidget for AltScreenPaddingWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "alt screen padding border space vim"
+        "alt screen padding border space vim 全屏应用 备用屏幕 边距"
     }
 
     fn render(
@@ -5598,7 +5618,7 @@ impl SettingsWidget for ZoomLevelWidget {
     type View = AppearanceSettingsPageView;
 
     fn search_terms(&self) -> &str {
-        "zoom level zoom size scale"
+        "zoom level zoom size scale 缩放级别"
     }
 
     fn render(

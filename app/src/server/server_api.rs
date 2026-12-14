@@ -6,7 +6,6 @@ pub mod harness_support;
 pub mod managed_secrets;
 pub mod object;
 pub(crate) mod presigned_upload;
-pub mod referral;
 pub mod team;
 #[cfg(feature = "tui")]
 pub mod tui_onboarding;
@@ -21,18 +20,15 @@ use ::http::header::CONTENT_LENGTH;
 use ai::AIClient;
 use anyhow::{Context, Result, anyhow};
 use auth::AuthClient;
-use channel_versions::ChannelVersions;
 use chrono::{DateTime, FixedOffset};
 use instant::Instant;
 use object::ObjectClient;
 use parking_lot::Mutex;
-use referral::ReferralsClient;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use team::TeamClient;
 #[cfg(feature = "tui")]
 use tui_onboarding::TuiOnboardingClient;
-use url::Url;
 use warp_core::context_flag::ContextFlag;
 use warp_core::telemetry::TelemetryEvent;
 use warp_errors::{AnyhowErrorExt, ErrorExt, register_error, report_error};
@@ -58,8 +54,6 @@ use crate::auth::auth_state::AuthState;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::TelemetryApi;
 use crate::settings::PrivacySettingsSnapshot;
-
-pub const FETCH_CHANNEL_VERSIONS_TIMEOUT: std::time::Duration = Duration::from_secs(60);
 
 /// We use a special error code header `X-Warp-Error-Code` to allow the server to send
 /// more specific error code information, so that the client can discern between different
@@ -364,7 +358,7 @@ register_error!(AIApiError);
 pub struct ServerApi {
     base_client: Arc<BaseClient>,
     // TODO(jeff): Make `TelemetryApi` another type of client, and move it off `ServerApi`.
-    telemetry_api: TelemetryApi,
+    telemetry_api: Option<TelemetryApi>,
     last_server_time: Arc<Mutex<Option<ServerTime>>>,
 }
 
@@ -381,10 +375,14 @@ impl ServerApi {
             client.set_iap_token_provider(state.clone());
             state as Arc<dyn http_client::iap::IapTokenProvider>
         });
-        let mut telemetry_api = TelemetryApi::new();
+        let mut telemetry_api = (!crate::warp_lite::is_active()).then(TelemetryApi::new);
         if ContextFlag::NetworkLogConsole.is_enabled() {
             NetworkLogModel::handle(ctx).update(ctx, |model, model_ctx| {
-                model.install_on_clients([&mut client, &mut telemetry_api.client], model_ctx);
+                model.install_on_clients(
+                    std::iter::once(&mut client)
+                        .chain(telemetry_api.as_mut().map(|api| &mut api.client)),
+                    model_ctx,
+                );
             });
         }
         Self::new_with_parts(
@@ -403,7 +401,7 @@ impl ServerApi {
         event_sender: async_channel::Sender<AuthEvent>,
         agent_source: Option<ai::AgentSource>,
         iap_token_provider: Option<Arc<dyn http_client::iap::IapTokenProvider>>,
-        telemetry_api: TelemetryApi,
+        telemetry_api: Option<TelemetryApi>,
     ) -> Self {
         let graphql_routing = GraphqlRoutingConfig {
             #[cfg(feature = "agent_mode_evals")]
@@ -435,7 +433,14 @@ impl ServerApi {
         let auth_state = Arc::new(AuthState::new_for_test());
         let client = Arc::new(http_client::Client::new_for_test());
 
-        Self::new_with_parts(client, auth_state, tx, None, None, TelemetryApi::new())
+        Self::new_with_parts(
+            client,
+            auth_state,
+            tx,
+            None,
+            None,
+            (!crate::warp_lite::is_active()).then(TelemetryApi::new),
+        )
     }
 
     #[cfg(all(test, feature = "skip_login"))]
@@ -453,7 +458,7 @@ impl ServerApi {
             event_sender,
             None,
             None,
-            TelemetryApi::new(),
+            (!crate::warp_lite::is_active()).then(TelemetryApi::new),
         )
     }
 
@@ -798,8 +803,10 @@ impl ServerApi {
     ) -> Result<()> {
         let user_id = self.user_id();
         let anonymous_id = self.anonymous_id();
-        self.telemetry_api
-            .send_telemetry_event(user_id, anonymous_id, event, settings_snapshot)
+        let Some(api) = &self.telemetry_api else {
+            return Ok(());
+        };
+        api.send_telemetry_event(user_id, anonymous_id, event, settings_snapshot)
             .await
     }
 
@@ -813,7 +820,10 @@ impl ServerApi {
         &self,
         settings_snapshot: PrivacySettingsSnapshot,
     ) -> Result<usize> {
-        self.telemetry_api.flush_events(settings_snapshot).await
+        let Some(api) = &self.telemetry_api else {
+            return Ok(0);
+        };
+        api.flush_events(settings_snapshot).await
     }
 
     /// Sends a batched Rudder request containing events written to the file at `path`. This is a
@@ -823,8 +833,10 @@ impl ServerApi {
         path: &Path,
         settings_snapshot: PrivacySettingsSnapshot,
     ) -> Result<()> {
-        self.telemetry_api
-            .flush_persisted_events_to_rudder(path, settings_snapshot)
+        let Some(api) = &self.telemetry_api else {
+            return Ok(());
+        };
+        api.flush_persisted_events_to_rudder(path, settings_snapshot)
             .await
     }
 
@@ -837,8 +849,10 @@ impl ServerApi {
         max_event_count: usize,
         settings_snapshot: PrivacySettingsSnapshot,
     ) -> Result<()> {
-        self.telemetry_api
-            .flush_and_persist_events(max_event_count, settings_snapshot)
+        let Some(api) = &self.telemetry_api else {
+            return Ok(());
+        };
+        api.flush_and_persist_events(max_event_count, settings_snapshot)
     }
 
     pub async fn get_relevant_files(
@@ -920,61 +934,6 @@ impl ServerApi {
             }
         }
     }
-
-    /// Fetches updated Warp Channel Versions from Warp Server. If it is the first such request of
-    /// the current calendar day, first attempts to call the '/client_version/daily'. If that call
-    /// fails or if it not the first request of the calendar day, returns the result of a call to
-    /// `/client_version'. The caller can specify whether or not changelog information should be
-    /// included in the response based on whether or not it will be used.
-    pub async fn fetch_channel_versions(
-        &self,
-        include_changelogs: bool,
-        is_daily: bool,
-    ) -> Result<ChannelVersions> {
-        let mut url = Url::parse(&ChannelState::server_root_url())
-            .expect("Should not fail to parse server root URL");
-        if is_daily {
-            url.set_path("/client_version/daily");
-        } else {
-            url.set_path("/client_version");
-        }
-        url.query_pairs_mut()
-            .append_pair("include_changelogs", &include_changelogs.to_string());
-
-        if include_changelogs {
-            log::info!("Fetching channel versions and changelogs from Warp server");
-        } else {
-            log::info!("Fetching channel versions (without changelogs) from Warp server");
-        }
-
-        let mut request_builder = self
-            .base_client
-            .http_client()
-            .get(url.as_str())
-            .timeout(FETCH_CHANNEL_VERSIONS_TIMEOUT)
-            .header(EXPERIMENT_ID_HEADER, self.anonymous_id());
-
-        // Authorization for /client_version is optional. Attach authorization header if an access
-        // token is present. First, try to get a valid token. If our cached one is expired, try to
-        // refresh. Failing that, send the expired token.
-        let auth_token = self
-            .get_or_refresh_access_token()
-            .await
-            .ok()
-            .and_then(|token| token.bearer_token())
-            .or_else(|| self.access_token_ignoring_validity());
-        if let Some(token_str) = auth_token {
-            request_builder = request_builder.bearer_auth(token_str);
-        }
-
-        let response = request_builder.send().await?;
-        if !response.status().is_success() {
-            self.observe_iap_challenge(&response);
-        }
-        let versions: ChannelVersions = response.json().await?;
-        log::info!("Received channel versions from Warp server: {versions}");
-        Ok(versions)
-    }
 }
 
 /// A singleton entity that provides access to the global [`ServerApi`] instance,
@@ -1042,6 +1001,9 @@ impl ServerApiProvider {
         experiments: Vec<ServerExperiment>,
         ctx: &mut ModelContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         ServerExperiments::handle(ctx).update(ctx, |state, ctx| {
             state.apply_latest_state(experiments, ctx);
         });
@@ -1066,10 +1028,6 @@ impl ServerApiProvider {
 
     pub fn get_auth_client(&self) -> Arc<dyn AuthClient> {
         self.auth_client.clone()
-    }
-
-    pub fn get_referrals_client(&self) -> Arc<dyn ReferralsClient> {
-        self.server_api.clone()
     }
 
     pub fn get_workspace_client(&self) -> Arc<dyn WorkspaceClient> {

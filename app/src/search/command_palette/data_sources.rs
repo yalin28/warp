@@ -206,6 +206,20 @@ impl DataSourceStore {
         summary: &ItemSummary,
         app: &AppContext,
     ) -> Option<QueryResult<CommandPaletteItemAction>> {
+        if crate::warp_lite::is_active()
+            && matches!(
+                summary,
+                ItemSummary::Workflow { .. }
+                    | ItemSummary::EnvVarCollection { .. }
+                    | ItemSummary::Notebook { .. }
+                    | ItemSummary::CloudObject
+                    | ItemSummary::Conversation { .. }
+                    | ItemSummary::NewConversation
+                    | ItemSummary::ForkConversation
+            )
+        {
+            return None;
+        }
         match summary {
             ItemSummary::Action { binding_id } => self
                 .actions_data_source

@@ -35,8 +35,20 @@ const KEYBINDINGS_FILE_NAME: &str = "keybindings.yaml";
 /// Load all stored custom keybindings into the UI framework so that they are used
 #[cfg(not(test))]
 pub fn load_custom_keybindings(app: &mut AppContext) {
-    if let Some(keybindings) = read_custom_keybindings() {
+    load_custom_keybindings_from(&keybinding_file_path(), app);
+}
+
+#[cfg(not(test))]
+pub(crate) fn load_custom_keybindings_from(path: &std::path::Path, app: &mut AppContext) {
+    if let Some(keybindings) = read_custom_keybindings(path) {
         for (name, trigger) in keybindings.0 {
+            if crate::warp_lite::is_active()
+                && !app.get_binding_by_name(&name).is_some_and(|binding| {
+                    crate::util::bindings::BindingGroup::is_local(binding.group)
+                })
+            {
+                continue;
+            }
             let keybinding_type = UserDefinedKeybinding::try_from(trigger.clone());
 
             match keybinding_type {
@@ -68,7 +80,7 @@ pub fn write_custom_keybinding(name: String, keybinding: UserDefinedKeybinding) 
         return;
     }
 
-    let mut map = read_custom_keybindings().unwrap_or_default();
+    let mut map = read_custom_keybindings(&keybinding_file_path()).unwrap_or_default();
 
     map.0.insert(name, keybinding.into());
     save_custom_keybindings(map);
@@ -86,7 +98,7 @@ where
         return;
     }
 
-    let mut map = read_custom_keybindings().unwrap_or_default();
+    let mut map = read_custom_keybindings(&keybinding_file_path()).unwrap_or_default();
 
     map.0.remove(name.as_ref());
     save_custom_keybindings(map);
@@ -125,8 +137,8 @@ fn save_custom_keybindings(map: CustomKeybindings) {
 ///
 /// Returns `None` if the file can't be read or the deserialization fails
 #[cfg(not(test))]
-fn read_custom_keybindings() -> Option<CustomKeybindings> {
-    let file = std::fs::File::open(keybinding_file_path()).ok()?;
+fn read_custom_keybindings(path: &std::path::Path) -> Option<CustomKeybindings> {
+    let file = std::fs::File::open(path).ok()?;
     let reader = std::io::BufReader::new(file);
 
     match serde_yaml::from_reader(reader) {

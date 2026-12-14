@@ -35,7 +35,10 @@ pub(crate) fn terminal_view_agent_icon_variant(
     terminal_view: &TerminalView,
     app: &AppContext,
 ) -> Option<IconWithStatusVariant> {
-    let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    if crate::warp_lite::is_active() {
+        return None;
+    }
+    let cli_agent_session = CLIAgentSessionsModel::for_terminal(terminal_view.id(), app);
 
     // Ambient task id from a restored cloud transcript's server metadata. This is a genuine
     // cloud signal (unlike an orchestrator task id on a `User` share's `source_task_id`).

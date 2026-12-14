@@ -13,7 +13,6 @@ pub use ai::document::{AIDocumentId, AIDocumentVersion};
 use chrono::{DateTime, Local, Utc};
 use itertools::Itertools;
 use uuid::Uuid;
-use warp_core::features::FeatureFlag;
 use warp_editor::model::RichTextEditorModel;
 use warp_editor::render::model::RichTextStyles;
 use warp_errors::{ReportErrorLogMode, report_error};
@@ -192,10 +191,6 @@ pub struct AIDocumentModel {
 impl AIDocumentModel {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
         let (save_tx, save_rx) = async_channel::unbounded();
-        if FeatureFlag::WarpLite.is_enabled() {
-            return Self::empty(save_tx);
-        }
-
         ctx.subscribe_to_model(&UpdateManager::handle(ctx), |me, _, event, ctx| {
             me.handle_update_manager_event(event, ctx);
         });

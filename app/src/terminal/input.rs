@@ -1665,7 +1665,7 @@ pub struct Input {
 
     terminal_input_message_bar: ViewHandle<TerminalInputMessageBar>,
 
-    agent_input_footer: ViewHandle<AgentInputFooter>,
+    agent_input_footer: Option<ViewHandle<AgentInputFooter>>,
     prompt_suggestions_view: ViewHandle<PromptSuggestionsView>,
     handoff_compose_state: ModelHandle<HandoffComposeState>,
 
@@ -1723,7 +1723,7 @@ pub struct Input {
     /// Weak handle to this input view for drop target data
     weak_view_handle: WeakViewHandle<Input>,
 
-    agent_status_view: ViewHandle<BlocklistAIStatusBar>,
+    agent_status_view: Option<ViewHandle<BlocklistAIStatusBar>>,
     /// Optional queued-prompts panel rendered between `agent_status_view` and the input editor.
     /// Constructed in [`Input::new`] when [`FeatureFlag::QueueSlashCommand`] is enabled.
     queued_prompts_panel: Option<ViewHandle<QueuedPromptsPanelView>>,
@@ -2059,43 +2059,45 @@ pub fn init(app: &mut AppContext) {
         ]);
     }
 
-    app.register_editable_bindings([
-        EditableBinding::new(
-            "input:toggle_natural_language_command_search",
-            "Open AI Command Suggestions",
-            InputAction::ShowAiCommandSearch,
-        )
-        .with_context_predicate(
-            id!("Input")
-                & !id!(SharedSessionStatus::reader().as_keymap_context())
-                & id!(flags::IS_ANY_AI_ENABLED)
-                & !id!("AIInput"),
-        )
-        .with_group(bindings::BindingGroup::WarpAi.as_str())
-        .with_custom_action(CustomAction::AISearch),
-        EditableBinding::new(
-            "input:enable_auto_detection",
-            "Trigger Auto Detection",
-            InputAction::EnableAutoDetection,
-        )
-        .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
-        .with_group(bindings::BindingGroup::WarpAi.as_str())
-        .with_context_predicate(
-            id!("Input")
-                & id!("UniversalDeveloperInput")
-                & id!(flags::IS_ANY_AI_ENABLED)
-                & !id!("IMEOpen"),
-        )
-        .with_key_binding("alt-shift-I"),
-        EditableBinding::new(
-            "input:clear_and_reset_ai_context_menu_query",
-            "Clear and reset AI context menu query",
-            InputAction::ClearAndResetAIContextMenuQuery,
-        )
-        .with_context_predicate(id!("Input") & id!("AIContextMenuOpen") & !id!("IMEOpen"))
-        .with_mac_key_binding("cmd-shift-backspace")
-        .with_linux_or_windows_key_binding("ctrl-shift-backspace"),
-    ]);
+    if !crate::warp_lite::is_active() {
+        app.register_editable_bindings([
+            EditableBinding::new(
+                "input:toggle_natural_language_command_search",
+                "Open AI Command Suggestions",
+                InputAction::ShowAiCommandSearch,
+            )
+            .with_context_predicate(
+                id!("Input")
+                    & !id!(SharedSessionStatus::reader().as_keymap_context())
+                    & id!(flags::IS_ANY_AI_ENABLED)
+                    & !id!("AIInput"),
+            )
+            .with_group(bindings::BindingGroup::WarpAi.as_str())
+            .with_custom_action(CustomAction::AISearch),
+            EditableBinding::new(
+                "input:enable_auto_detection",
+                "Trigger Auto Detection",
+                InputAction::EnableAutoDetection,
+            )
+            .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
+            .with_group(bindings::BindingGroup::WarpAi.as_str())
+            .with_context_predicate(
+                id!("Input")
+                    & id!("UniversalDeveloperInput")
+                    & id!(flags::IS_ANY_AI_ENABLED)
+                    & !id!("IMEOpen"),
+            )
+            .with_key_binding("alt-shift-I"),
+            EditableBinding::new(
+                "input:clear_and_reset_ai_context_menu_query",
+                "Clear and reset AI context menu query",
+                InputAction::ClearAndResetAIContextMenuQuery,
+            )
+            .with_context_predicate(id!("Input") & id!("AIContextMenuOpen") & !id!("IMEOpen"))
+            .with_mac_key_binding("cmd-shift-backspace")
+            .with_linux_or_windows_key_binding("ctrl-shift-backspace"),
+        ]);
+    }
 
     let slash_command_bindings = COMMAND_REGISTRY
         .all_commands()
@@ -2467,16 +2469,20 @@ impl Input {
         // construction, so it must be given the model now to render the environment chip.
         let footer_model = view_model.clone();
         let footer_menu_positioning = self.menu_positioning_provider.clone();
-        self.agent_input_footer.update(ctx, |footer, ctx| {
-            footer.set_ambient_agent_view_model(footer_model, footer_menu_positioning, ctx);
-        });
+        if let Some(footer) = &self.agent_input_footer {
+            footer.update(ctx, |footer, ctx| {
+                footer.set_ambient_agent_view_model(footer_model, footer_menu_positioning, ctx);
+            });
+        }
         // Same parent -> child push for the agent status bar. It captured `None` at construction
         // on this link-join path, so without this it can't render the cloud-mode setup /
         // follow-up progress (`render_cloud_mode_setup_status`) while a follow-up VM spins up.
         let status_bar_model = view_model.clone();
-        self.agent_status_view.update(ctx, |status_bar, ctx| {
-            status_bar.set_ambient_agent_view_model(status_bar_model, ctx);
-        });
+        if let Some(view) = &self.agent_status_view {
+            view.update(ctx, |status_bar, ctx| {
+                status_bar.set_ambient_agent_view_model(status_bar_model, ctx);
+            });
+        }
         // Composer slash-command data sources gate cloud-follow-up commands on the ambient run
         // (e.g. `is_disconnected_cloud_followup`), so keep them in sync for the link-join viewer.
         let slash_model = view_model.clone();
@@ -2697,168 +2703,173 @@ impl Input {
                 me.handle_universal_developer_input_button_bar_event(event, ctx);
             },
         );
-        let agent_input_footer = ctx.add_typed_action_view(|ctx| {
-            AgentInputFooter::new(
-                menu_positioning_provider.clone(),
-                terminal_view_id,
-                ai_input_model.clone(),
-                model.clone(),
-                // Wired post-construction via `attach_ambient_agent_view_model`.
-                None,
-                handoff_compose_state.clone(),
-                current_prompt.clone(),
-                footer_display_chip_config.clone(),
-                ctx,
-            )
-        });
+        let agent_input_footer = (!crate::warp_lite::is_active()).then(|| {
+            let agent_input_footer = ctx.add_typed_action_view(|ctx| {
+                AgentInputFooter::new(
+                    menu_positioning_provider.clone(),
+                    terminal_view_id,
+                    ai_input_model.clone(),
+                    model.clone(),
+                    // Wired post-construction via `attach_ambient_agent_view_model`.
+                    None,
+                    handoff_compose_state.clone(),
+                    current_prompt.clone(),
+                    footer_display_chip_config.clone(),
+                    ctx,
+                )
+            });
 
-        // Ambient view state (harness / host / auth selectors) is built in
-        // `attach_ambient_agent_view_model`, the single wiring point shared by this constructor
-        // and the lazy shared-session viewer path.
-        let ambient_agent_view_state: Option<AmbientAgentViewState> = None;
-        ctx.subscribe_to_view(&agent_input_footer, |me, _, event, ctx| {
-            match event {
-                AgentInputFooterEvent::SelectFile => {
-                    me.select_image(ctx);
-                }
-                AgentInputFooterEvent::StartRemoteControl
-                | AgentInputFooterEvent::StopRemoteControl
-                | AgentInputFooterEvent::WriteToPty(_)
-                | AgentInputFooterEvent::InsertIntoCLIPty(_)
-                | AgentInputFooterEvent::InsertIntoCLIRichInput(_)
-                | AgentInputFooterEvent::ToggleCodeReviewPane(_)
-                | AgentInputFooterEvent::ToggleFileExplorer(_)
-                | AgentInputFooterEvent::OpenRichInput
-                | AgentInputFooterEvent::HideRichInput => {}
-                AgentInputFooterEvent::ToggledChipMenu { open } => {
-                    me.handle_prompt_event(&PromptDisplayEvent::ToggleMenu { open: *open }, ctx);
-                }
-                AgentInputFooterEvent::TryExecuteChipCommand(cmd) => {
-                    me.handle_prompt_event(
-                        &PromptDisplayEvent::TryExecuteCommand(cmd.clone()),
-                        ctx,
-                    );
-                }
-                AgentInputFooterEvent::PromptAlert(prompt_alert_event) => {
-                    me.handle_prompt_alert(prompt_alert_event, ctx);
-                }
-                AgentInputFooterEvent::ModelSelectorOpened => {
-                    me.close_overlays(false, ctx);
-                }
-                AgentInputFooterEvent::ModelSelectorClosed
-                | AgentInputFooterEvent::EnvironmentSelectorClosed => {
-                    me.focus_input_box(ctx);
-                }
-                AgentInputFooterEvent::ToggleInlineModelSelector { initial_tab } => {
-                    me.toggle_inline_model_selector_from_chip(*initial_tab, ctx);
-                }
-                AgentInputFooterEvent::OpenCodeReview => {
-                    ctx.emit(Event::OpenCodeReviewPane);
-                }
-                AgentInputFooterEvent::ShowContextMenu { position } => {
-                    let position_id = format!("prompt_area_{}", me.view_id);
-                    let offset = if let Some(prompt_rect) = ctx.element_position_by_id(&position_id)
-                    {
-                        *position - prompt_rect.origin()
-                    } else {
-                        *position
-                    };
-                    ctx.dispatch_typed_action(&TerminalAction::PromptContextMenu {
-                        position_offset_from_prompt: offset,
-                    });
-                }
-                AgentInputFooterEvent::OpenEnvironmentManagementPane => {
-                    ctx.emit(Event::OpenEnvironmentManagementPane);
-                }
-                AgentInputFooterEvent::PluginInstalled(agent) => {
-                    ctx.emit(Event::RegisterPluginListener(*agent));
-                }
-                #[cfg(not(target_family = "wasm"))]
-                AgentInputFooterEvent::OpenPluginInstructionsPane(agent, kind) => {
-                    ctx.emit(Event::OpenPluginInstructionsPane(*agent, *kind));
-                }
-                AgentInputFooterEvent::HandoffChipClicked => {
-                    #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-                    if me.block_cloud_handoff_if_model_unsupported(ctx) {
-                        return;
+            ctx.subscribe_to_view(&agent_input_footer, |me, _, event, ctx| {
+                match event {
+                    AgentInputFooterEvent::SelectFile => {
+                        me.select_image(ctx);
                     }
-
-                    // Auto-handoff only when the input buffer is empty and the
-                    // source conversation has content. Otherwise enter `&`
-                    // compose mode so any in-flight prompt is preserved and
-                    // the user can refine before forking.
-                    #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-                    let auto_handoff = me.editor.as_ref(ctx).buffer_text(ctx).trim().is_empty()
-                        && me.source_conversation_has_content(ctx);
-                    #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
-                    let auto_handoff = false;
-
-                    if auto_handoff {
-                        #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
-                        ctx.dispatch_typed_action_deferred(
-                            WorkspaceAction::OpenLocalToCloudHandoffPane {
-                                launch: None,
-                                environment_id: None,
-                                entry_point: HandoffEntryPoint::FooterChip,
-                            },
+                    AgentInputFooterEvent::StartRemoteControl
+                    | AgentInputFooterEvent::StopRemoteControl
+                    | AgentInputFooterEvent::WriteToPty(_)
+                    | AgentInputFooterEvent::InsertIntoCLIPty(_)
+                    | AgentInputFooterEvent::InsertIntoCLIRichInput(_)
+                    | AgentInputFooterEvent::ToggleCodeReviewPane(_)
+                    | AgentInputFooterEvent::ToggleFileExplorer(_)
+                    | AgentInputFooterEvent::OpenRichInput
+                    | AgentInputFooterEvent::HideRichInput => {}
+                    AgentInputFooterEvent::ToggledChipMenu { open } => {
+                        me.handle_prompt_event(
+                            &PromptDisplayEvent::ToggleMenu { open: *open },
+                            ctx,
                         );
-                    } else {
-                        me.activate_cloud_handoff_compose(HandoffEntryPoint::FooterChip, ctx);
                     }
-                }
-            }
-        });
-        ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
-            let CLIAgentSessionsModelEvent::InputSessionChanged {
-                terminal_view_id,
-                new_input_state,
-                ..
-            } = event
-            else {
-                return;
-            };
-            if *terminal_view_id != me.terminal_view_id {
-                return;
-            }
-
-            match new_input_state {
-                CLIAgentInputState::Open { .. } => {
-                    me.clear_buffer_and_reset_undo_stack(ctx);
-
-                    // Restore any draft text saved when the composer was last
-                    // closed, so the user doesn't lose work-in-progress.
-                    let terminal_view_id = me.terminal_view_id;
-                    let draft = CLIAgentSessionsModel::handle(ctx)
-                        .update(ctx, |sessions_model, _| {
-                            sessions_model.take_draft(terminal_view_id)
+                    AgentInputFooterEvent::TryExecuteChipCommand(cmd) => {
+                        me.handle_prompt_event(
+                            &PromptDisplayEvent::TryExecuteCommand(cmd.clone()),
+                            ctx,
+                        );
+                    }
+                    AgentInputFooterEvent::PromptAlert(prompt_alert_event) => {
+                        me.handle_prompt_alert(prompt_alert_event, ctx);
+                    }
+                    AgentInputFooterEvent::ModelSelectorOpened => {
+                        me.close_overlays(false, ctx);
+                    }
+                    AgentInputFooterEvent::ModelSelectorClosed
+                    | AgentInputFooterEvent::EnvironmentSelectorClosed => {
+                        me.focus_input_box(ctx);
+                    }
+                    AgentInputFooterEvent::ToggleInlineModelSelector { initial_tab } => {
+                        me.toggle_inline_model_selector_from_chip(*initial_tab, ctx);
+                    }
+                    AgentInputFooterEvent::OpenCodeReview => {
+                        ctx.emit(Event::OpenCodeReviewPane);
+                    }
+                    AgentInputFooterEvent::ShowContextMenu { position } => {
+                        let position_id = format!("prompt_area_{}", me.view_id);
+                        let offset =
+                            if let Some(prompt_rect) = ctx.element_position_by_id(&position_id) {
+                                *position - prompt_rect.origin()
+                            } else {
+                                *position
+                            };
+                        ctx.dispatch_typed_action(&TerminalAction::PromptContextMenu {
+                            position_offset_from_prompt: offset,
                         });
-                    if let Some(draft) = draft {
-                        me.replace_buffer_content(&draft, ctx);
                     }
-                }
-                CLIAgentInputState::Closed => {
-                    // Input just closed — clear the buffer.
-                    me.clear_buffer_and_reset_undo_stack(ctx);
-                }
-            }
+                    AgentInputFooterEvent::OpenEnvironmentManagementPane => {
+                        ctx.emit(Event::OpenEnvironmentManagementPane);
+                    }
+                    AgentInputFooterEvent::PluginInstalled(agent) => {
+                        ctx.emit(Event::RegisterPluginListener(*agent));
+                    }
+                    #[cfg(not(target_family = "wasm"))]
+                    AgentInputFooterEvent::OpenPluginInstructionsPane(agent, kind) => {
+                        ctx.emit(Event::OpenPluginInstructionsPane(*agent, *kind));
+                    }
+                    AgentInputFooterEvent::HandoffChipClicked => {
+                        #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+                        if me.block_cloud_handoff_if_model_unsupported(ctx) {
+                            return;
+                        }
 
-            // refresh_categories_state reads this flag on the next category refresh.
-            let is_cli_agent_input = matches!(new_input_state, CLIAgentInputState::Open { .. });
-            me.editor.update(ctx, |editor, ctx| {
-                if let Some(ai_context_menu) = editor.ai_context_menu() {
-                    ai_context_menu.update(ctx, |menu, ctx| {
-                        menu.set_is_cli_agent_input(is_cli_agent_input, ctx);
-                    });
+                        // Auto-handoff only when the input buffer is empty and the
+                        // source conversation has content. Otherwise enter `&`
+                        // compose mode so any in-flight prompt is preserved and
+                        // the user can refine before forking.
+                        #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+                        let auto_handoff = me.editor.as_ref(ctx).buffer_text(ctx).trim().is_empty()
+                            && me.source_conversation_has_content(ctx);
+                        #[cfg(not(all(feature = "local_fs", not(target_family = "wasm"))))]
+                        let auto_handoff = false;
+
+                        if auto_handoff {
+                            #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
+                            ctx.dispatch_typed_action_deferred(
+                                WorkspaceAction::OpenLocalToCloudHandoffPane {
+                                    launch: None,
+                                    environment_id: None,
+                                    entry_point: HandoffEntryPoint::FooterChip,
+                                },
+                            );
+                        } else {
+                            me.activate_cloud_handoff_compose(HandoffEntryPoint::FooterChip, ctx);
+                        }
+                    }
                 }
             });
-            // Sync the editor text colors with the (now active or inactive)
-            // alt-screen CLI agent background so input text stays legible.
-            me.update_cli_agent_editor_text_colors(ctx);
-            // Re-sync enter_settings whenever the rich input opens or closes.
-            me.update_cli_agent_enter_settings(ctx);
-            me.set_zero_state_hint_text(ctx);
-            ctx.notify();
+            agent_input_footer
         });
+        let ambient_agent_view_state: Option<AmbientAgentViewState> = None;
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), |me, _, event, ctx| {
+                let CLIAgentSessionsModelEvent::InputSessionChanged {
+                    terminal_view_id,
+                    new_input_state,
+                    ..
+                } = event
+                else {
+                    return;
+                };
+                if *terminal_view_id != me.terminal_view_id {
+                    return;
+                }
+
+                match new_input_state {
+                    CLIAgentInputState::Open { .. } => {
+                        me.clear_buffer_and_reset_undo_stack(ctx);
+
+                        // Restore any draft text saved when the composer was last
+                        // closed, so the user doesn't lose work-in-progress.
+                        let terminal_view_id = me.terminal_view_id;
+                        let draft = CLIAgentSessionsModel::handle(ctx)
+                            .update(ctx, |sessions_model, _| {
+                                sessions_model.take_draft(terminal_view_id)
+                            });
+                        if let Some(draft) = draft {
+                            me.replace_buffer_content(&draft, ctx);
+                        }
+                    }
+                    CLIAgentInputState::Closed => {
+                        // Input just closed — clear the buffer.
+                        me.clear_buffer_and_reset_undo_stack(ctx);
+                    }
+                }
+
+                // refresh_categories_state reads this flag on the next category refresh.
+                let is_cli_agent_input = matches!(new_input_state, CLIAgentInputState::Open { .. });
+                me.editor.update(ctx, |editor, ctx| {
+                    if let Some(ai_context_menu) = editor.ai_context_menu() {
+                        ai_context_menu.update(ctx, |menu, ctx| {
+                            menu.set_is_cli_agent_input(is_cli_agent_input, ctx);
+                        });
+                    }
+                });
+                // Sync the editor text colors with the (now active or inactive)
+                // alt-screen CLI agent background so input text stays legible.
+                me.update_cli_agent_editor_text_colors(ctx);
+                // Re-sync enter_settings whenever the rich input opens or closes.
+                me.update_cli_agent_enter_settings(ctx);
+                me.set_zero_state_hint_text(ctx);
+                ctx.notify();
+            });
+        }
 
         let prompt_render_helper = PromptRenderHelper::new(
             sessions.clone(),
@@ -3044,12 +3055,15 @@ impl Input {
 
                         if !other_agent_view_controller_clone.as_ref(app).is_active()
                             && !cfg!(target_os = "macos")
-                            && !CLIAgentSessionsModel::as_ref(app).is_input_open(terminal_view_id)
+                            && !CLIAgentSessionsModel::input_open_for_terminal(
+                                terminal_view_id,
+                                app,
+                            )
                         {
                             context.set.insert(flags::CTRL_ENTER_ENTERS_AGENT_VIEW);
                         }
 
-                        if CLIAgentSessionsModel::as_ref(app).is_input_open(terminal_view_id) {
+                        if CLIAgentSessionsModel::input_open_for_terminal(terminal_view_id, app) {
                             context.set.insert(flags::CLI_AGENT_RICH_INPUT_OPEN);
                         }
                     })),
@@ -3341,47 +3355,49 @@ impl Input {
         // or its being cleared. Mirrors the set used by
         // `agent_conversation_event_affects_vertical_tabs` in `workspace/view.rs` that keeps
         // vertical tab progress indicators in sync.
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            move |me, _, event, ctx| {
-                let affects_hint = matches!(
-                    event,
-                    BlocklistAIHistoryEvent::UpdatedConversationStatus { .. }
-                        | BlocklistAIHistoryEvent::SetActiveConversation { .. }
-                        | BlocklistAIHistoryEvent::ClearedActiveConversation { .. }
-                        | BlocklistAIHistoryEvent::ClearedConversationsForTerminalSurface { .. }
-                        | BlocklistAIHistoryEvent::StartedNewConversation { .. }
-                        | BlocklistAIHistoryEvent::SplitConversation { .. }
-                        | BlocklistAIHistoryEvent::AppendedExchange { .. }
-                        | BlocklistAIHistoryEvent::UpdatedStreamingExchange { .. }
-                        | BlocklistAIHistoryEvent::UpdatedConversationMetadata { .. }
-                        | BlocklistAIHistoryEvent::RestoredConversations { .. }
-                );
-                if !affects_hint {
-                    return;
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                move |me, _, event, ctx| {
+                    let affects_hint = matches!(
+                        event,
+                        BlocklistAIHistoryEvent::UpdatedConversationStatus { .. }
+                            | BlocklistAIHistoryEvent::SetActiveConversation { .. }
+                            | BlocklistAIHistoryEvent::ClearedActiveConversation { .. }
+                            | BlocklistAIHistoryEvent::ClearedConversationsForTerminalSurface { .. }
+                            | BlocklistAIHistoryEvent::StartedNewConversation { .. }
+                            | BlocklistAIHistoryEvent::SplitConversation { .. }
+                            | BlocklistAIHistoryEvent::AppendedExchange { .. }
+                            | BlocklistAIHistoryEvent::UpdatedStreamingExchange { .. }
+                            | BlocklistAIHistoryEvent::UpdatedConversationMetadata { .. }
+                            | BlocklistAIHistoryEvent::RestoredConversations { .. }
+                    );
+                    if !affects_hint {
+                        return;
+                    }
+                    if event.terminal_surface_id() != Some(terminal_view_id) {
+                        return;
+                    }
+                    me.set_zero_state_hint_text(ctx);
+                    ctx.notify();
+                },
+            );
+            ctx.subscribe_to_model(&QueuedQueryModel::handle(ctx), |me, _, event, ctx| {
+                let affects_hint = match event {
+                    QueuedQueryEvent::QueueNextPromptToggled { conversation_id } => me
+                        .ai_context_model
+                        .as_ref(ctx)
+                        .selected_conversation_id(ctx)
+                        .is_some_and(|selected_id| selected_id == *conversation_id),
+                    QueuedQueryEvent::DefaultModeChanged => true,
+                    _ => false,
+                };
+                if affects_hint {
+                    me.set_zero_state_hint_text(ctx);
+                    ctx.notify();
                 }
-                if event.terminal_surface_id() != Some(terminal_view_id) {
-                    return;
-                }
-                me.set_zero_state_hint_text(ctx);
-                ctx.notify();
-            },
-        );
-        ctx.subscribe_to_model(&QueuedQueryModel::handle(ctx), |me, _, event, ctx| {
-            let affects_hint = match event {
-                QueuedQueryEvent::QueueNextPromptToggled { conversation_id } => me
-                    .ai_context_model
-                    .as_ref(ctx)
-                    .selected_conversation_id(ctx)
-                    .is_some_and(|selected_id| selected_id == *conversation_id),
-                QueuedQueryEvent::DefaultModeChanged => true,
-                _ => false,
-            };
-            if affects_hint {
-                me.set_zero_state_hint_text(ctx);
-                ctx.notify();
-            }
-        });
+            });
+        }
 
         // Refresh the ghost text when control of a long-running command changes hands —
         // queue mode is auto-enabled while the agent holds control, so the steer/queue
@@ -3737,30 +3753,34 @@ impl Input {
             ctx.notify();
         });
 
-        let agent_status_view = ctx.add_typed_action_view(|ctx| {
-            BlocklistAIStatusBar::new(
-                ai_controller.clone(),
-                agent_view_controller.clone(),
-                cli_subagent_controller.clone(),
-                ai_action_model.clone(),
-                ai_context_model.clone(),
-                ai_input_model.clone(),
-                buffer_model,
-                &model_events,
-                model.clone(),
-                agent_shortcut_view_model.clone(),
-                // Wired post-construction via `attach_ambient_agent_view_model`.
-                None,
-                suggestions_mode_model.clone(),
-                slash_command_model.clone(),
-                ephemeral_message_model.clone(),
-                handoff_compose_state.clone(),
-                terminal_view_id,
-                ctx,
-            )
+        let agent_status_view = (!crate::warp_lite::is_active()).then(|| {
+            ctx.add_typed_action_view(|ctx| {
+                BlocklistAIStatusBar::new(
+                    ai_controller.clone(),
+                    agent_view_controller.clone(),
+                    cli_subagent_controller.clone(),
+                    ai_action_model.clone(),
+                    ai_context_model.clone(),
+                    ai_input_model.clone(),
+                    buffer_model,
+                    &model_events,
+                    model.clone(),
+                    agent_shortcut_view_model.clone(),
+                    // Wired post-construction via `attach_ambient_agent_view_model`.
+                    None,
+                    suggestions_mode_model.clone(),
+                    slash_command_model.clone(),
+                    ephemeral_message_model.clone(),
+                    handoff_compose_state.clone(),
+                    terminal_view_id,
+                    ctx,
+                )
+            })
         });
 
-        let queued_prompts_panel = FeatureFlag::QueueSlashCommand.is_enabled().then(|| {
+        let queued_prompts_panel = (!crate::warp_lite::is_active()
+            && FeatureFlag::QueueSlashCommand.is_enabled())
+        .then(|| {
             let cli_subagent_controller = cli_subagent_controller.clone();
             let host_editor = editor.clone();
             let panel = ctx.add_typed_action_view(|ctx| {
@@ -3913,8 +3933,8 @@ impl Input {
         });
     }
 
-    pub fn agent_status_bar(&self) -> &ViewHandle<BlocklistAIStatusBar> {
-        &self.agent_status_view
+    pub fn agent_status_bar(&self) -> Option<&ViewHandle<BlocklistAIStatusBar>> {
+        self.agent_status_view.as_ref()
     }
 
     fn handle_queued_prompts_panel_event(
@@ -4004,7 +4024,7 @@ impl Input {
     /// Returns whether the active queued prompt is being edited inline.
     fn is_editing_queued_prompt(&self, ctx: &AppContext) -> bool {
         let Some(conversation_id) =
-            BlocklistAIHistoryModel::as_ref(ctx).active_conversation_id(self.terminal_view_id)
+            BlocklistAIHistoryModel::active_id_for_terminal(self.terminal_view_id, ctx)
         else {
             return false;
         };
@@ -4014,7 +4034,9 @@ impl Input {
     }
 
     pub fn agent_input_footer(&self) -> &ViewHandle<AgentInputFooter> {
-        &self.agent_input_footer
+        self.agent_input_footer
+            .as_ref()
+            .expect("agent input requires an agent footer")
     }
 
     fn ambient_agent_view_model(&self) -> Option<&ModelHandle<AmbientAgentViewModel>> {
@@ -4210,9 +4232,9 @@ impl Input {
     }
 
     pub(super) fn open_v2_environment_selector(&mut self, ctx: &mut ViewContext<Self>) {
-        self.agent_input_footer
-            .clone()
-            .update(ctx, |footer, ctx| footer.open_v2_environment_selector(ctx));
+        if let Some(footer) = &self.agent_input_footer {
+            footer.update(ctx, |footer, ctx| footer.open_v2_environment_selector(ctx));
+        }
     }
 
     /// Restores the `&` handoff compose draft after a workspace failure.
@@ -4372,7 +4394,7 @@ impl Input {
             && FeatureFlag::AgentView.is_enabled()
             && self.agent_view_controller.as_ref(ctx).is_fullscreen()
             && !is_cloud
-            && !CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id)
+            && !CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx)
             && self.prefix_mode(ctx) == InputPrefixMode::None
     }
 
@@ -4503,8 +4525,7 @@ impl Input {
     /// active source conversation has at least one exchange to hand off.
     #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
     fn source_conversation_has_content(&self, ctx: &AppContext) -> bool {
-        BlocklistAIHistoryModel::as_ref(ctx)
-            .active_conversation(self.terminal_view_id)
+        BlocklistAIHistoryModel::active_for_terminal(self.terminal_view_id, ctx)
             .is_some_and(|c| !c.is_empty())
     }
 
@@ -4854,7 +4875,7 @@ impl Input {
         // Don't open menu if there's a long-running command — unless the CLI agent
         // rich input is open (the CLI agent itself is the long-running command).
         let is_cli_agent_input =
-            CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+            CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
         if !is_cli_agent_input
             && self
                 .model
@@ -5164,8 +5185,7 @@ impl Input {
         if self.skill_selector_should_invoke {
             // Insert the skill invocation into the buffer using the CLI agent's
             // native prefix (e.g. "/" for most agents, "$" for Codex).
-            let prefix = CLIAgentSessionsModel::as_ref(ctx)
-                .session(self.terminal_view_id)
+            let prefix = CLIAgentSessionsModel::for_terminal(self.terminal_view_id, ctx)
                 .map(|s| s.agent.skill_command_prefix())
                 .unwrap_or("/");
             self.editor.update(ctx, |editor, ctx| {
@@ -5754,10 +5774,11 @@ impl Input {
         }
 
         // Don't open inline history menu if a chip menu or model selector is already open
-        let agent_footer = self.agent_input_footer.as_ref(ctx);
         if self.prompt_render_helper.has_open_chip_menu(ctx)
-            || agent_footer.has_open_chip_menu(ctx)
-            || agent_footer.is_model_selector_open(ctx)
+            || self.agent_input_footer.as_ref().is_some_and(|view| {
+                let footer = view.as_ref(ctx);
+                footer.has_open_chip_menu(ctx) || footer.is_model_selector_open(ctx)
+            })
         {
             return;
         }
@@ -6116,10 +6137,10 @@ impl Input {
         cancellation_reason: CancellationReason,
     ) {
         self.ai_controller.update(ctx, |controller, ctx| {
-            let active_conversation_id = BlocklistAIHistoryModel::as_ref(ctx)
-                .active_conversation(self.terminal_view_id)
-                .filter(|conversation| conversation.status().is_in_progress())
-                .map(|conversation| conversation.id());
+            let active_conversation_id =
+                BlocklistAIHistoryModel::active_for_terminal(self.terminal_view_id, ctx)
+                    .filter(|conversation| conversation.status().is_in_progress())
+                    .map(|conversation| conversation.id());
             if let Some(active_conversation_id) = active_conversation_id {
                 controller.cancel_conversation_progress(
                     active_conversation_id,
@@ -6687,8 +6708,7 @@ impl Input {
             return Cow::Borrowed(AGENT_MODE_AI_DISABLED_AUTODETECTION_DISABLED_HINT_TEXT);
         }
 
-        CLIAgentSessionsModel::as_ref(ctx)
-            .session(self.terminal_view_id)
+        CLIAgentSessionsModel::for_terminal(self.terminal_view_id, ctx)
             .map(|session| match session.agent {
                 CLIAgent::Unknown => Cow::Borrowed(CLI_AGENT_RICH_INPUT_HINT_TEXT),
                 _ => Cow::Owned(format!(
@@ -6722,7 +6742,7 @@ impl Input {
             }
         });
 
-        if CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id) {
+        if CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx) {
             let hint = self.cli_agent_rich_input_hint_text(ctx);
             self.editor.update(ctx, |editor, ctx| {
                 editor.set_placeholder_text(hint, ctx);
@@ -6730,9 +6750,9 @@ impl Input {
             return;
         }
         if self.prefix_mode(ctx) == InputPrefixMode::CloudHandoff {
-            let conversation_is_empty = BlocklistAIHistoryModel::as_ref(ctx)
-                .active_conversation(self.terminal_view_id)
-                .is_none_or(|c| c.is_empty());
+            let conversation_is_empty =
+                BlocklistAIHistoryModel::active_for_terminal(self.terminal_view_id, ctx)
+                    .is_none_or(|c| c.is_empty());
             let hint = if conversation_is_empty {
                 CLOUD_MODE_V2_HINT_TEXT.to_owned()
             } else {
@@ -7162,6 +7182,9 @@ impl Input {
     }
 
     fn has_queued_command_in_flight(&self, ctx: &AppContext) -> bool {
+        if crate::warp_lite::is_active() {
+            return false;
+        }
         QueuedQueryModel::as_ref(ctx)
             .command_in_flight_for_terminal_view(
                 self.terminal_view_id,
@@ -7423,7 +7446,7 @@ impl Input {
         ctx: &mut ViewContext<Self>,
     ) {
         let active_conversation =
-            BlocklistAIHistoryModel::as_ref(ctx).active_conversation(self.terminal_view_id);
+            BlocklistAIHistoryModel::active_for_terminal(self.terminal_view_id, ctx);
 
         if self.model.lock().shared_session_status().is_viewer() {
             let server_conversation_token = active_conversation
@@ -10094,7 +10117,7 @@ impl Input {
                     // * In terminal view, this eans the user overrode a mis-classified agent prompt
                     //   to a terminal command.
                     let is_cli_agent_input_open =
-                        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+                        CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
                     let should_reenable_autodetection = (ai_settings
                         .is_ai_autodetection_enabled(ctx)
                         && is_fullscreen_agent_view_active
@@ -10123,12 +10146,13 @@ impl Input {
                     .block_list()
                     .active_block()
                     .is_agent_in_control_or_tagged_in();
-                let is_cli_agent_bash_mode_input_open = CLIAgentSessionsModel::as_ref(ctx)
-                    .session(self.terminal_view_id)
-                    .is_some_and(|s| {
-                        s.agent.supports_bash_mode()
-                            && matches!(s.input_state, CLIAgentInputState::Open { .. })
-                    });
+                let is_cli_agent_bash_mode_input_open =
+                    CLIAgentSessionsModel::for_terminal(self.terminal_view_id, ctx).is_some_and(
+                        |s| {
+                            s.agent.supports_bash_mode()
+                                && matches!(s.input_state, CLIAgentInputState::Open { .. })
+                        },
+                    );
                 if FeatureFlag::AgentMode.is_enabled()
                     && !is_locked_shell_mode
                     && (!FeatureFlag::AgentView.is_enabled()
@@ -10663,7 +10687,7 @@ impl Input {
                     });
                 } else if self.ai_input_model.as_ref(ctx).is_input_type_locked() {
                     let is_cli_agent_input_open =
-                        CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+                        CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
                     let is_agent_view_fullscreen =
                         self.agent_view_controller.as_ref(ctx).is_fullscreen();
                     if is_agent_view_fullscreen || is_cli_agent_input_open {
@@ -11007,7 +11031,7 @@ impl Input {
         // the UDI setting or the `AgentView` feature flag. Its own composer
         // gates image chips on `ImageAsContext` + an active CLI agent session.
         let is_cli_agent_input_open =
-            CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+            CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
         if is_cli_agent_input_open {
             return true;
         }
@@ -11210,7 +11234,7 @@ impl Input {
             }
             InputPrefixMode::Shell => {
                 let is_cli_agent_input_open =
-                    CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+                    CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
                 if self.agent_view_controller.as_ref(ctx).is_fullscreen() || is_cli_agent_input_open
                 {
                     self.exit_shell_mode_to_ai(ctx);
@@ -11679,7 +11703,7 @@ impl Input {
         // However, completions are disabled on warpified remote hosts because
         // in-band generators don't work in this context (with CLI agent).
         let is_cli_agent_shell_mode = self.is_locked_in_shell_mode(ctx)
-            && CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id)
+            && CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx)
             && !self
                 .active_session(ctx)
                 .is_some_and(|s| matches!(s.session_type(), SessionType::WarpifiedRemote { .. }));
@@ -12781,7 +12805,7 @@ impl Input {
             return;
         }
 
-        if CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id) {
+        if CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx) {
             // If the @ context menu is open, Enter selects the highlighted item
             // instead of submitting the CLI agent input.
             if matches!(
@@ -12964,7 +12988,7 @@ impl Input {
             // The locked initial cloud-mode head row is not sendable, so Enter does nothing
             // while it sits at the head of the queue.
             let conversation_id =
-                BlocklistAIHistoryModel::as_ref(ctx).active_conversation_id(self.terminal_view_id);
+                BlocklistAIHistoryModel::active_id_for_terminal(self.terminal_view_id, ctx);
             let top_row = conversation_id.and_then(|conversation_id| {
                 QueuedQueryModel::as_ref(ctx)
                     .queue(conversation_id)
@@ -13075,10 +13099,10 @@ impl Input {
             // Cancel actively streaming conversations if we're able to run the command.
             // This is possible in persistent input mode.
             self.ai_controller.update(ctx, |controller, ctx| {
-                let active_conversation_id = BlocklistAIHistoryModel::as_ref(ctx)
-                    .active_conversation(self.terminal_view_id)
-                    .filter(|conversation| conversation.status().is_in_progress())
-                    .map(|conversation| conversation.id());
+                let active_conversation_id =
+                    BlocklistAIHistoryModel::active_for_terminal(self.terminal_view_id, ctx)
+                        .filter(|conversation| conversation.status().is_in_progress())
+                        .map(|conversation| conversation.id());
                 if let Some(active_conversation_id) = active_conversation_id {
                     controller.cancel_conversation_progress(
                         active_conversation_id,
@@ -13104,7 +13128,7 @@ impl Input {
     /// otherwise emits [`Event::CtrlEnter`]. Exposed `pub(crate)` for unit tests.
     pub(crate) fn input_ctrl_enter(&mut self, ctx: &mut ViewContext<Self>) {
         if !crate::warp_lite::is_active()
-            && CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id)
+            && CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx)
             && *AISettings::as_ref(ctx).submit_on_ctrl_enter
         {
             self.emit_submit_cli_agent_input(ctx);
@@ -14235,7 +14259,7 @@ impl Input {
     /// the agent view, the autodetection setting is respected.
     fn exit_shell_mode_to_ai(&mut self, ctx: &mut ViewContext<Self>) {
         let is_cli_agent_input_open =
-            CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+            CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
         let new_config = if is_cli_agent_input_open {
             InputConfig {
                 input_type: InputType::AI,
@@ -14808,9 +14832,11 @@ impl Input {
                 prompt.update_session_context(session_context.clone(), prompt_ctx);
             });
 
-        self.agent_input_footer.update(ctx, |footer, footer_ctx| {
-            footer.update_session_context(session_context, footer_ctx);
-        });
+        if let Some(footer) = &self.agent_input_footer {
+            footer.update(ctx, |footer, footer_ctx| {
+                footer.update_session_context(session_context, footer_ctx);
+            });
+        }
     }
 
     pub fn update_repo_path(&mut self, repo_path: Option<PathBuf>, ctx: &mut ViewContext<Self>) {
@@ -14820,9 +14846,11 @@ impl Input {
                 prompt.update_repo_path(repo_path.clone(), prompt_ctx);
             });
 
-        self.agent_input_footer.update(ctx, |footer, footer_ctx| {
-            footer.set_current_repo_path(repo_path.clone(), footer_ctx);
-        });
+        if let Some(footer) = &self.agent_input_footer {
+            footer.update(ctx, |footer, footer_ctx| {
+                footer.set_current_repo_path(repo_path.clone(), footer_ctx);
+            });
+        }
 
         self.slash_command_data_source.update(ctx, {
             let repo_path = repo_path.clone();
@@ -15433,9 +15461,10 @@ impl View for Input {
             } else if self.prompt_render_helper.has_open_chip_menu(ctx) {
                 // Focus the PromptDisplay, which will in turn focus any open chip menu
                 ctx.focus(self.prompt_render_helper.prompt_view());
-            } else if self.agent_input_footer.as_ref(ctx).has_open_chip_menu(ctx) {
-                // Focus the AgentInputFooter, which will in turn focus any open chip menu
-                ctx.focus(&self.agent_input_footer);
+            } else if let Some(footer) = &self.agent_input_footer
+                && footer.as_ref(ctx).has_open_chip_menu(ctx)
+            {
+                ctx.focus(footer);
             } else {
                 self.close_voltron(ctx);
                 ctx.focus(&self.editor);
@@ -15519,12 +15548,12 @@ impl View for Input {
                 .is_profile_model_selector_open(app);
         let is_agent_footer_model_selector_open = self
             .agent_input_footer
-            .as_ref(app)
-            .is_model_selector_open(app);
+            .as_ref()
+            .is_some_and(|footer| footer.as_ref(app).is_model_selector_open(app));
         let is_v2_model_selector_open = self
             .agent_input_footer
-            .as_ref(app)
-            .is_v2_model_selector_open(app);
+            .as_ref()
+            .is_some_and(|footer| footer.as_ref(app).is_v2_model_selector_open(app));
         let is_v2_host_selector_open = self
             .host_selector()
             .is_some_and(|view| view.as_ref(app).is_menu_open());
@@ -15533,8 +15562,8 @@ impl View for Input {
             .is_some_and(|view| view.as_ref(app).is_menu_open());
         let is_v2_environment_selector_open = self
             .agent_input_footer
-            .as_ref(app)
-            .is_v2_environment_selector_open(app);
+            .as_ref()
+            .is_some_and(|footer| footer.as_ref(app).is_v2_environment_selector_open(app));
         if is_profile_model_selector_open
             || is_agent_footer_model_selector_open
             || is_v2_model_selector_open
@@ -15546,14 +15575,18 @@ impl View for Input {
         }
 
         if self.prompt_render_helper.has_open_chip_menu(app)
-            || self.agent_input_footer.as_ref(app).has_open_chip_menu(app)
+            || self
+                .agent_input_footer
+                .as_ref()
+                .is_some_and(|footer| footer.as_ref(app).has_open_chip_menu(app))
         {
             ctx.set.insert("PromptChipMenuOpen");
         }
 
-        if BlocklistAIHistoryModel::as_ref(app)
-            .all_live_conversations_for_terminal_surface(self.terminal_view_id)
-            .any(|conversation| conversation.initial_user_query().is_some())
+        if !crate::warp_lite::is_active()
+            && BlocklistAIHistoryModel::as_ref(app)
+                .all_live_conversations_for_terminal_surface(self.terminal_view_id)
+                .any(|conversation| conversation.initial_user_query().is_some())
         {
             ctx.set.insert("ActiveAIConversationHasHistory");
         }
@@ -15631,7 +15664,7 @@ impl View for Input {
                 self.render_terminal_input(app)
             };
         }
-        if CLIAgentSessionsModel::as_ref(app).is_input_open(self.terminal_view_id) {
+        if CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, app) {
             return self.render_cli_agent_input(app);
         }
         let is_universal_input = self.should_show_universal_developer_input(app);
@@ -15757,7 +15790,7 @@ fn maybe_render_ai_input_indicators(
     // agent view OR inside the CLI agent rich input (e.g. Claude Code bash mode).
     let is_locked_shell = !is_ai_input_enabled && is_input_type_locked;
     let is_cli_agent_input_open =
-        CLIAgentSessionsModel::as_ref(app).is_input_open(terminal_view_id);
+        CLIAgentSessionsModel::input_open_for_terminal(terminal_view_id, app);
     if handoff_compose_state.as_ref(app).is_active() && is_agent_view_active {
         return Some(render_prefix_mode_indicator(
             CLOUD_HANDOFF_INPUT_PREFIX,
@@ -15832,8 +15865,9 @@ impl Input {
         Vec<crate::context_chips::ContextChipKind>,
     ) {
         self.agent_input_footer
-            .as_ref(app)
-            .displayed_chip_kinds(app)
+            .as_ref()
+            .map(|footer| footer.as_ref(app).displayed_chip_kinds(app))
+            .unwrap_or_default()
     }
 
     pub fn cli_footer_chip_kinds(
@@ -15841,8 +15875,9 @@ impl Input {
         app: &AppContext,
     ) -> Vec<crate::context_chips::ContextChipKind> {
         self.agent_input_footer
-            .as_ref(app)
-            .cli_display_chip_kinds(app)
+            .as_ref()
+            .map(|footer| footer.as_ref(app).cli_display_chip_kinds(app))
+            .unwrap_or_default()
     }
 }
 

@@ -44,13 +44,15 @@ const DRAG_PREVIEW_HEADER_MAX_WIDTH: f32 = 400.;
 pub fn init(app: &mut AppContext) {
     use warpui::keymap::macros::*;
 
-    app.register_editable_bindings([EditableBinding::new(
-        "pane:share_pane_contents",
-        "Share pane",
-        PaneAction::ShareContents,
-    )
-    .with_custom_action(CustomAction::SharePaneContents)
-    .with_context_predicate(id!("PaneView") & id!(HAS_SHARED_OBJECT_CONTEXT_KEY))]);
+    if !crate::warp_lite::is_active() {
+        app.register_editable_bindings([EditableBinding::new(
+            "pane:share_pane_contents",
+            "Share pane",
+            PaneAction::ShareContents,
+        )
+        .with_custom_action(CustomAction::SharePaneContents)
+        .with_context_predicate(id!("PaneView") & id!(HAS_SHARED_OBJECT_CONTEXT_KEY))]);
+    }
 }
 
 pub enum PaneViewEvent {

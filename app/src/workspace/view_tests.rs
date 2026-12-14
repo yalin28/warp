@@ -39,7 +39,6 @@ use crate::ai::outline::RepoOutlines;
 use crate::ai::persisted_workspace::PersistedWorkspace;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::ai::skills::SkillManager;
-use crate::changelog_model::ChangelogModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::model::view::CloudViewModel;
 use crate::context_chips::prompt::Prompt;
@@ -95,7 +94,6 @@ pub(crate) fn initialize_app(app: &mut App) {
     app.add_singleton_model(AuthManager::new_for_test);
     app.add_singleton_model(|_ctx| PtySpawner::new_for_test());
     app.add_singleton_model(|_| Prompt::mock());
-    app.add_singleton_model(|ctx| AutoupdateState::new(ServerApiProvider::as_ref(ctx).get()));
     app.add_singleton_model(|_| NetworkStatus::new());
     app.add_singleton_model(|_| SystemStats::new());
     app.add_singleton_model(|_| crate::tab::TabShortcutModifierState::new());
@@ -115,8 +113,6 @@ pub(crate) fn initialize_app(app: &mut App) {
     app.add_singleton_model(|_| DisplayCount::mock());
     app.add_singleton_model(PrivacySettings::mock);
     app.add_singleton_model(|_| KeybindingChangedNotifier::new());
-    app.add_singleton_model(|_ctx| RelaunchModel::new());
-    app.add_singleton_model(|ctx| ChangelogModel::new(ServerApiProvider::as_ref(ctx).get()));
     app.add_singleton_model(|_| GitHubAuthNotifier::new());
     app.add_singleton_model(|_ctx| SyncedInputState::mock());
     app.add_singleton_model(|_| ResizableData::default());
@@ -1113,44 +1109,6 @@ fn reopen_closed_session_menu_item(
         Some(MenuItem::Item(fields)) if fields.label() == "Reopen closed session" => fields,
         _ => panic!("expected Reopen closed session to be the last new-session menu item"),
     }
-}
-
-#[test]
-fn test_reward_modal_no_overlap() {
-    App::test((), |mut app| async move {
-        initialize_app(&mut app);
-
-        let workspace = mock_workspace(&mut app);
-
-        // Trigger the referral reward response
-        workspace.update(&mut app, |view, ctx| {
-            view.handle_referral_theme_status_event(
-                &ReferralThemeEvent::SentReferralThemeActivated,
-                ctx,
-            );
-
-            // This _should_ show the reward modal, since the changelog modal is _not_ active
-            assert!(view.current_workspace_state.is_reward_modal_open);
-        });
-    });
-}
-
-#[test]
-fn test_reward_modal_shows_for_received_referral() {
-    App::test((), |mut app| async move {
-        initialize_app(&mut app);
-
-        let workspace = mock_workspace(&mut app);
-
-        workspace.update(&mut app, |view, ctx| {
-            view.handle_referral_theme_status_event(
-                &ReferralThemeEvent::ReceivedReferralThemeActivated,
-                ctx,
-            );
-
-            assert!(view.current_workspace_state.is_reward_modal_open);
-        });
-    });
 }
 
 #[test]
@@ -2775,9 +2733,15 @@ fn test_left_panel_window_scoped_disabled_keeps_per_tab_state() {
     });
 }
 
+fn enable_vertical_tabs_for_test() -> impl Drop {
+    // Mockito must initialize its runtime before workspace background tasks start.
+    drop(ChannelState::mock_server());
+    FeatureFlag::VerticalTabs.override_enabled(true)
+}
+
 #[test]
 fn test_vertical_tabs_panel_visibility_restores_from_window_snapshot() {
-    let _vertical_tabs_guard = FeatureFlag::VerticalTabs.override_enabled(true);
+    let _vertical_tabs_guard = enable_vertical_tabs_for_test();
     App::test((), |mut app| async move {
         initialize_app(&mut app);
         app.update(|ctx| {
@@ -2828,7 +2792,7 @@ fn test_open_vertical_tabs_panel_is_idempotent() {
 
 #[test]
 fn test_vertical_tabs_panel_restored_open_when_show_in_restored_windows_enabled() {
-    let _vertical_tabs_guard = FeatureFlag::VerticalTabs.override_enabled(true);
+    let _vertical_tabs_guard = enable_vertical_tabs_for_test();
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -2863,7 +2827,7 @@ fn test_vertical_tabs_panel_closed_when_disabled_even_if_persisted_open() {
     // and the user then disables vertical tabs, restoring the workspace must
     // not honor the stale snapshot — otherwise a dismiss underlay paints over
     // the window and silently swallows every click.
-    let _vertical_tabs_guard = FeatureFlag::VerticalTabs.override_enabled(true);
+    let _vertical_tabs_guard = enable_vertical_tabs_for_test();
     App::test((), |mut app| async move {
         initialize_app(&mut app);
 
@@ -2885,6 +2849,10 @@ fn test_vertical_tabs_panel_closed_when_disabled_even_if_persisted_open() {
                 report_if_error!(settings.use_vertical_tabs.set_value(false, ctx));
             });
         });
+        let transferred = transferred_tab_workspace(&mut app, true);
+        transferred.read(&app, |workspace, _| {
+            assert!(!workspace.vertical_tabs_panel_open);
+        });
         let restored = restored_workspace(&mut app, open_snapshot);
         restored.read(&app, |workspace, _| {
             assert!(!workspace.vertical_tabs_panel_open);
@@ -2894,7 +2862,7 @@ fn test_vertical_tabs_panel_closed_when_disabled_even_if_persisted_open() {
 
 #[test]
 fn test_vertical_tabs_panel_defaults_open_for_new_window_when_vertical_tabs_enabled() {
-    let _vertical_tabs_guard = FeatureFlag::VerticalTabs.override_enabled(true);
+    let _vertical_tabs_guard = enable_vertical_tabs_for_test();
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -2914,7 +2882,7 @@ fn test_vertical_tabs_panel_defaults_open_for_new_window_when_vertical_tabs_enab
 
 #[test]
 fn test_vertical_tabs_panel_inherits_transferred_tab_source_window_state() {
-    let _vertical_tabs_guard = FeatureFlag::VerticalTabs.override_enabled(true);
+    let _vertical_tabs_guard = enable_vertical_tabs_for_test();
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -2938,7 +2906,7 @@ fn test_vertical_tabs_panel_inherits_transferred_tab_source_window_state() {
 
 #[test]
 fn test_vertical_tabs_panel_auto_shows_when_setting_enabled() {
-    let _vertical_tabs_guard = FeatureFlag::VerticalTabs.override_enabled(true);
+    let _vertical_tabs_guard = enable_vertical_tabs_for_test();
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);

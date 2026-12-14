@@ -310,6 +310,23 @@ pub struct BlocklistAIHistoryModel {
 }
 
 impl BlocklistAIHistoryModel {
+    pub(crate) fn active_for_terminal(id: EntityId, ctx: &AppContext) -> Option<&AIConversation> {
+        if crate::warp_lite::is_active() {
+            return None;
+        }
+        Self::as_ref(ctx).active_conversation(id)
+    }
+
+    pub(crate) fn active_id_for_terminal(
+        id: EntityId,
+        ctx: &AppContext,
+    ) -> Option<AIConversationId> {
+        if crate::warp_lite::is_active() {
+            return None;
+        }
+        Self::as_ref(ctx).active_conversation_id(id)
+    }
+
     pub(crate) fn new(
         persisted_queries: Vec<PersistedAIInput>,
         prompt_history: Vec<(String, DateTime<Local>)>,

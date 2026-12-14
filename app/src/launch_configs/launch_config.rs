@@ -21,6 +21,15 @@ pub struct LaunchConfig {
 }
 
 impl LaunchConfig {
+    pub(crate) fn is_supported(&self) -> bool {
+        !crate::warp_lite::is_active()
+            || self
+                .windows
+                .iter()
+                .flat_map(|window| &window.tabs)
+                .all(|tab| tab.layout.is_local())
+    }
+
     pub fn from_snapshot(name: String, app_state: &AppState) -> Self {
         Self {
             name,
@@ -197,6 +206,13 @@ impl TabTemplate {
 }
 
 impl PaneTemplateType {
+    fn is_local(&self) -> bool {
+        match self {
+            Self::PaneTemplate { pane_mode, .. } => *pane_mode == PaneMode::Terminal,
+            Self::PaneBranchTemplate { panes, .. } => panes.iter().all(Self::is_local),
+        }
+    }
+
     fn add_commands_to_startup_pane(&mut self, tab_commands: Vec<CommandTemplate>) -> bool {
         match self {
             PaneTemplateType::PaneTemplate { commands, .. } => {

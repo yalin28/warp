@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
 use warp_core::ui::builder::UiBuilder;
-use warp_core::ui::theme::AnsiColors;
 use warp_core::ui::theme::color::internal_colors;
+use warp_core::ui::theme::{AnsiColors, WarpTheme};
 use warpui::r#async::{SpawnedFutureHandle, Timer};
 use warpui::elements::{
     Align, Border, ChildAnchor, Clipped, ConstrainedBox, Container, CornerRadius,
@@ -276,6 +276,32 @@ const TAB_PINNED_CONTENT_HORIZONTAL_PADDING: f32 = 26.0;
 // Width below which a pinned tab/group header drops its idle pin (shared so both
 // vanish together), early enough that the pin never overlaps the centered title/icon.
 pub(crate) const TAB_PIN_VANISH_THRESHOLD: f32 = 70.0;
+
+pub(crate) fn lite_tab_close_button(state: MouseStateHandle, theme: &WarpTheme) -> Hoverable {
+    Hoverable::new(state, |state| {
+        let (color, background) = if state.is_hovered() {
+            let fill = if state.is_clicked() {
+                internal_colors::fg_overlay_4(theme)
+            } else {
+                internal_colors::fg_overlay_2(theme)
+            };
+            (theme.main_text_color(theme.background()), fill.into())
+        } else {
+            (theme.sub_text_color(theme.background()), Fill::None)
+        };
+        Container::new(
+            ConstrainedBox::new(Icon::X.to_warpui_icon(color).finish())
+                .with_width(14.)
+                .with_height(14.)
+                .finish(),
+        )
+        .with_uniform_padding(3.)
+        .with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.)))
+        .with_background(background)
+        .finish()
+    })
+    .with_cursor(warpui::platform::Cursor::PointingHand)
+}
 
 /// Represents the user's manual tab-color selection state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1164,7 +1190,17 @@ impl<'a> TabComponent<'a> {
         ctx: &'a AppContext,
     ) -> Self {
         let appearance = Appearance::as_ref(ctx);
-        let title = tab.pane_group.as_ref(ctx).display_title(ctx);
+        let group = tab.pane_group.as_ref(ctx);
+        let mut title = group.display_title(ctx);
+        let has_custom_title = group.custom_title(ctx).is_some();
+        if crate::warp_lite::uses_capsule_tab_bar()
+            && !has_custom_title
+            && let Some(view) = group.focused_session_view(ctx)
+            && let Some(shell) = view.as_ref(ctx).active_session_shell_type(ctx)
+            && view.as_ref(ctx).display_working_directory(ctx).as_deref() == Some(title.as_str())
+        {
+            title = format!("{}  {title}", shell.name());
+        }
 
         let active_pane_is_ambient_agent_session = tab
             .pane_group
@@ -1249,7 +1285,7 @@ impl<'a> TabComponent<'a> {
             tab_bar,
             editor,
             title,
-            has_custom_title: tab.pane_group.as_ref(ctx).custom_title(ctx).is_some(),
+            has_custom_title,
             tab_index,
             styles: TabStyles::default(appearance, tab.color()),
             ui_builder: appearance.ui_builder().clone(),
@@ -1311,7 +1347,7 @@ impl<'a> TabComponent<'a> {
         let terminal_view_ref = terminal_view.as_ref(app);
         let is_long_running = terminal_view_ref.is_long_running();
         let conversation =
-            BlocklistAIHistoryModel::as_ref(app).active_conversation(terminal_view_ref.id())?;
+            BlocklistAIHistoryModel::active_for_terminal(terminal_view_ref.id(), app)?;
 
         // Show in-progress indicator when a shell command is running in the AgentView.
         // This matches vertical-tab behavior.
@@ -1390,8 +1426,7 @@ impl<'a> TabComponent<'a> {
             .as_ref(ctx)
             .focused_session_view(ctx)
             .map(|view| view.id())?;
-        let ai_history_model = BlocklistAIHistoryModel::as_ref(ctx);
-        let conversation = ai_history_model.active_conversation(terminal_view_id)?;
+        let conversation = BlocklistAIHistoryModel::active_for_terminal(terminal_view_id, ctx)?;
 
         // Don't show tooltip for passive conversations
         if conversation.is_entirely_passive() {
@@ -1540,44 +1575,49 @@ impl<'a> TabComponent<'a> {
             let position_id = tab_position_id(tab_index);
             let is_last_tab = tab_index == self.tab_bar.tab_count - 1;
 
-            let default_background = background.unwrap_or_else(|| {
-                Fill::Solid(coloru_with_opacity(
-                    self.appearance.theme().surface_3().into(),
-                    TAB_CLOSE_BUTTON_OPACITY,
-                ))
-            });
-
-            // Create 100% opacity background for hover state
-            let hover_background = if let Some(custom_background) = self.styles.background {
-                match custom_background {
-                    ThemeFill::Solid(color) => Fill::Solid(color),
-                    ThemeFill::VerticalGradient(gradient) => {
-                        Fill::Solid(gradient.get_most_opaque())
-                    }
-                    ThemeFill::HorizontalGradient(gradient) => {
-                        Fill::Solid(gradient.get_most_opaque())
-                    }
-                }
+            let button = if crate::warp_lite::uses_capsule_tab_bar() {
+                lite_tab_close_button(close_mouse_state, self.appearance.theme())
             } else {
-                Fill::Solid(self.appearance.theme().surface_3().into())
-            };
+                let default_background = background.unwrap_or_else(|| {
+                    Fill::Solid(coloru_with_opacity(
+                        self.appearance.theme().surface_3().into(),
+                        TAB_CLOSE_BUTTON_OPACITY,
+                    ))
+                });
 
-            let default_styles = UiComponentStyles {
-                background: Some(default_background),
-                border_radius: Some(CornerRadius::with_all(Radius::Pixels(2.0))),
-                ..UiComponentStyles::default()
-            };
+                // Create 100% opacity background for hover state
+                let hover_background = if let Some(custom_background) = self.styles.background {
+                    match custom_background {
+                        ThemeFill::Solid(color) => Fill::Solid(color),
+                        ThemeFill::VerticalGradient(gradient) => {
+                            Fill::Solid(gradient.get_most_opaque())
+                        }
+                        ThemeFill::HorizontalGradient(gradient) => {
+                            Fill::Solid(gradient.get_most_opaque())
+                        }
+                    }
+                } else {
+                    Fill::Solid(self.appearance.theme().surface_3().into())
+                };
 
-            let hover_styles = UiComponentStyles {
-                background: Some(hover_background),
-                ..default_styles
-            };
+                let default_styles = UiComponentStyles {
+                    background: Some(default_background),
+                    border_radius: Some(CornerRadius::with_all(Radius::Pixels(2.0))),
+                    ..UiComponentStyles::default()
+                };
 
-            icon_button(self.appearance, Icon::X, false, close_mouse_state)
-                .with_style(default_styles)
-                .with_active_styles(hover_styles)
-                .with_hovered_styles(hover_styles)
-                .build()
+                let hover_styles = UiComponentStyles {
+                    background: Some(hover_background),
+                    ..default_styles
+                };
+
+                icon_button(self.appearance, Icon::X, false, close_mouse_state)
+                    .with_style(default_styles)
+                    .with_active_styles(hover_styles)
+                    .with_hovered_styles(hover_styles)
+                    .build()
+            };
+            button
                 .on_hover(move |is_hover, ctx, _, _| {
                     if is_hover {
                         // When hover starts, dispatch action with current width
@@ -1594,6 +1634,13 @@ impl<'a> TabComponent<'a> {
                 .on_click(move |ctx, _, _| {
                     if is_last_tab {
                         ctx.dispatch_typed_action(WorkspaceAction::TabHoverWidthEnd);
+                    } else if crate::warp_lite::uses_capsule_tab_bar()
+                        && let Some(rect) = ctx.element_position_by_id(tab_position_id(tab_index))
+                    {
+                        // A synthetic hover after a layout change may not fire the hover callback.
+                        ctx.dispatch_typed_action(WorkspaceAction::TabHoverWidthStart {
+                            width: rect.width(),
+                        });
                     }
                     ctx.dispatch_typed_action(WorkspaceAction::CloseTab(tab_index))
                 })
@@ -1661,9 +1708,14 @@ impl<'a> TabComponent<'a> {
             {
                 let theme = self.appearance.theme();
                 Some(
-                    Icon::Terminal
-                        .to_warpui_icon(theme.sub_text_color(theme.background()))
-                        .finish(),
+                    Container::new(
+                        Icon::Terminal
+                            .to_warpui_icon(theme.ansi_fg_green().into())
+                            .finish(),
+                    )
+                    .with_background(theme.green_overlay_1())
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)))
+                    .finish(),
                 )
             }
             Indicator::None => None,
@@ -1786,7 +1838,9 @@ impl<'a> TabComponent<'a> {
 
     fn render_tab_container(&self, is_hovered: bool) -> Box<dyn Element> {
         let is_tab_dragging = self.is_tab_dragging();
-        let is_hovered = is_hovered && !self.tab_bar.is_any_tab_dragging;
+        let is_hovered = is_hovered
+            && !self.tab_bar.is_any_tab_dragging
+            && !(crate::warp_lite::uses_capsule_tab_bar() && self.is_tab_being_renamed());
 
         self.render_tab_container_internal(is_hovered, is_tab_dragging)
     }
@@ -1897,36 +1951,49 @@ impl<'a> TabComponent<'a> {
             (bg, border)
         };
 
-        let build_full_content = |reserve_pin_space: bool| -> Box<dyn Element> {
+        let lite = crate::warp_lite::uses_capsule_tab_bar();
+        let close_on_left = FeatureFlag::TabCloseButtonOnLeft.is_enabled()
+            && matches!(self.close_button_position, TabCloseButtonPosition::Left);
+        let build_full_content = |reserve_pin_space: bool, icon_only: bool| -> Box<dyn Element> {
             let mut flex_row = Flex::row()
                 .with_main_axis_size(MainAxisSize::Max)
-                .with_main_axis_alignment(MainAxisAlignment::Center)
+                .with_main_axis_alignment(if lite {
+                    MainAxisAlignment::Start
+                } else {
+                    MainAxisAlignment::Center
+                })
                 .with_cross_axis_alignment(warpui::elements::CrossAxisAlignment::Center);
             if let Some(indicator) = self.render_indicator() {
                 flex_row.add_child(indicator);
             }
-            flex_row.add_child(
-                Shrinkable::new(
-                    1.0,
-                    SavePosition::new(self.render_tab_content(), &self.tab_text_position_id())
-                        .finish(),
-                )
-                .finish(),
-            );
-            if let Some(hint) = self.render_shortcut_hint() {
-                flex_row.add_child(hint);
+            if !icon_only {
+                flex_row.add_child(
+                    Shrinkable::new(
+                        1.0,
+                        SavePosition::new(self.render_tab_content(), &self.tab_text_position_id())
+                            .finish(),
+                    )
+                    .finish(),
+                );
+                if let Some(hint) = self.render_shortcut_hint() {
+                    flex_row.add_child(hint);
+                }
             }
-            // Equal padding on both sides so the title stays centered; the pin
-            // vanishes before it can reach the title.
-            let horizontal_padding = if reserve_pin_space {
-                TAB_PINNED_CONTENT_HORIZONTAL_PADDING
+            let mut container = Container::new(flex_row.finish());
+            if lite {
+                container = if close_on_left {
+                    container.with_padding_left(28.).with_padding_right(10.)
+                } else {
+                    container.with_padding_left(10.).with_padding_right(28.)
+                };
             } else {
-                8.
-            };
-            let mut container =
-                Container::new(flex_row.finish()).with_horizontal_padding(horizontal_padding);
-            // Pad inside the Stack so the close-button overlay (anchored to
-            // the Stack) stays vertically centered within the visible pill.
+                let padding = if reserve_pin_space {
+                    TAB_PINNED_CONTENT_HORIZONTAL_PADDING
+                } else {
+                    8.
+                };
+                container = container.with_horizontal_padding(padding);
+            }
             if self.grouped_member {
                 container = container.with_vertical_padding(5.);
             }
@@ -1989,10 +2056,8 @@ impl<'a> TabComponent<'a> {
         // The old code always used a negative offset, which I (Harry) think is wrong for the left-side case (pushes outward).
         // We preserve that behavior in the flag-OFF path out of an abundance of caution to avoid breaking existing functionality.
         let (parent_anchor, child_anchor, horizontal_inset) =
-            if FeatureFlag::NewTabStyling.is_enabled() {
-                if FeatureFlag::TabCloseButtonOnLeft.is_enabled()
-                    && matches!(self.close_button_position, TabCloseButtonPosition::Left)
-                {
+            if lite || FeatureFlag::NewTabStyling.is_enabled() {
+                if close_on_left {
                     (
                         ParentAnchor::MiddleLeft,
                         ChildAnchor::MiddleLeft,
@@ -2005,9 +2070,7 @@ impl<'a> TabComponent<'a> {
                         -(TAB_CLOSE_BUTTON_HORIZONTAL_INSET + 4.0),
                     )
                 }
-            } else if FeatureFlag::TabCloseButtonOnLeft.is_enabled()
-                && matches!(self.close_button_position, TabCloseButtonPosition::Left)
-            {
+            } else if close_on_left {
                 (
                     ParentAnchor::TopLeft,
                     ChildAnchor::TopLeft,
@@ -2037,7 +2100,8 @@ impl<'a> TabComponent<'a> {
 
         let build_full_stack = |is_narrow: bool| {
             let reserve_pin_space = self.show_pin_indicator() && !is_narrow;
-            let mut full_stack = Stack::new().with_child(build_full_content(reserve_pin_space));
+            let mut full_stack =
+                Stack::new().with_child(build_full_content(reserve_pin_space, lite && is_narrow));
             full_stack.add_positioned_child(
                 build_close_button_overlay(is_narrow, is_hovered),
                 OffsetPositioning::offset_from_parent(
@@ -2050,10 +2114,19 @@ impl<'a> TabComponent<'a> {
             full_stack.finish()
         };
 
-        let mut compact_stack = Stack::new().with_child(compact_tab_content);
+        let compact_content = if lite
+            && is_hovered
+            && is_active
+            && (ContextFlag::CloseWindow.is_enabled() || self.tab_bar.tab_count > 1)
+        {
+            Align::new(build_close_button_overlay(true, true)).finish()
+        } else {
+            compact_tab_content
+        };
+        let mut compact_stack = Stack::new().with_child(compact_content);
         // Only show the close button on the active tab for narrow width
         // to prevent accidental clicks
-        if self.is_active_tab() {
+        if !lite && self.is_active_tab() {
             compact_stack.add_positioned_child(
                 // Compact tabs are too narrow to show a pin icon.
                 build_close_button_overlay(true, is_hovered),
@@ -2067,16 +2140,18 @@ impl<'a> TabComponent<'a> {
         }
         let compact_stack = compact_stack.finish();
 
-        let stack = if self.show_pin_indicator() {
-            // There are three cases here that conditionally render based on tab size:
-            // 1. The original tab container (displays tab name and pin icon if pinned)
-            // 2. A narrow tab container (hides pin icon)
-            // 3. A very narrow tab container (displays tab icon only)
+        let stack = if lite || self.show_pin_indicator() {
+            let compact_threshold = if lite {
+                // Keep the indicator clear of the close target and its padding.
+                10. + TAB_INDICATOR_HEIGHT + 6. + 28.
+            } else {
+                COMPACT_TAB_WIDTH_THRESHOLD
+            };
             SizeConstraintSwitch::new(
                 build_full_stack(false),
                 vec![
                     (
-                        SizeConstraintCondition::WidthLessThan(COMPACT_TAB_WIDTH_THRESHOLD),
+                        SizeConstraintCondition::WidthLessThan(compact_threshold),
                         compact_stack,
                     ),
                     (
@@ -2125,12 +2200,25 @@ impl<'a> TabComponent<'a> {
         let mut tab = Container::new(stack)
             .with_vertical_padding(2.)
             .with_background(background_color);
-        if crate::warp_lite::uses_capsule_tab_bar() {
+        if lite {
             tab = tab
                 .with_horizontal_margin(2.)
-                .with_vertical_margin(6.)
+                .with_vertical_margin(2.)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(15.)))
                 .with_border(Border::all(1.).with_border_fill(border_fill));
+            let first = self.tab_index == 0;
+            let last = self.tab_index + 1 == self.tab_bar.tab_count;
+            let radius = Radius::Pixels(17.);
+            let corners = match (first, last) {
+                (true, true) => CornerRadius::with_all(radius),
+                (true, false) => CornerRadius::with_left(radius),
+                (false, true) => CornerRadius::with_right(radius),
+                (false, false) => CornerRadius::with_all(Radius::Pixels(0.)),
+            };
+            tab = Container::new(tab.finish())
+                .with_vertical_margin(4.)
+                .with_corner_radius(corners)
+                .with_background(internal_colors::fg_overlay_1(theme));
         } else if FeatureFlag::NewTabStyling.is_enabled() {
             let is_first_tab = self.tab_index == 0;
             tab = tab.with_border(
@@ -2204,6 +2292,11 @@ impl UiComponent for TabComponent<'_> {
         let tooltip_git_branch = self.tooltip_git_branch.clone();
         let tab_text_position_id = self.tab_text_position_id();
         let tooltip_mouse_state = self.tab.tooltip_mouse_state.clone();
+        let over_close_button = crate::warp_lite::uses_capsule_tab_bar()
+            && mouse_close_state
+                .lock()
+                .expect("lock acquired")
+                .is_hovered();
 
         // Main tab hover (for close button, etc - no delay)
         let mut tab = Hoverable::new(tab_mouse_state, move |state| {
@@ -2221,7 +2314,11 @@ impl UiComponent for TabComponent<'_> {
             tab = Hoverable::new(tooltip_mouse_state, move |tooltip_state| {
                 let base_tab = tab.finish();
 
-                if tooltip_state.is_hovered() && !is_tab_being_renamed && !is_any_tab_dragging {
+                if tooltip_state.is_hovered()
+                    && !over_close_button
+                    && !is_tab_being_renamed
+                    && !is_any_tab_dragging
+                {
                     let font_color = appearance.theme().background().into_solid();
 
                     let title_text = Text::new(
@@ -2334,6 +2431,11 @@ impl UiComponent for TabComponent<'_> {
             .with_hover_in_delay(Duration::from_millis(500));
         }
 
+        if crate::warp_lite::uses_capsule_tab_bar() {
+            // The second click on a close button must not also start renaming its tab.
+            tab = tab.with_defer_events_to_children();
+        }
+
         // We only want the on_click action to take effect on the tab, if it's not being renamed at a moment.
         // Note that clicking on other tabs is still ok.
         if !is_tab_being_renamed {
@@ -2396,7 +2498,11 @@ impl UiComponent for TabComponent<'_> {
         } else {
             // Use dynamic sizing when not hovering
             ConstrainedBox::new(tab.finish())
-                .with_max_width(200.)
+                .with_max_width(if crate::warp_lite::uses_capsule_tab_bar() {
+                    242.
+                } else {
+                    200.
+                })
                 .finish()
         };
 

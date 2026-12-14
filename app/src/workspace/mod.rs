@@ -94,7 +94,10 @@ pub fn init(app: &mut AppContext) {
     view::free_ai_removal_modal::init(app);
     view::global_search::view::GlobalSearchView::init(app);
     header_toolbar_editor::init(app);
-    view::conversation_list::view::register_conversation_list_view_bindings(app);
+    if !crate::warp_lite::is_active() {
+        view::conversation_list::view::register_conversation_list_view_bindings(app);
+        register_cloud_bindings(app);
+    }
 
     settings_view::init_actions_from_parent_view(app, &id!("Workspace"), |settings_action| {
         WorkspaceAction::DispatchToSettingsTab(settings_action)
@@ -130,7 +133,7 @@ pub fn init(app: &mut AppContext) {
         ),
     ]);
 
-    if ChannelState::enable_debug_features() {
+    if !crate::warp_lite::is_active() && ChannelState::enable_debug_features() {
         let crash_description = if cfg!(target_os = "macos") {
             "Crash the app (for testing sentry-cocoa)"
         } else {
@@ -623,58 +626,6 @@ pub fn init(app: &mut AppContext) {
         .with_group(bindings::BindingGroup::Navigation.as_str())
         .with_custom_action(CustomAction::ActivateNextPane),
         EditableBinding::new(
-            "workspace:create_team_notebook",
-            BindingDescription::new("Create a new team notebook")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Team Notebook"),
-            WorkspaceAction::CreateTeamNotebook,
-        )
-        .with_custom_action(CustomAction::NewTeamNotebook)
-        .with_context_predicate(id!("Workspace") & id!("WarpDrive_BelongsToTeam") & id!("IsOnline"))
-        .with_group(bindings::BindingGroup::Notebooks.as_str()),
-        EditableBinding::new(
-            "workspace:create_personal_notebook",
-            BindingDescription::new("Create a new personal notebook")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Personal Notebook"),
-            WorkspaceAction::CreatePersonalNotebook,
-        )
-        .with_group(bindings::BindingGroup::Notebooks.as_str())
-        .with_custom_action(CustomAction::NewPersonalNotebook)
-        .with_context_predicate(id!("Workspace")),
-        EditableBinding::new(
-            "workspace:create_team_workflow",
-            BindingDescription::new("Create a new team workflow")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Team Workflow"),
-            WorkspaceAction::CreateTeamWorkflow,
-        )
-        .with_custom_action(CustomAction::NewTeamWorkflow)
-        .with_context_predicate(id!("Workspace") & id!("IsOnline") & id!("WarpDrive_BelongsToTeam"))
-        .with_group(bindings::BindingGroup::Workflow.as_str()),
-        EditableBinding::new(
-            "workspace:create_personal_workflow",
-            BindingDescription::new("Create a new personal workflow")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Personal Workflow"),
-            WorkspaceAction::CreatePersonalWorkflow,
-        )
-        .with_group(bindings::BindingGroup::Workflow.as_str())
-        .with_custom_action(CustomAction::NewPersonalWorkflow)
-        .with_context_predicate(id!("Workspace")),
-        EditableBinding::new(
-            "workspace:create_team_folder",
-            BindingDescription::new("Create a new team folder")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Team Folder"),
-            WorkspaceAction::CreateTeamFolder,
-        )
-        .with_context_predicate(id!("Workspace") & id!("IsOnline") & id!("WarpDrive_BelongsToTeam"))
-        .with_group(bindings::BindingGroup::Folders.as_str()),
-        EditableBinding::new(
-            "workspace:create_personal_folder",
-            BindingDescription::new("Create a new personal folder")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Personal Folder"),
-            WorkspaceAction::CreatePersonalFolder,
-        )
-        .with_group(bindings::BindingGroup::Folders.as_str())
-        .with_context_predicate(id!("Workspace") & id!("IsOnline")),
-        EditableBinding::new(
             NEW_TAB_BINDING_NAME,
             BindingDescription::new("Create new tab"),
             WorkspaceAction::AddDefaultTab,
@@ -698,7 +649,7 @@ pub fn init(app: &mut AppContext) {
             WorkspaceAction::ToggleLeftPanel,
         )
         .with_context_predicate(id!("Workspace"))
-        .with_custom_action(CustomAction::ToggleWarpDrive),
+        .with_custom_action(CustomAction::ToggleLeftPanel),
         EditableBinding::new(
             TOGGLE_RIGHT_PANEL_BINDING_NAME,
             BindingDescription::new("Toggle code review")
@@ -728,15 +679,6 @@ pub fn init(app: &mut AppContext) {
         .with_context_predicate(id!("Workspace") & id!(flags::SHOW_PROJECT_EXPLORER))
         .with_custom_action(CustomAction::ToggleProjectExplorer),
         EditableBinding::new(
-            LEFT_PANEL_AGENT_CONVERSATIONS_BINDING_NAME,
-            BindingDescription::new("Left Panel: Agent conversations"),
-            WorkspaceAction::ToggleConversationListView,
-        )
-        .with_group(bindings::BindingGroup::Navigation.as_str())
-        .with_context_predicate(id!("Workspace") & id!(flags::SHOW_CONVERSATION_HISTORY))
-        .with_enabled(|| FeatureFlag::AgentViewConversationListView.is_enabled())
-        .with_custom_action(CustomAction::ToggleConversationListView),
-        EditableBinding::new(
             LEFT_PANEL_GLOBAL_SEARCH_BINDING_NAME,
             BindingDescription::new("Left Panel: Global search"),
             WorkspaceAction::ToggleGlobalSearch,
@@ -755,16 +697,6 @@ pub fn init(app: &mut AppContext) {
         .with_mac_key_binding("cmd-shift->")
         .with_linux_or_windows_key_binding("ctrl-shift->"),
         EditableBinding::new(
-            LEFT_PANEL_WARP_DRIVE_BINDING_NAME,
-            BindingDescription::new("Left Panel: Warp Drive"),
-            WorkspaceAction::ToggleWarpDrive,
-        )
-        .with_group(bindings::BindingGroup::Navigation.as_str())
-        .with_context_predicate(id!("Workspace"))
-        .with_enabled(|| !FeatureFlag::WarpLite.is_enabled())
-        .with_mac_key_binding("ctrl-4")
-        .with_linux_or_windows_key_binding("alt-4"),
-        EditableBinding::new(
             TOGGLE_PROJECT_EXPLORER_BINDING_NAME,
             BindingDescription::new("Toggle project explorer")
                 .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Project Explorer"),
@@ -781,27 +713,6 @@ pub fn init(app: &mut AppContext) {
         .with_mac_key_binding("cmd-shift-F")
         // we use alt because we use ctrl-shift-f for find because ctrl-f needs to be reserved for the shell
         .with_linux_or_windows_key_binding("alt-shift-F"),
-        EditableBinding::new(
-            TOGGLE_WARP_DRIVE_BINDING_NAME,
-            BindingDescription::new("Toggle Warp Drive")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Warp Drive"),
-            WorkspaceAction::ToggleWarpDrive,
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_enabled(|| !FeatureFlag::WarpLite.is_enabled()),
-        EditableBinding::new(
-            TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME,
-            BindingDescription::new("Toggle Agent conversation list view").with_custom_description(
-                bindings::MAC_MENUS_CONTEXT,
-                "Agent conversation list view",
-            ),
-            WorkspaceAction::ToggleConversationListView,
-        )
-        .with_enabled(|| FeatureFlag::AgentViewConversationListView.is_enabled())
-        .with_context_predicate(id!("Workspace") & id!(flags::SHOW_CONVERSATION_HISTORY))
-        .with_mac_key_binding("cmd-shift-A")
-        .with_linux_or_windows_key_binding("ctrl-shift-A")
-        .with_group(bindings::BindingGroup::WarpAi.as_str()),
         EditableBinding::new(
             "workspace:close_panel",
             BindingDescription::new("Close focused panel")
@@ -1118,72 +1029,39 @@ pub fn init(app: &mut AppContext) {
         .with_context_predicate(id!("Workspace"))
         .with_custom_action(CustomAction::SaveCurrentConfig)
         .with_enabled(|| ContextFlag::LaunchConfigurations.is_enabled()),
-        EditableBinding::new(
-            // If you rename this name, please update the name in command_palette/action/data_source.rs
-            "workspace:search_drive",
-            "Search Warp Drive",
-            WorkspaceAction::OpenPalette {
-                mode: PaletteMode::WarpDrive,
-                source: PaletteSource::Keybinding,
-                query: None,
-            },
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_custom_action(CustomAction::SearchDrive),
     ]);
 
-    if FeatureFlag::Autoupdate.is_enabled() {
-        app.register_editable_bindings([
-            EditableBinding::new(
-                "workspace:update_and_relaunch",
-                "Install update and relaunch",
-                // TODO(vorporeal): I wonder if we should change wording here?
-                WorkspaceAction::ApplyUpdate,
-            )
-            .with_group(bindings::BindingGroup::AutoUpdate.as_str())
-            .with_context_predicate(id!("Workspace") & id!("AutoupdateState_UpdateReady"))
-            .with_enabled(|| ContextFlag::PromptForVersionUpdates.is_enabled()),
-            EditableBinding::new(
-                "workspace:check_for_updates",
-                "Check for updates",
-                WorkspaceAction::CheckForUpdate,
-            )
-            .with_group(bindings::BindingGroup::AutoUpdate.as_str())
-            .with_context_predicate(id!("Workspace") & !id!("AutoupdateState_UpdateReady"))
-            .with_enabled(|| ContextFlag::PromptForVersionUpdates.is_enabled()),
-        ]);
-    }
-
-    if cfg!(not(target_family = "wasm")) {
+    if cfg!(not(target_family = "wasm")) && !crate::warp_lite::is_active() {
         app.register_editable_bindings([EditableBinding::new(
             "workspace:export_all_warp_drive_objects",
             "Export all Warp Drive objects",
             WorkspaceAction::ExportAllWarpDriveObjects,
         )
         .with_group(bindings::BindingGroup::Settings.as_str())
-        .with_context_predicate(id!("Workspace"))
-        .with_enabled(|| !FeatureFlag::WarpLite.is_enabled())]);
+        .with_context_predicate(id!("Workspace"))]);
     }
 
     // Oz and Warp Control CLI install/uninstall actions (macOS only)
     #[cfg(target_os = "macos")]
     {
-        app.register_editable_bindings([
-            EditableBinding::new(
-                "workspace:install_cli",
-                "Install Oz CLI globally for use outside of Warp",
-                WorkspaceAction::InstallOz,
-            )
-            .with_group(bindings::BindingGroup::Settings.as_str())
-            .with_context_predicate(id!("Workspace")),
-            EditableBinding::new(
-                "workspace:uninstall_cli",
-                "Undo global Oz CLI installation (oz will still work within Warp)",
-                WorkspaceAction::UninstallOz,
-            )
-            .with_group(bindings::BindingGroup::Settings.as_str())
-            .with_context_predicate(id!("Workspace")),
-        ]);
+        if !crate::warp_lite::is_active() {
+            app.register_editable_bindings([
+                EditableBinding::new(
+                    "workspace:install_cli",
+                    "Install Oz CLI globally for use outside of Warp",
+                    WorkspaceAction::InstallOz,
+                )
+                .with_group(bindings::BindingGroup::Settings.as_str())
+                .with_context_predicate(id!("Workspace")),
+                EditableBinding::new(
+                    "workspace:uninstall_cli",
+                    "Undo global Oz CLI installation (oz will still work within Warp)",
+                    WorkspaceAction::UninstallOz,
+                )
+                .with_group(bindings::BindingGroup::Settings.as_str())
+                .with_context_predicate(id!("Workspace")),
+            ]);
+        }
         if FeatureFlag::WarpControlCli.is_enabled() {
             app.register_editable_bindings([
                 EditableBinding::new(
@@ -1205,6 +1083,192 @@ pub fn init(app: &mut AppContext) {
     }
 
     app.register_editable_bindings([
+        EditableBinding::new(
+            "workspace:shift_focus_left",
+            "Switch Focus to Left Panel",
+            WorkspaceAction::FocusLeftPanel,
+        )
+        .with_context_predicate(id!("Workspace"))
+        .with_key_binding("cmdorctrl-shift-("),
+        EditableBinding::new(
+            "workspace:shift_focus_right",
+            "Switch Focus to Right Panel",
+            WorkspaceAction::FocusRightPanel,
+        )
+        .with_context_predicate(id!("Workspace"))
+        .with_key_binding("cmdorctrl-shift-)"),
+    ]);
+
+    if !crate::warp_lite::is_active() {
+        app.register_editable_bindings([
+            EditableBinding::new(
+                "workspace:import_to_personal_drive",
+                "Import To Personal Drive",
+                WorkspaceAction::ImportToPersonalDrive,
+            )
+            .with_context_predicate(id!("Workspace")),
+            EditableBinding::new(
+                "workspace:import_to_team_drive",
+                "Import To Team Drive",
+                WorkspaceAction::ImportToTeamDrive,
+            )
+            .with_context_predicate(id!("Workspace") & id!("WarpDrive_BelongsToTeam")),
+        ]);
+    }
+
+    // Register a debug-only action for writing the user's access token to the system clipboard
+    // to aid debugging and development.
+    #[cfg(not(feature = "skip_login"))]
+    if !crate::warp_lite::is_active() && ChannelState::enable_debug_features() {
+        app.register_editable_bindings([EditableBinding::new(
+            "workspace:copy_access_token_to_clipboard",
+            "Copy access token to clipboard",
+            WorkspaceAction::CopyAccessTokenToClipboard,
+        )
+        .with_context_predicate(id!("Workspace"))]);
+    }
+
+    app.register_editable_bindings([
+        EditableBinding::new(
+            "workspace:copy_current_path",
+            BindingDescription::new("Copy current path")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Copy Current Path"),
+            WorkspaceAction::CopyCurrentPath,
+        )
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            "workspace:open_repository",
+            BindingDescription::new("Open repository")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open Repository"),
+            WorkspaceAction::OpenRepository { path: None },
+        )
+        .with_context_predicate(id!("Workspace"))
+        .with_custom_action(CustomAction::OpenRepository)
+        .with_group(bindings::BindingGroup::Folders.as_str()),
+    ]);
+
+    if !crate::warp_lite::is_active() {
+        app.register_editable_bindings([EditableBinding::new(
+            JUMP_TO_LATEST_TOAST_BINDING_NAME,
+            "Jump to latest agent task",
+            WorkspaceAction::JumpToLatestToast,
+        )
+        .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
+        .with_context_predicate(id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED))
+        .with_mac_key_binding("cmd-shift-G")
+        .with_linux_or_windows_key_binding("ctrl-shift-G")
+        .with_group(bindings::BindingGroup::WarpAi.as_str())]);
+    }
+
+    add_open_setting_pages_as_editable_binding(app);
+    add_overflow_menu_items_as_editable_binding(app);
+}
+
+fn register_cloud_bindings(app: &mut AppContext) {
+    use warpui::keymap::macros::*;
+    app.register_editable_bindings([
+        EditableBinding::new(
+            "workspace:create_team_notebook",
+            BindingDescription::new("Create a new team notebook")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Team Notebook"),
+            WorkspaceAction::CreateTeamNotebook,
+        )
+        .with_custom_action(CustomAction::NewTeamNotebook)
+        .with_context_predicate(id!("Workspace") & id!("WarpDrive_BelongsToTeam") & id!("IsOnline"))
+        .with_group(bindings::BindingGroup::Notebooks.as_str()),
+        EditableBinding::new(
+            "workspace:create_personal_notebook",
+            BindingDescription::new("Create a new personal notebook")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Personal Notebook"),
+            WorkspaceAction::CreatePersonalNotebook,
+        )
+        .with_group(bindings::BindingGroup::Notebooks.as_str())
+        .with_custom_action(CustomAction::NewPersonalNotebook)
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            "workspace:create_team_workflow",
+            BindingDescription::new("Create a new team workflow")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Team Workflow"),
+            WorkspaceAction::CreateTeamWorkflow,
+        )
+        .with_custom_action(CustomAction::NewTeamWorkflow)
+        .with_context_predicate(id!("Workspace") & id!("IsOnline") & id!("WarpDrive_BelongsToTeam"))
+        .with_group(bindings::BindingGroup::Workflow.as_str()),
+        EditableBinding::new(
+            "workspace:create_personal_workflow",
+            BindingDescription::new("Create a new personal workflow")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Personal Workflow"),
+            WorkspaceAction::CreatePersonalWorkflow,
+        )
+        .with_group(bindings::BindingGroup::Workflow.as_str())
+        .with_custom_action(CustomAction::NewPersonalWorkflow)
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            "workspace:create_team_folder",
+            BindingDescription::new("Create a new team folder")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Team Folder"),
+            WorkspaceAction::CreateTeamFolder,
+        )
+        .with_context_predicate(id!("Workspace") & id!("IsOnline") & id!("WarpDrive_BelongsToTeam"))
+        .with_group(bindings::BindingGroup::Folders.as_str()),
+        EditableBinding::new(
+            "workspace:create_personal_folder",
+            BindingDescription::new("Create a new personal folder")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "New Personal Folder"),
+            WorkspaceAction::CreatePersonalFolder,
+        )
+        .with_group(bindings::BindingGroup::Folders.as_str())
+        .with_context_predicate(id!("Workspace") & id!("IsOnline")),
+        EditableBinding::new(
+            LEFT_PANEL_AGENT_CONVERSATIONS_BINDING_NAME,
+            BindingDescription::new("Left Panel: Agent conversations"),
+            WorkspaceAction::ToggleConversationListView,
+        )
+        .with_group(bindings::BindingGroup::Navigation.as_str())
+        .with_context_predicate(id!("Workspace") & id!(flags::SHOW_CONVERSATION_HISTORY))
+        .with_enabled(|| FeatureFlag::AgentViewConversationListView.is_enabled())
+        .with_custom_action(CustomAction::ToggleConversationListView),
+        EditableBinding::new(
+            LEFT_PANEL_WARP_DRIVE_BINDING_NAME,
+            BindingDescription::new("Left Panel: Warp Drive"),
+            WorkspaceAction::ToggleWarpDrive,
+        )
+        .with_group(bindings::BindingGroup::Navigation.as_str())
+        .with_context_predicate(id!("Workspace"))
+        .with_mac_key_binding("ctrl-4")
+        .with_linux_or_windows_key_binding("alt-4"),
+        EditableBinding::new(
+            TOGGLE_WARP_DRIVE_BINDING_NAME,
+            BindingDescription::new("Toggle Warp Drive")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Warp Drive"),
+            WorkspaceAction::ToggleWarpDrive,
+        )
+        .with_context_predicate(id!("Workspace")),
+        EditableBinding::new(
+            TOGGLE_CONVERSATION_LIST_VIEW_BINDING_NAME,
+            BindingDescription::new("Toggle Agent conversation list view").with_custom_description(
+                bindings::MAC_MENUS_CONTEXT,
+                "Agent conversation list view",
+            ),
+            WorkspaceAction::ToggleConversationListView,
+        )
+        .with_enabled(|| FeatureFlag::AgentViewConversationListView.is_enabled())
+        .with_context_predicate(id!("Workspace") & id!(flags::SHOW_CONVERSATION_HISTORY))
+        .with_mac_key_binding("cmd-shift-A")
+        .with_linux_or_windows_key_binding("ctrl-shift-A")
+        .with_group(bindings::BindingGroup::WarpAi.as_str()),
+        EditableBinding::new(
+            // If you rename this name, please update the name in command_palette/action/data_source.rs
+            "workspace:search_drive",
+            "Search Warp Drive",
+            WorkspaceAction::OpenPalette {
+                mode: PaletteMode::WarpDrive,
+                source: PaletteSource::Keybinding,
+                query: None,
+            },
+        )
+        .with_context_predicate(id!("Workspace"))
+        .with_custom_action(CustomAction::SearchDrive),
         EditableBinding::new(
             "workspace:create_team_env_vars",
             BindingDescription::new("Create new team environment variables")
@@ -1252,97 +1316,19 @@ pub fn init(app: &mut AppContext) {
                 & id!("IsOnline")
                 & id!(flags::IS_ANY_AI_ENABLED),
         ),
+        EditableBinding::new(
+            "workspace:open_mcp_servers",
+            BindingDescription::new("Open MCP Servers")
+                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open MCP Servers"),
+            WorkspaceAction::OpenMCPServerCollection,
+        )
+        .with_enabled(|| {
+            FeatureFlag::McpServer.is_enabled() && ContextFlag::ShowMCPServers.is_enabled()
+        })
+        .with_custom_action(CustomAction::OpenMCPServerCollection)
+        .with_context_predicate(id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED))
+        .with_group(bindings::BindingGroup::WarpAi.as_str()),
     ]);
-
-    app.register_editable_bindings([
-        EditableBinding::new(
-            "workspace:shift_focus_left",
-            "Switch Focus to Left Panel",
-            WorkspaceAction::FocusLeftPanel,
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_key_binding("cmdorctrl-shift-("),
-        EditableBinding::new(
-            "workspace:shift_focus_right",
-            "Switch Focus to Right Panel",
-            WorkspaceAction::FocusRightPanel,
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_key_binding("cmdorctrl-shift-)"),
-    ]);
-
-    app.register_editable_bindings([
-        EditableBinding::new(
-            "workspace:import_to_personal_drive",
-            "Import To Personal Drive",
-            WorkspaceAction::ImportToPersonalDrive,
-        )
-        .with_context_predicate(id!("Workspace")),
-        EditableBinding::new(
-            "workspace:import_to_team_drive",
-            "Import To Team Drive",
-            WorkspaceAction::ImportToTeamDrive,
-        )
-        .with_context_predicate(id!("Workspace") & id!("WarpDrive_BelongsToTeam")),
-    ]);
-
-    // Register a debug-only action for writing the user's access token to the system clipboard
-    // to aid debugging and development.
-    #[cfg(not(feature = "skip_login"))]
-    if ChannelState::enable_debug_features() {
-        app.register_editable_bindings([EditableBinding::new(
-            "workspace:copy_access_token_to_clipboard",
-            "Copy access token to clipboard",
-            WorkspaceAction::CopyAccessTokenToClipboard,
-        )
-        .with_context_predicate(id!("Workspace"))]);
-    }
-
-    app.register_editable_bindings([
-        EditableBinding::new(
-            "workspace:copy_current_path",
-            BindingDescription::new("Copy current path")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Copy Current Path"),
-            WorkspaceAction::CopyCurrentPath,
-        )
-        .with_context_predicate(id!("Workspace")),
-        EditableBinding::new(
-            "workspace:open_repository",
-            BindingDescription::new("Open repository")
-                .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open Repository"),
-            WorkspaceAction::OpenRepository { path: None },
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_custom_action(CustomAction::OpenRepository)
-        .with_group(bindings::BindingGroup::Folders.as_str()),
-    ]);
-
-    app.register_editable_bindings([EditableBinding::new(
-        "workspace:open_mcp_servers",
-        BindingDescription::new("Open MCP Servers")
-            .with_custom_description(bindings::MAC_MENUS_CONTEXT, "Open MCP Servers"),
-        WorkspaceAction::OpenMCPServerCollection,
-    )
-    .with_enabled(|| {
-        FeatureFlag::McpServer.is_enabled() && ContextFlag::ShowMCPServers.is_enabled()
-    })
-    .with_custom_action(CustomAction::OpenMCPServerCollection)
-    .with_context_predicate(id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED))
-    .with_group(bindings::BindingGroup::WarpAi.as_str())]);
-
-    app.register_editable_bindings([EditableBinding::new(
-        JUMP_TO_LATEST_TOAST_BINDING_NAME,
-        "Jump to latest agent task",
-        WorkspaceAction::JumpToLatestToast,
-    )
-    .with_enabled(|| FeatureFlag::AgentMode.is_enabled())
-    .with_context_predicate(id!("Workspace") & id!(flags::IS_ANY_AI_ENABLED))
-    .with_mac_key_binding("cmd-shift-G")
-    .with_linux_or_windows_key_binding("ctrl-shift-G")
-    .with_group(bindings::BindingGroup::WarpAi.as_str())]);
-
-    add_open_setting_pages_as_editable_binding(app);
-    add_overflow_menu_items_as_editable_binding(app);
 }
 
 fn add_open_setting_pages_as_editable_binding(app: &mut AppContext) {
@@ -1418,14 +1404,6 @@ fn add_overflow_menu_items_as_editable_binding(app: &mut AppContext) {
 
     // Add the ability to open all overflow menu items to the command palette.
     app.register_editable_bindings([
-        EditableBinding::new(
-            "workspace:show_invite_modal",
-            "Invite People...",
-            WorkspaceAction::ShowReferralSettingsPage,
-        )
-        .with_context_predicate(id!("Workspace"))
-        .with_enabled(|| !FeatureFlag::WarpLite.is_enabled())
-        .with_custom_action(CustomAction::ReferAFriend),
         #[cfg(not(target_family = "wasm"))]
         EditableBinding::new(
             "workspace:view_logs",

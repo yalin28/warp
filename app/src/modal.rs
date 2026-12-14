@@ -205,6 +205,10 @@ impl<T: View> Modal<T> {
         self
     }
 
+    pub fn set_title(&mut self, title: String) {
+        self.title = Some(title);
+    }
+
     pub fn set_header_icon(&mut self, icon: Option<icons::Icon>) {
         self.header_icon = icon;
     }

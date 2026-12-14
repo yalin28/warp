@@ -137,14 +137,41 @@ impl FromStr for UriHost {
 }
 
 impl UriHost {
+    fn is_local(&self, url: &Url) -> bool {
+        match self {
+            Self::Launch | Self::TabConfig | Self::Session => true,
+            Self::Action => matches!(
+                Action::parse(url),
+                Ok(Action::NewTab
+                    | Action::NewWindow
+                    | Action::OpenFileEditor { .. }
+                    | Action::Docker
+                    | Action::OpenRepo)
+            ),
+            Self::Settings => {
+                let page = url.path().trim_matches('/');
+                (page.is_empty() || settings_section_for_simple_subpage(page).is_some())
+                    && url.query_pairs().all(|(key, value)| {
+                        key != "widget" || settings_widget_deeplink_target(&value).is_some()
+                    })
+            }
+            Self::Auth
+            | Self::Team
+            | Self::SharedSession
+            | Self::Conversation
+            | Self::Drive
+            | Self::Home
+            | Self::Mcp
+            | Self::Codex
+            | Self::Linear => false,
+        }
+    }
+
     fn handle(&self, primary_window_id: Option<WindowId>, url: &Url, ctx: &mut AppContext) {
         // Handle host
         match self {
             UriHost::Auth => {
                 log::info!("Ignoring auth redirect URI");
-            }
-            UriHost::Team if FeatureFlag::WarpLite.is_enabled() => {
-                log::info!("Ignoring team URI in Warp Lite: {url}");
             }
             UriHost::Team => {
                 match url.path_segments().into_iter().flatten().last() {
@@ -269,9 +296,6 @@ impl UriHost {
                 } else {
                     log::warn!("Failed to open conversation with uri={url}");
                 }
-            }
-            UriHost::Drive if FeatureFlag::WarpLite.is_enabled() => {
-                log::info!("Ignoring Drive URI in Warp Lite: {url}");
             }
             UriHost::Drive => {
                 // We expect the uri to have the ID of the object we are trying to open and the object_type.
@@ -1499,7 +1523,7 @@ fn settings_section_for_simple_subpage(subpage: &str) -> Option<SettingsSection>
 }
 
 /// Validates an incoming custom URI for security and returns the host.
-fn validate_custom_uri(url: &Url) -> Result<UriHost> {
+pub(crate) fn validate_custom_uri(url: &Url) -> Result<UriHost> {
     // For now the only scheme we support is `[scheme_name]://[host_str]/...
     // Ignore all other urls that don't match this scheme for security purposes.
     if url.scheme() != ChannelState::url_scheme() {
@@ -1514,6 +1538,11 @@ fn validate_custom_uri(url: &Url) -> Result<UriHost> {
         .ok_or_else(|| anyhow!("Received url with no host str"))?;
 
     let host = UriHost::from_str(host_str)?;
+
+    ensure!(
+        !crate::warp_lite::is_active() || host.is_local(url),
+        "Unsupported Warp Lite link"
+    );
 
     // Check if this host is allowed to have arbitrary paths.
     let host_allows_arbitrary_path = match host {

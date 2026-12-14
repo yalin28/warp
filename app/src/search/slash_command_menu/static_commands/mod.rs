@@ -84,7 +84,6 @@ pub enum SlashCommandKind {
     OpenProjectRules,
     OpenMcpServers,
     OpenSettingsFile,
-    Changelog,
     OpenRepo,
     OpenRules,
     Clear,

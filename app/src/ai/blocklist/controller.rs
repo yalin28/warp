@@ -571,13 +571,15 @@ impl BlocklistAIController {
                 );
             }
         });
-        // Subscribe to the orchestration event service to inject events
-        // (e.g. MessagesReceivedFromAgents) into conversations that receive inter-agent messages.
-        let svc = OrchestrationEventService::handle(ctx);
-        ctx.subscribe_to_model(&svc, move |me, _, event, ctx| {
-            let OrchestrationEventServiceEvent::EventsReady { conversation_id } = event;
-            me.handle_pending_events_ready(*conversation_id, ctx);
-        });
+        if !crate::warp_lite::is_active() {
+            // Subscribe to the orchestration event service to inject events
+            // (e.g. MessagesReceivedFromAgents) into conversations that receive inter-agent messages.
+            let svc = OrchestrationEventService::handle(ctx);
+            ctx.subscribe_to_model(&svc, move |me, _, event, ctx| {
+                let OrchestrationEventServiceEvent::EventsReady { conversation_id } = event;
+                me.handle_pending_events_ready(*conversation_id, ctx);
+            });
+        }
         Self {
             input_model,
             context_model,

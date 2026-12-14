@@ -258,21 +258,23 @@ impl PersistedWorkspace {
             });
 
             // Subscribe to AI conversation events to trigger incremental sync
-            ctx.subscribe_to_model(
-                &BlocklistAIHistoryModel::handle(ctx),
-                |me, _, event, ctx| {
-                    if let BlocklistAIHistoryEvent::StartedNewConversation {
-                        terminal_surface_id,
-                        ..
-                    } = event
-                    {
-                        #[cfg(feature = "local_fs")]
-                        me.clean_up_deleted_indices(ctx);
+            if !crate::warp_lite::is_active() {
+                ctx.subscribe_to_model(
+                    &BlocklistAIHistoryModel::handle(ctx),
+                    |me, _, event, ctx| {
+                        if let BlocklistAIHistoryEvent::StartedNewConversation {
+                            terminal_surface_id,
+                            ..
+                        } = event
+                        {
+                            #[cfg(feature = "local_fs")]
+                            me.clean_up_deleted_indices(ctx);
 
-                        me.trigger_incremental_sync_for_conversation(*terminal_surface_id, ctx);
-                    }
-                },
-            );
+                            me.trigger_incremental_sync_for_conversation(*terminal_surface_id, ctx);
+                        }
+                    },
+                );
+            }
 
             // Subscribe to changes in workspace settings.
             ctx.subscribe_to_model(
