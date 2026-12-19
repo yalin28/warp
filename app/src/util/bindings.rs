@@ -30,10 +30,7 @@ pub enum CustomAction {
     ShowAboutWarp,
     ShowSettings,
     ConfigureKeybindings,
-    ShowAccount,
     ShowAppearance,
-    ReferAFriend,
-    ViewChangelog,
     FocusInput,
     ClearBlocks,
     AddNextOccurrence,
@@ -76,13 +73,11 @@ pub enum CustomAction {
     SelectBlockAbove,
     SelectBlockBelow,
     SelectAllBlocks,
-    CreateBlockPermalink,
     ToggleBookmarkBlock,
     FindWithinBlock,
     CopyBlock,
     CopyBlockCommand,
     CopyBlockOutput,
-    ViewSharedBlocks,
     CloseTab,
     CloseOtherTabs,
     CloseTabsRight,
@@ -99,7 +94,7 @@ pub enum CustomAction {
     ToggleSyncTerminalInputsInCurrentTab,
     DisableSyncTerminalInputs,
     ReopenClosedSession,
-    ToggleWarpDrive,
+    ToggleLeftPanel,
     AddWindow,
     CloseCurrentSession,
     CloseWindow,
@@ -110,17 +105,12 @@ pub enum CustomAction {
     NewTeamNotebook,
     NewTeamEnvVars,
     SearchDrive,
-    OpenTeamSettings,
     ShareCurrentSession,
     SharePaneContents,
     #[cfg(windows)]
     WindowsPaste,
     #[cfg(windows)]
     WindowsCopy,
-    /// Also applies to legacy Warp AI (toggles the panel)
-    NewAgentModePane,
-    /// Also applies to legacy Warp AI (attaches the selection to the panel editor)
-    AttachSelectionAsAgentModeContext,
     OpenAIFactCollection,
     OpenMCPServerCollection,
     ToggleProjectExplorer,
@@ -128,7 +118,6 @@ pub enum CustomAction {
     NewTeamAIPrompt,
     OpenRepository,
     NewTerminalTab,
-    NewAgentTab,
     GoToLine,
     ToggleGlobalSearch,
     ToggleConversationListView,
@@ -263,7 +252,16 @@ pub fn trigger_to_keystroke(trigger: &Trigger) -> Option<Keystroke> {
 
 /// Returns the corresponding [`Keystroke`], if any, of a [`CustomTag`].
 pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
-    match custom.into() {
+    let action = custom.into();
+    if crate::warp_lite::is_active()
+        && matches!(
+            action,
+            CustomAction::AISearch | CustomAction::ToggleConversationListView
+        )
+    {
+        return None;
+    }
+    match action {
         CustomAction::FocusInput => Keystroke::parse(cmd_or_ctrl_shift("l")).ok(),
         CustomAction::NewTab => Keystroke::parse(cmd_or_ctrl_shift("t")).ok(),
         CustomAction::Cut => Keystroke::parse("cmdorctrl-x").ok(),
@@ -355,7 +353,6 @@ pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
         CustomAction::SelectBlockAbove => Keystroke::parse("cmdorctrl-up").ok(),
         CustomAction::SelectBlockBelow => Keystroke::parse("cmdorctrl-down").ok(),
         // Set this to mac-only. On Linux this conflicts with the binding to save a workflow.
-        CustomAction::CreateBlockPermalink => mac_only_keystroke("cmd-shift-S"),
         CustomAction::ToggleBookmarkBlock => Keystroke::parse(cmd_or_ctrl_shift("b")).ok(),
         CustomAction::CopyBlockOutput => Keystroke::parse("cmdorctrl-alt-shift-C").ok(),
         // Set this to mac-only. On Linux this conflicts with the general binding to copy.
@@ -392,7 +389,7 @@ pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
 
         // This is one of the app's hardcoded keybindings.
         CustomAction::AddWindow => Keystroke::parse(cmd_or_ctrl_shift("n")).ok(),
-        CustomAction::ToggleWarpDrive => {
+        CustomAction::ToggleLeftPanel => {
             if OperatingSystem::get().is_mac() {
                 Keystroke::parse("cmd-\\").ok()
             } else {
@@ -401,11 +398,6 @@ pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
         }
         CustomAction::CloseWindow => mac_only_keystroke("cmd-shift-W"),
         CustomAction::CloseCurrentSession => Keystroke::parse(cmd_or_ctrl_shift("w")).ok(),
-        CustomAction::ViewChangelog => Keystroke::parse(cmd_or_ctrl_shift("alt-o")).ok(),
-        CustomAction::NewAgentModePane => Keystroke::parse("ctrl-space").ok(),
-        CustomAction::AttachSelectionAsAgentModeContext => {
-            Keystroke::parse("ctrl-shift-space").ok()
-        }
         CustomAction::ToggleProjectExplorer => {
             if OperatingSystem::get().is_mac() {
                 Keystroke::parse("ctrl-1").ok()
@@ -446,9 +438,6 @@ pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
         | CustomAction::CloseTab
         | CustomAction::CloseOtherTabs
         | CustomAction::CloseTabsRight
-        | CustomAction::ReferAFriend
-        | CustomAction::ViewSharedBlocks
-        | CustomAction::ShowAccount
         | CustomAction::ShowAppearance
         | CustomAction::SaveCurrentConfig
         | CustomAction::TriggerWelcomeBlock
@@ -462,14 +451,12 @@ pub fn custom_tag_to_keystroke(custom: CustomTag) -> Option<Keystroke> {
         | CustomAction::NewTeamNotebook
         | CustomAction::NewTeamEnvVars
         | CustomAction::SearchDrive
-        | CustomAction::OpenTeamSettings
         | CustomAction::ShareCurrentSession
         | CustomAction::SharePaneContents
         | CustomAction::OpenAIFactCollection
         | CustomAction::OpenMCPServerCollection
         | CustomAction::NewPersonalAIPrompt
-        | CustomAction::NewTeamAIPrompt
-        | CustomAction::NewAgentTab => None,
+        | CustomAction::NewTeamAIPrompt => None,
     }
 }
 
@@ -750,6 +737,9 @@ impl CommandBinding {
     ///
     /// Returns `None` when the source binding has no description.
     pub fn from_lens(lens: BindingLens<'_>, ctx: &AppContext) -> Option<Self> {
+        if crate::warp_lite::is_active() && !BindingGroup::is_local(lens.group) {
+            return None;
+        }
         lens.description.map(|desc| CommandBinding {
             description: materialize_description(desc, ctx),
             trigger: trigger_to_keystroke(lens.trigger),
@@ -806,13 +796,19 @@ pub enum BindingGroup {
     Notebooks,
     Folders,
     KeyboardShortcuts,
-    AutoUpdate,
     Notifications,
     EnvVarCollection,
     Terminal,
 }
 
 impl BindingGroup {
+    pub(crate) fn is_local(group: Option<&'static str>) -> bool {
+        !matches!(
+            group.and_then(Self::from_str),
+            Some(Self::WarpAi | Self::Notebooks | Self::EnvVarCollection)
+        )
+    }
+
     /// Returns a string representation of the [`BindingGroup`].
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -824,7 +820,6 @@ impl BindingGroup {
             Self::Folders => "folders",
             Self::KeyboardShortcuts => "keyboard_shortcuts",
             Self::Close => "close",
-            Self::AutoUpdate => "autoupdate",
             Self::Notifications => "notifications",
             Self::EnvVarCollection => "env_var_collections",
             Self::Terminal => "terminal",

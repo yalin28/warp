@@ -35,6 +35,7 @@ impl SyncClock {
     }
 
     /// Reconstruct a `SyncClock` from wire values (proto deserialization).
+    #[allow(dead_code)]
     pub fn from_wire(server_version: u64, client_version: u64) -> Self {
         Self {
             server_version: ContentVersion::from_raw(server_version as usize),

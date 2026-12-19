@@ -58,9 +58,9 @@ use crate::appearance::Appearance;
 use crate::cmd_or_ctrl_shift;
 use crate::editor::InteractionState;
 use crate::features::FeatureFlag;
+use crate::notebooks::editor::MarkdownDisplayMode;
 use crate::notebooks::editor::find_bar::FindBarAction;
 use crate::notebooks::editor::model::word_unit;
-use crate::notebooks::file::MarkdownDisplayMode;
 use crate::notebooks::link::{LinkTarget, NotebookLinks, ResolveError};
 use crate::notebooks::telemetry::{ActionEntrypoint, BlockInfo, EmbeddedObjectInfo, SelectionMode};
 use crate::server::ids::SyncId;
@@ -932,6 +932,7 @@ fn mermaid_diagram_needs_loaded_layout(
     (config.height.as_f32() - expected_height).abs() > 0.5
 }
 
+#[allow(dead_code)]
 pub enum EditorViewEvent {
     Edited,
     Focused,
@@ -1094,6 +1095,7 @@ pub struct RichTextEditorConfig {
     pub disable_block_insertion_menu: bool,
 }
 
+#[allow(dead_code)]
 impl RichTextEditorView {
     pub fn new(
         parent_position_id: String,

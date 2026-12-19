@@ -59,10 +59,12 @@ struct PendingDiffParse {
 /// How long to wait after the last keystroke before sending a batched
 /// `BufferEdit` to the remote server. Long enough to coalesce rapid
 /// keystrokes, short enough for the remote view to feel responsive.
+#[allow(dead_code)]
 const REMOTE_EDIT_DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// Accumulates incremental edits for a single remote buffer during a
 /// debounce window before sending them as a single `BufferEdit` message.
+#[allow(dead_code)]
 struct PendingEditBatch {
     /// The server version known when the first edit in this batch was captured.
     expected_server_version: u64,
@@ -129,6 +131,7 @@ enum BufferSource {
         initial_content_version: Option<ContentVersion>,
     },
     /// Backed by a remote filesystem over the remote server protocol.
+    #[allow(dead_code)]
     Remote {
         remote_path: RemotePath,
         /// `None` while waiting for the `OpenBufferResponse`; `Some` once loaded.
@@ -250,6 +253,7 @@ impl InternalBufferState {
     }
 }
 
+#[allow(dead_code)]
 pub enum GlobalBufferModelEvent {
     BufferLoaded {
         file_id: FileId,
@@ -287,6 +291,7 @@ pub enum GlobalBufferModelEvent {
     },
 }
 
+#[allow(dead_code)]
 impl GlobalBufferModelEvent {
     pub fn file_id(&self) -> FileId {
         match self {
@@ -322,6 +327,7 @@ pub struct GlobalBufferModel {
     buffers: HashMap<FileId, InternalBufferState>,
 }
 
+#[allow(dead_code)]
 impl GlobalBufferModel {
     pub fn new(_ctx: &mut ModelContext<Self>) -> Self {
         #[cfg(feature = "local_fs")]
@@ -2366,6 +2372,7 @@ impl GlobalBufferModel {
     }
 }
 
+#[allow(dead_code)]
 impl GlobalBufferModel {
     /// Accumulate edits into the pending batch for a remote buffer.
     ///
@@ -2421,6 +2428,7 @@ impl Entity for GlobalBufferModel {
 impl SingletonEntity for GlobalBufferModel {}
 
 #[cfg(test)]
+#[allow(dead_code)]
 impl GlobalBufferModel {
     /// Test-only: seeds a Remote buffer with the given content and sync clock,
     /// bypassing `open_remote` (which requires `RemoteServerManager`).

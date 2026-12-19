@@ -15,7 +15,11 @@
 use std::rc::Rc;
 
 use regex::Regex;
-use warpui::{AppContext, Entity, SingletonEntity, ViewContext, WeakViewHandle, WindowId};
+#[cfg(test)]
+use warpui::ViewContext;
+#[cfg(test)]
+use warpui::WindowId;
+use warpui::{AppContext, Entity, SingletonEntity, WeakViewHandle};
 
 use super::UserWorkspaces;
 use crate::ai::llms::{LLMId, LLMProvider};
@@ -23,25 +27,16 @@ use crate::server::ids::ServerId;
 use crate::settings::AgentModeCommandExecutionPredicate;
 use crate::workspaces::gql_convert::ToAgentModeCommandExecutionPredicates;
 use crate::workspaces::team::Team;
-use crate::workspaces::workspace::{
-    AdminEnablementSetting, AiAutonomySettings, TeamByoSettings, Workspace,
-};
+use crate::workspaces::workspace::{AiAutonomySettings, TeamByoSettings, Workspace};
 
 mod sealed {
     pub trait Sealed {}
 }
 
-/// Reads a [`TeamContextForOperation`] or [`TeamContext`]'s team.
+/// Reads the team associated with a scoped workspace operation.
 ///
-/// Either of [`TeamContextForOperation`] or [`TeamContext`] is the "key" external
-/// modules use to obtain a team-level setting. The only external modules can obtain
-/// this "key" is by exchanging a ViewContext or a ViewHandle for one. Once minted,
-/// both [`TeamContextForOperation`] or [`TeamContext`] cannot be copied, cloned, or
-/// moved. This ensures that the external operations which need TeamScopes (i.e. to
-/// exchange for a team setting) is scoped to the view (and therefore team-scoped
-/// window) that started the operation. External callers shouldn't copy a TeamContext
-/// to a Singleton model for example, risking leaking that TeamContext / team info to
-/// a different window with another team.
+/// A [`TeamContext`] associates a settings read with the view that started it, so team settings
+/// stay scoped to that view's window.
 ///
 /// Sealed: only this module implements [`sealed::Sealed`], so a scope can never be minted
 /// outside [`UserWorkspaces`].
@@ -50,12 +45,15 @@ pub trait TeamScope: sealed::Sealed {
     fn team_uid(&self) -> Option<ServerId>;
 }
 
+#[cfg(test)]
 pub(crate) struct TeamContextForOperation {
     team_uid: Option<ServerId>,
 }
 
+#[cfg(test)]
 impl sealed::Sealed for TeamContextForOperation {}
 
+#[cfg(test)]
 impl TeamScope for TeamContextForOperation {
     fn team_uid(&self) -> Option<ServerId> {
         self.team_uid
@@ -86,21 +84,6 @@ impl TeamScope for TeamContext<'_> {
     }
 }
 
-/// The team a headless CLI invocation acts as, named on the command line instead of resolved
-/// from a window.
-#[cfg(not(target_family = "wasm"))]
-pub struct TeamScopeForCli(ServerId);
-
-#[cfg(not(target_family = "wasm"))]
-impl sealed::Sealed for TeamScopeForCli {}
-
-#[cfg(not(target_family = "wasm"))]
-impl TeamScope for TeamScopeForCli {
-    fn team_uid(&self) -> Option<ServerId> {
-        Some(self.0)
-    }
-}
-
 /// A teamless [`TeamScope`] for tests that pass a scope without standing up a window.
 #[cfg(test)]
 pub(crate) struct TeamlessScopeForTest;
@@ -119,18 +102,12 @@ impl TeamScope for TeamlessScopeForTest {
 /// [`UserWorkspaces::team_context_resolver`].
 pub type TeamContextResolver = Rc<dyn for<'a> Fn(&'a AppContext) -> TeamContext<'a>>;
 
-#[cfg(not(target_family = "wasm"))]
-#[derive(Debug, thiserror::Error)]
-#[error("you are not on team {team_uid}")]
-pub struct NotATeamMemberError {
-    pub team_uid: ServerId,
-}
-
 impl UserWorkspaces {
     /// Captures the team selected in `ctx`'s window as an operation's
     /// [`TeamContextForOperation`]. This is the only way application code mints one. Always
     /// succeeds -- a window with no team selected still yields a scope, just one whose
     /// `team_uid()` is `None`; see [`TeamScope`]'s contract for what that means to a getter.
+    #[cfg(test)]
     pub(crate) fn team_context_for_operation<T: Entity>(
         &self,
         ctx: &ViewContext<T>,
@@ -149,26 +126,6 @@ impl UserWorkspaces {
         TeamContext { team_uid }
     }
 
-    /// The scope a headless CLI invocation reads team policy through, for a team the caller has
-    /// already resolved.
-    ///
-    /// The sole exception to scopes being window-derived. *Which* team a CLI invocation acts as is
-    /// the caller's to settle; all this enforces is that the answer is a team the user is on, so a
-    /// scope can never name one whose policy [`Self::team_byo_for_scope`] would fail to find.
-    #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn team_scope_for_cli(
-        &self,
-        team_uid: ServerId,
-    ) -> Result<TeamScopeForCli, NotATeamMemberError> {
-        self.is_member_of_team(team_uid)
-            .then_some(TeamScopeForCli(team_uid))
-            .ok_or(NotATeamMemberError { team_uid })
-    }
-
-    pub(crate) fn team_context_for_view<T: Entity>(&self, ctx: &ViewContext<T>) -> TeamContext<'_> {
-        self.team_context_for_window_id(ctx.window_id())
-    }
-
     /// Captures `view` as a reusable source of [`TeamContext`], for consumers that cannot name
     /// a view at the boundaries where they need one.
     pub fn team_context_resolver<T: Entity>(view: WeakViewHandle<T>) -> TeamContextResolver {
@@ -181,21 +138,16 @@ impl UserWorkspaces {
         Rc::new(|_| TeamContext { team_uid: None })
     }
 
-    fn team_context_for_window_id(&self, window_id: WindowId) -> TeamContext<'_> {
+    /// Builds a scope for a bare test window. Production exchanges a view or a [`ViewContext`]
+    /// for a scope; this is `#[cfg(test)]` precisely so that contract holds.
+    #[cfg(test)]
+    pub(crate) fn team_context_for_window_for_test(&self, window_id: WindowId) -> TeamContext<'_> {
         TeamContext {
             team_uid: self
                 .team_uid_for_window(window_id)
                 .and_then(|team_uid| self.team_from_uid(team_uid))
                 .map(|team| &team.uid),
         }
-    }
-
-    /// [`Self::team_context_for_view`] for tests, which build scopes for bare windows rather
-    /// than standing up a view for each one. Production exchanges a view or a [`ViewContext`]
-    /// for a scope; this is `#[cfg(test)]` precisely so that contract holds.
-    #[cfg(test)]
-    pub(crate) fn team_context_for_window_for_test(&self, window_id: WindowId) -> TeamContext<'_> {
-        self.team_context_for_window_id(window_id)
     }
 
     /// The team a scope names, when it names one that is still in the current workspace.
@@ -334,21 +286,6 @@ impl UserWorkspaces {
             |team| team.settings.default_host_slug.as_deref(),
             |workspace| workspace.settings.default_host_slug.as_deref(),
             None,
-        )
-    }
-
-    /// The agent attribution policy for `scope`'s team: `Enable` and `Disable` lock the user's
-    /// attribution toggle, `RespectUserSetting` leaves it editable. See
-    /// [`Self::scoped_or_workspace_setting`] for the no-team fallback.
-    pub(crate) fn get_agent_attribution_setting<S: TeamScope + ?Sized>(
-        &self,
-        scope: &S,
-    ) -> AdminEnablementSetting {
-        self.scoped_or_workspace_setting(
-            scope,
-            |team| team.settings.enable_warp_attribution.clone(),
-            |workspace| workspace.settings.enable_warp_attribution.clone(),
-            AdminEnablementSetting::default(),
         )
     }
 

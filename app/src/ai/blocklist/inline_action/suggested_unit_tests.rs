@@ -17,11 +17,11 @@ use warpui::{
 };
 
 use crate::ai::agent::{AIAgentActionId, AIIdentifiers};
-use crate::ai::predict::prompt_suggestions::{
-    ACCEPT_PROMPT_SUGGESTION_KEYBINDING, REJECT_PROMPT_SUGGESTION_KEYSTROKE,
-};
 use crate::server::telemetry::ToggleCodeSuggestionsSettingSource;
 use crate::settings::AISettings;
+use crate::terminal::prompt_suggestion_bindings::{
+    ACCEPT_PROMPT_SUGGESTION_KEYBINDING, REJECT_PROMPT_SUGGESTION_KEYSTROKE,
+};
 use crate::ui_components::blended_colors;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{

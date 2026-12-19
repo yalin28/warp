@@ -89,6 +89,11 @@ impl AuthState {
     }
     #[cfg(any(test, feature = "test-util"))]
     pub fn new_logged_out_for_test() -> Self {
+        Self::new_local()
+    }
+
+    /// A local session without a persisted identity, test user or credentials.
+    pub fn new_local() -> Self {
         Self {
             user: RwLock::new(None),
             anonymous_id: Uuid::new_v4(),

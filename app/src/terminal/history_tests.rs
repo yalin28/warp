@@ -8,10 +8,12 @@ use futures::future::join_all;
 use futures_lite::StreamExt;
 use itertools::Itertools;
 use warp_core::command::ExitCode;
+use warp_core::features::FeatureFlag;
 use warpui::{App, ModelHandle};
 
-use super::{HistoryEntry, HistoryEvent, PersistedCommand, ShellHost};
+use super::{HistoryEntry, HistoryEvent, LinkedWorkflowData, PersistedCommand, ShellHost};
 use crate::ai::agent::conversation::AIConversationId;
+use crate::server::ids::{ClientId, SyncId};
 use crate::terminal::History;
 use crate::terminal::model::block::{
     AgentInteractionMetadata, SerializedAIMetadata, SerializedBlock,
@@ -99,6 +101,20 @@ impl HistoryEntry {
             is_for_restored_block: false,
         }
     }
+}
+
+#[test]
+fn lite_history_ignores_cloud_ids_and_keeps_local_workflow_commands() {
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    let mut entry = HistoryEntry::command_only("echo local");
+    entry.workflow_id = Some(SyncId::ClientId(ClientId::new()));
+    assert_eq!(entry.linked_workflow_data(), None);
+
+    entry.workflow_command = Some("echo {{value}}".to_owned());
+    assert_eq!(
+        entry.linked_workflow_data(),
+        Some(LinkedWorkflowData::Command("echo {{value}}".to_owned()))
+    );
 }
 
 #[test]

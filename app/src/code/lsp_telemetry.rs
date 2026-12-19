@@ -51,17 +51,20 @@ pub enum LspTelemetryEvent {
         source: LspEnablementSource,
     },
     /// Hover tooltip displayed with content.
+    #[allow(dead_code)]
     HoverShown {
         server_type: String,
         had_content: bool,
         had_diagnostics: bool,
     },
     /// User triggered goto definition.
+    #[allow(dead_code)]
     GotoDefinition {
         server_type: String,
         had_result: bool,
     },
     /// Find references card displayed.
+    #[allow(dead_code)]
     FindReferencesShown {
         server_type: String,
         num_references: usize,

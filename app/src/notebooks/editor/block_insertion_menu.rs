@@ -170,6 +170,7 @@ impl RichTextEditorView {
     }
 
     /// Set the space containing this notebook.
+    #[allow(dead_code)]
     pub fn set_space(&mut self, space: Space, ctx: &mut ViewContext<Self>) {
         if let Some(embedded_object_search) = &self.insertion_menu_state.embedded_object_search {
             embedded_object_search.update(ctx, |menu, ctx| menu.set_embedding_space(space, ctx));

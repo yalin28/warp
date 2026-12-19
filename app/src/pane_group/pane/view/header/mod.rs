@@ -131,7 +131,7 @@ pub struct PaneHeader<P: BackingView> {
     overflow_menu:
         ViewHandle<Menu<PaneHeaderAction<P::PaneHeaderOverflowMenuAction, P::CustomAction>>>,
     toolbelt_buttons: Vec<ToolbeltButton>,
-    shared_content: SharedPaneContent,
+    shared_content: Option<SharedPaneContent>,
     open_overlay: OpenOverlay,
     is_visible_in_pane_group: bool, // If this pane header is being dragged along the tab bar, then it is not visible in the pane group
     toolbelt_feature_popup: ViewHandle<FeaturePopup>,
@@ -148,7 +148,7 @@ impl<P: BackingView> PaneHeader<P> {
             me.handle_overflow_menu_action(event, ctx);
         });
 
-        let shared_content = SharedPaneContent::new(ctx);
+        let shared_content = (!crate::warp_lite::is_active()).then(|| SharedPaneContent::new(ctx));
 
         let toolbelt_feature_popup = ctx.add_view(|_| {
             FeaturePopup::new_feature(NewFeaturePopupLabel::FromString(
@@ -563,9 +563,9 @@ impl<P: BackingView> PaneHeader<P> {
                 }
             }
             OpenOverlay::SharingDialog => {
-                if self.is_sharing_dialog_enabled(app) {
+                if let Some(dialog) = self.enabled_sharing_dialog(app) {
                     stack.add_positioned_overlay_child(
-                        ChildView::new(self.sharing_dialog()).finish(),
+                        ChildView::new(dialog).finish(),
                         OffsetPositioning::offset_from_parent(
                             vec2f(-8., 0.),
                             ParentOffsetBounds::WindowByPosition,
@@ -802,7 +802,11 @@ impl<P: BackingView> View for PaneHeader<P> {
             }
             HeaderContent::Custom { element, .. } => Clipped::new(
                 ConstrainedBox::new(element)
-                    .with_height(PANE_HEADER_HEIGHT)
+                    .with_height(if crate::warp_lite::is_active() {
+                        30.
+                    } else {
+                        PANE_HEADER_HEIGHT
+                    })
                     .finish(),
             )
             .finish(),

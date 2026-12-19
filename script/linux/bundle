@@ -254,6 +254,7 @@ elif [[ "$ARTIFACT" == "tui" ]]; then
 fi
 
 # Artifact-specific configuration
+CARGO_FEATURE_ARGS=()
 if [[ "$ARTIFACT" == "cli" || "$ARTIFACT" == "warpctrl" ]]; then
   FEATURES="$FEATURES,standalone"
   if [[ "$ARTIFACT" == "warpctrl" ]]; then
@@ -269,8 +270,12 @@ elif [[ "$ARTIFACT" == "tui" ]]; then
     WARP_TUI_FEATURES="$WARP_TUI_FEATURES,crash_reporting"
   fi
 elif [[ "$ARTIFACT" == "app" ]]; then
-  # All channels ship the v3 classifier and v2 heuristic.
-  FEATURES="$FEATURES,gui,nld_classifier_v3,nld_heuristic_v2"
+  if [[ "$RELEASE_CHANNEL" == oss ]]; then
+    FEATURES="$FEATURES,gui,warp_lite"
+    CARGO_FEATURE_ARGS+=(--no-default-features)
+  else
+    FEATURES="$FEATURES,gui,nld_classifier_v3,nld_heuristic_v2"
+  fi
 fi
 if [[ -n "$EXTRA_FEATURES" ]]; then
   if [[ "$ARTIFACT" == "tui" ]]; then
@@ -296,7 +301,7 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
   if [[ "$ARTIFACT" == "tui" ]]; then
     cargo check -p warp_tui --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --features "$WARP_TUI_FEATURES"
   else
-    cargo check -p warp --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
+    cargo check -p warp "${CARGO_FEATURE_ARGS[@]}" --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
   fi
   exit 0
 fi
@@ -307,7 +312,7 @@ if [[ "$BUILD" == "true" ]]; then
   if [[ "$ARTIFACT" == "tui" ]]; then
     cargo build -p warp_tui --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --features "$WARP_TUI_FEATURES"
   else
-    cargo build -p warp --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
+    cargo build -p warp "${CARGO_FEATURE_ARGS[@]}" --profile "$CARGO_PROFILE" --bin "$WARP_BIN" --features "$FEATURES" ${TARGET_TRIPLE:+--target $TARGET_TRIPLE}
   fi
 
   echo "Making debug copy of '$EXECUTABLE_PATH' at '$DEBUG_EXECUTABLE_PATH'"

@@ -14,8 +14,7 @@ use warpui_core::keymap::FixedBinding;
 use warpui_core::keymap::macros::*;
 use warpui_core::platform::TerminationMode;
 use warpui_core::{
-    AppContext, Entity, EntityId, FocusContext, TuiView, TypedActionView, ViewContext, WindowId,
-    keymap,
+    AppContext, Entity, EntityId, FocusContext, TuiView, TypedActionView, ViewContext, keymap,
 };
 
 use crate::clipboard::copy_to_clipboard;
@@ -99,17 +98,6 @@ impl RootTuiView {
         }
     }
 
-    pub(crate) fn switch_window_to_team(
-        window_id: WindowId,
-        team_uid: ServerId,
-        ctx: &mut AppContext,
-    ) {
-        UserWorkspaces::handle(ctx).update(ctx, |user_workspaces, ctx| {
-            user_workspaces.switch_window_to_team(window_id, team_uid, ctx);
-        });
-        Self::store_last_team_uid(team_uid, ctx);
-    }
-
     fn restore_last_team_uid(ctx: &AppContext) -> Option<ServerId> {
         ctx.private_user_preferences()
             .read_value(LAST_TEAM_STORAGE_KEY)
@@ -118,6 +106,7 @@ impl RootTuiView {
             .and_then(|stored| serde_json::from_str::<ServerId>(&stored).ok())
     }
 
+    #[cfg(test)]
     fn store_last_team_uid(team_uid: ServerId, ctx: &AppContext) {
         let Ok(serialized) = serde_json::to_string(&team_uid) else {
             return;

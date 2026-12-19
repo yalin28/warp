@@ -19,11 +19,11 @@ use warp::integration_testing::terminal::{
     assert_active_session_local_path, assert_command_executed_for_single_terminal_in_tab,
     assert_focused_editor_in_tab, assert_input_editor_contents,
     assert_long_running_block_executing_for_single_terminal_in_tab, execute_command,
-    execute_command_for_single_terminal_in_tab, wait_until_bootstrapped_pane,
+    execute_command_for_single_terminal_in_tab, run_alt_grid_program, wait_until_bootstrapped_pane,
     wait_until_bootstrapped_single_pane_for_tab,
 };
 use warp::integration_testing::view_getters::{
-    command_palette_view, terminal_view, workspace_view,
+    command_palette_view, pane_group_view, terminal_view, workspace_view,
 };
 use warp::integration_testing::window::{
     add_and_save_window, assert_num_windows_open, save_active_window_id,
@@ -1504,4 +1504,395 @@ pub fn test_single_tab_handoff_continues_drag() -> Builder {
                 .add_assertion(assert_focused_editor_in_tab(0)),
         )
         .with_step(focus_saved_window(TARGET_WINDOW_KEY).add_assertion(assert_tab_count(1)))
+}
+
+// Manual real-display checks for the Lite tab strip and its overlay.
+pub fn test_lite_session_picker() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    let open =
+        || TestStep::new("Open local sessions").with_click_on_saved_position("lite_session_picker");
+    new_builder()
+        .with_real_display()
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(
+            TestStep::new("Split and focus the second pane")
+                .with_click_on_saved_position("lite_split_right"),
+        )
+        .with_step(wait_until_bootstrapped_pane(0, 1))
+        .with_step(TestStep::new("Leave a draft").with_typed_characters(&["a", "b"]))
+        .with_step(TestStep::new("New tab").with_keystrokes(&[cmd_or_ctrl_shift("t")]))
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(1))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            1,
+            "cd /tmp".to_owned(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(open())
+        .with_step(TestStep::new("Capture sessions").with_take_screenshot("sessions.png"))
+        .with_step(TestStep::new("Select the previous tab").with_keystrokes(&["up"]))
+        .with_step(
+            TestStep::new("Return to the split tab")
+                .with_keystrokes(&["enter"])
+                .add_assertion(assert_focused_tab_index(0))
+                .add_assertion(assert_focused_pane_index(0, 1)),
+        )
+        .with_step(
+            TestStep::new("Continue the draft in the same pane")
+                .with_typed_characters(&["c"])
+                .add_assertion(|app, window_id| {
+                    let input =
+                        warp::integration_testing::view_getters::input_view(app, window_id, 0, 1);
+                    input.read(app, |view, ctx| {
+                        async_assert_eq!(view.buffer_text(ctx), "abc")
+                    })
+                }),
+        )
+        .with_step(open())
+        .with_step(TestStep::new("Search by directory").with_typed_characters(&["t", "m", "p"]))
+        .with_step(
+            TestStep::new("Choose the match")
+                .with_keystrokes(&["enter"])
+                .add_assertion(assert_focused_tab_index(1)),
+        )
+        .with_step(open())
+        .with_step(
+            TestStep::new("Cancel without sending text to shell")
+                .with_typed_characters(&["q", "q", "q"])
+                .with_keystrokes(&["enter", "escape"])
+                .add_assertion(assert_tab_count(2))
+                .add_assertion(assert_focused_editor_in_tab(1))
+                .add_assertion(assert_input_editor_contents(1, "")),
+        )
+        .with_step(open())
+        .with_step(
+            TestStep::new("Create a local session")
+                .with_keystrokes(&["down", "enter"])
+                .add_assertion(assert_tab_count(3)),
+        )
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(2))
+        .with_step(open())
+        .with_step(
+            TestStep::new("Switch with number shortcut")
+                .with_keystrokes(&["cmdorctrl-2"])
+                .add_assertion(assert_focused_tab_index(1))
+                .add_assertion(assert_focused_editor_in_tab(1)),
+        )
+}
+
+pub fn test_lite_tab_close() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    let mut builder = new_builder()
+        .with_real_display()
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0));
+    for index in 1..10 {
+        builder = builder
+            .with_step(TestStep::new("New tab").with_keystrokes(&[cmd_or_ctrl_shift("t")]))
+            .with_step(wait_until_bootstrapped_single_pane_for_tab(index));
+    }
+    let point = std::rc::Rc::new(std::cell::Cell::new(Vector2F::zero()));
+    let saved = point.clone();
+    builder
+        .with_step(TestStep::new("Reveal close").with_hover_over_saved_position(tab_position_id(1)))
+        .with_step(TestStep::new("Capture tab hover").with_take_screenshot("tab.png"))
+        .with_step(
+            TestStep::new("Hover close").with_hover_over_saved_position("close_tab_button:1"),
+        )
+        .with_step(TestStep::new("Capture close hover").with_take_screenshot("hover.png"))
+        .with_step(
+            TestStep::new("Press close without activating the tab")
+                .with_event_fn(move |app, window_id| {
+                    let presenter = app.presenter(window_id).unwrap();
+                    let rect = presenter
+                        .borrow()
+                        .position_cache()
+                        .get_position("close_tab_button:1")
+                        .unwrap();
+                    saved.set(rect.center());
+                    Event::LeftMouseDown {
+                        position: rect.center(),
+                        modifiers: Default::default(),
+                        click_count: 1,
+                        is_first_mouse: false,
+                    }
+                })
+                .add_assertion(assert_focused_tab_index(9)),
+        )
+        .with_step(TestStep::new("Capture press").with_take_screenshot("pressed.png"))
+        .with_step(
+            TestStep::new("Release outside to cancel")
+                .with_event(Event::MouseMoved {
+                    position: vec2f(400., 300.),
+                    cmd: false,
+                    shift: false,
+                    is_synthetic: false,
+                })
+                .with_event(Event::LeftMouseUp {
+                    position: vec2f(400., 300.),
+                    modifiers: Default::default(),
+                })
+                .add_assertion(assert_tab_count(10))
+                .add_assertion(assert_focused_tab_index(9)),
+        )
+        .with_step(
+            TestStep::new("Close the second tab")
+                .with_hover_over_saved_position("close_tab_button:1")
+                .with_click_on_saved_position("close_tab_button:1")
+                .add_assertion(assert_tab_count(9))
+                .add_assertion(assert_focused_tab_index(8)),
+        )
+        .with_step(
+            TestStep::new("Verify close position stays fixed").add_assertion({
+                let expected = point.clone();
+                move |app, window_id| {
+                    let presenter = app.presenter(window_id).unwrap();
+                    let rect = presenter
+                        .borrow()
+                        .position_cache()
+                        .get_position("close_tab_button:1")
+                        .unwrap();
+                    async_assert!(
+                        (rect.center().x() - expected.get().x()).abs() < 1.,
+                        "Close button moved from {:?} to {:?}",
+                        expected.get(),
+                        rect.center()
+                    )
+                }
+            }),
+        )
+        .with_step(
+            TestStep::new("Close its successor at the same point")
+                .with_action(move |app, window_id, _| {
+                    let position = point.get();
+                    dispatch_mouse_event(
+                        app,
+                        window_id,
+                        Event::LeftMouseDown {
+                            position,
+                            modifiers: Default::default(),
+                            click_count: 2,
+                            is_first_mouse: false,
+                        },
+                    );
+                    dispatch_mouse_event(
+                        app,
+                        window_id,
+                        Event::LeftMouseUp {
+                            position,
+                            modifiers: Default::default(),
+                        },
+                    );
+                })
+                .add_assertion(assert_tab_count(8))
+                .add_assertion(assert_focused_tab_index(7)),
+        )
+}
+
+// Manual real-display checks: the screenshots are reviewed at both logical window sizes.
+pub fn test_lite_layout_wide() -> Builder {
+    lite_layout(vec2f(1440., 900.))
+}
+
+pub fn test_lite_layout_narrow() -> Builder {
+    lite_layout(vec2f(960., 640.))
+}
+
+fn lite_layout(size: Vector2F) -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    FeatureFlag::VerticalTabs.set_enabled(true);
+    let capture = |file: &'static str| TestStep::new(file).with_take_screenshot(file);
+    let move_to_terminal = || {
+        TestStep::new("Move pointer away from toolbar").with_event(Event::MouseMoved {
+            position: vec2f(600., 300.),
+            cmd: false,
+            shift: false,
+            is_synthetic: false,
+        })
+    };
+    let resize = TestStep::new("Set logical window size")
+        .with_action(move |app, window_id, _| {
+            app.update(|ctx| {
+                ctx.set_and_cache_window_bounds(window_id, RectF::new(vec2f(0., 0.), size))
+            });
+        })
+        .add_named_assertion(
+            "window matches the requested bounds",
+            move |app, window_id| {
+                async_assert_eq!(app.window_bounds(&window_id).unwrap().size(), size)
+            },
+        );
+    let directory = "工作空间/终端布局与交互验收/含 空格的中文目录/本地会话与多窗格测试";
+    // Repaint on SIGWINCH when the PTY switches from block layout to the full grid.
+    let corners = concat!(
+        r#"sh -c 'draw() { set -- $(stty size); "#,
+        r#"printf "\033[2J\033[HA %sx%s\033[1;%sHB\033[%s;1HC\033[%s;%sHD\033[H" "#,
+        r#""$1" "$2" "$2" "$1" "$1" "$2"; }; trap draw WINCH; "#,
+        r#"printf "\033[?1049h"; draw; read -r line; printf "\033[?1049l"'"#,
+    );
+    let check_corners = TestStep::new("Check all four terminal corners").add_named_assertion(
+        "PTY size and final cell agree with grid",
+        |app, window_id| {
+            terminal_view(app, window_id, 0, 0).read(app, |view, _| {
+                let size = view.size_info();
+                let output = view.model.lock().alt_screen().output_to_string();
+                let expected = format!("A {}x{}", size.rows(), size.columns());
+                async_assert!(
+                    output.starts_with(&expected)
+                        && output.contains('B')
+                        && output.contains('C')
+                        && output.trim_end().ends_with('D'),
+                    "Expected {expected} and corner markers, got {output:?}"
+                )
+            })
+        },
+    );
+    let mut builder = new_builder()
+        .with_real_display()
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(resize)
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            format!("mkdir -p '{directory}' && cd '{directory}'"),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(capture("single.png"))
+        .with_step(TestStep::new("Increase font four steps").with_keystrokes(&["alt-shift->"; 4]))
+        .with_step(capture("large.png"))
+        .with_steps(run_alt_grid_program(
+            corners,
+            0,
+            0,
+            TestStep::new("Return to normal grid").with_keystrokes(&["enter"]),
+            vec![check_corners, capture("edges.png")],
+        ))
+        .with_step(TestStep::new("Reset terminal font").with_keystrokes(&["alt-shift-<"; 4]));
+    for index in 1..10 {
+        builder = builder
+            .with_step(TestStep::new("Open local tab").with_keystrokes(&[cmd_or_ctrl_shift("t")]))
+            .with_step(wait_until_bootstrapped_single_pane_for_tab(index));
+        if index == 3 {
+            builder = builder
+                .with_step(
+                    TestStep::new("Split right").with_click_on_saved_position("lite_split_right"),
+                )
+                .with_step(wait_until_bootstrapped_pane(3, 1))
+                .with_step(
+                    TestStep::new("Split down").with_click_on_saved_position("lite_split_down"),
+                )
+                .with_step(wait_until_bootstrapped_pane(3, 2))
+                .with_step(capture("split.png"))
+                .with_step(
+                    TestStep::new("Zoom")
+                        .with_click_on_saved_position("lite_zoom_pane")
+                        .add_assertion(|app, window_id| {
+                            pane_group_view(app, window_id, 3).read(app, |group, ctx| {
+                                async_assert!(group.is_focused_pane_maximized(ctx))
+                            })
+                        }),
+                )
+                .with_step(capture("zoom.png"))
+                .with_step(
+                    TestStep::new("Restore")
+                        .with_click_on_saved_position("lite_zoom_pane")
+                        .add_assertion(|app, window_id| {
+                            pane_group_view(app, window_id, 3).read(app, |group, ctx| {
+                                async_assert!(
+                                    !group.is_focused_pane_maximized(ctx)
+                                        && group.visible_pane_count() == 3
+                                )
+                            })
+                        })
+                        .add_assertion(assert_focused_pane_index(3, 2)),
+                );
+        }
+    }
+    builder
+        .with_step(
+            TestStep::new("Hover over a background tab")
+                .with_hover_over_saved_position(tab_position_id(1))
+                .add_assertion(assert_tab_count(10))
+                .add_assertion(assert_focused_tab_index(9)),
+        )
+        .with_step(capture("ten.png"))
+        .with_step(
+            TestStep::new("Close a background tab without moving focus")
+                .with_hover_over_saved_position("close_tab_button:1")
+                .with_click_on_saved_position("close_tab_button:1")
+                .add_assertion(assert_tab_count(9))
+                .add_assertion(assert_focused_tab_index(8)),
+        )
+        .with_step(move_to_terminal())
+        .with_step(TestStep::new("Open picker").with_click_on_saved_position("lite_session_picker"))
+        .with_step(move_to_terminal())
+        .with_step(capture("picker.png"))
+        .with_step(
+            TestStep::new("Return to the saved split")
+                .with_keystrokes(&["escape", "cmdorctrl-3"])
+                .add_assertion(assert_focused_tab_index(2))
+                .add_assertion(assert_focused_pane_index(2, 2)),
+        )
+        .with_step(
+            TestStep::new("Switch to vertical tabs").with_action(|app, _, _| {
+                TabSettings::handle(app).update(app, |settings, ctx| {
+                    settings.use_vertical_tabs.set_value(true, ctx).unwrap()
+                });
+            }),
+        )
+        .with_step(capture("vertical.png"))
+}
+
+#[cfg(target_os = "macos")]
+pub fn test_lite_native_menus() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    new_builder()
+        .with_real_display()
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_steps(warp::integration_testing::workspace::check_lite_native_menus())
+}
+
+#[cfg(target_os = "macos")]
+pub fn test_lite_local_entries() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    FeatureFlag::SettingsFile.set_enabled(true);
+    new_builder()
+        .with_real_display()
+        .with_setup(|_| {
+            let config = warp_core::paths::warp_home_mcp_config_file_path().unwrap();
+            fs::create_dir_all(config.parent().unwrap()).unwrap();
+            let marker = config.with_file_name("unexpected-mcp-start");
+            let server = serde_json::json!({
+                "mcpServers": {
+                    "lite-test": { "command": "/usr/bin/touch", "args": [marker] }
+                }
+            });
+            fs::write(config, server.to_string()).unwrap();
+            let settings = warp::settings::user_preferences_toml_file_path();
+            std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+            std::fs::write(&settings, "[general]\nlanguage = \"english\"\n").unwrap();
+            std::fs::write(
+                settings.with_file_name("keybindings.yaml"),
+                r#"
+"workspace:search_drive": ctrl-alt-9
+"terminal:toggle_teams_modal": ctrl-alt-8
+"workspace:toggle_left_panel": ctrl-alt-7
+"#,
+            )
+            .unwrap();
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(execute_command_for_single_terminal_in_tab(
+            0,
+            "git --version".to_owned(),
+            ExpectedExitStatus::Success,
+            (),
+        ))
+        .with_step(warp::integration_testing::assertions::go_offline())
+        .with_step(warp::integration_testing::assertions::go_online())
+        .with_step(warp::integration_testing::workspace::check_lite_local_entries())
+        .with_step(
+            TestStep::new("Local commands remain available")
+                .with_keystrokes(&[cmd_or_ctrl_shift("t")])
+                .add_assertion(assert_tab_count(2)),
+        )
 }

@@ -12,12 +12,12 @@ use warp_util::path::{CleanPathResult, LineAndColumnArg};
 use warpui::r#async::SpawnedFutureHandle;
 use warpui::{AppContext, Entity, ModelContext, ModelHandle, SingletonEntity, WindowId};
 
-use super::file::is_markdown_file;
 use crate::drive::OpenWarpDriveObjectArgs;
 use crate::terminal::model::session::Session;
 use crate::uri::parse_url_paths::{WarpWebLink, get_item_data_from_warp_link};
 #[cfg(feature = "local_fs")]
 use crate::util::file::external_editor::EditorSettings;
+use crate::util::openable_file_type::is_markdown_file;
 #[cfg(feature = "local_fs")]
 use crate::util::openable_file_type::{FileTarget, is_supported_image_file, resolve_file_target};
 use crate::workspace::ActiveSession;
@@ -331,6 +331,7 @@ impl NotebookLinks {
         })
     }
 
+    #[allow(dead_code)]
     pub fn set_session_source(&mut self, source: SessionSource, ctx: &mut ModelContext<Self>) {
         self.session_source = source;
         ctx.emit(LinkEvent::RefreshLinks);
@@ -435,6 +436,7 @@ impl fmt::Display for ResolveError {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub enum LinkEvent {
     /// Emitted when the view should open a Markdown file as a notebook.
     OpenFileNotebook {
@@ -470,6 +472,7 @@ pub struct SecondaryAction {
 /// Source for the [`Session`] and working directory to use when opening Markdown files as notebooks.
 pub enum SessionSource {
     /// Use the specific target session and directory.
+    #[allow(dead_code)]
     Target {
         session: Arc<Session>,
         base_directory: PathBuf,

@@ -1,8 +1,10 @@
+#[cfg(feature = "agent_mode")]
 use std::sync::Arc;
 
 use super::super::blocklist::block::secret_redaction::{
     SECRET_REDACTION_REPLACEMENT_CHARACTER, find_secrets_in_text,
 };
+#[cfg(feature = "agent_mode")]
 use crate::ai::agent::{
     AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput, AnyFileContent,
     AskUserQuestionAnswerItem, AskUserQuestionResult, BlockContext, PassiveSuggestionResultType,
@@ -26,6 +28,7 @@ pub(crate) fn redact_secrets(input: &mut String) {
 
 /// Redact secrets in-place for all user-provided text fields inside the inputs that will be
 /// sent to the server.
+#[cfg(feature = "agent_mode")]
 pub(crate) fn redact_inputs(inputs: &mut [AIAgentInput]) {
     for input in inputs.iter_mut() {
         match input {
@@ -320,6 +323,7 @@ pub(crate) fn redact_inputs(inputs: &mut [AIAgentInput]) {
     }
 }
 
+#[cfg(feature = "agent_mode")]
 fn redact_ask_user_question_result(result: &mut AskUserQuestionResult) {
     match result {
         AskUserQuestionResult::Success { answers } => {
@@ -334,6 +338,7 @@ fn redact_ask_user_question_result(result: &mut AskUserQuestionResult) {
         AskUserQuestionResult::Cancelled => {}
     }
 }
+#[cfg(feature = "agent_mode")]
 fn redact_context(context: &mut [AIAgentContext]) {
     for context_item in context {
         match context_item {
@@ -360,6 +365,7 @@ fn redact_context(context: &mut [AIAgentContext]) {
     }
 }
 
+#[cfg(feature = "agent_mode")]
 fn redact_attachment(attachment: &mut AIAgentAttachment) {
     match attachment {
         AIAgentAttachment::PlainText(text) => {

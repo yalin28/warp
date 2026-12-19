@@ -7,10 +7,6 @@ use uuid::Uuid;
 
 use super::*;
 
-fn write_file(dir: &Path, name: &str, content: &str) {
-    fs::write(dir.join(name), content).unwrap();
-}
-
 #[test]
 fn encode_cwd_replaces_slashes_and_dots() {
     assert_eq!(
@@ -26,72 +22,13 @@ fn encode_cwd_replaces_slashes_and_dots() {
     assert_eq!(encode_cwd(Path::new("/a.b/c.d")), "-a-b-c-d");
 }
 
-#[test]
-fn read_envelope_main_only() {
-    let tmp = TempDir::new().unwrap();
-    let cwd = Path::new("/my/project");
-    let uuid = Uuid::new_v4();
-
-    let encoded = encode_cwd(cwd);
-    let projects_dir = tmp.path().join("projects").join(&encoded);
-    fs::create_dir_all(&projects_dir).unwrap();
-    write_file(
-        &projects_dir,
-        &format!("{uuid}.jsonl"),
-        "{\"type\":\"user\"}\n{\"type\":\"assistant\"}\n",
-    );
-
-    let envelope = read_envelope(uuid, cwd, tmp.path()).unwrap();
-    assert_eq!(
-        envelope.entries,
-        vec![
-            serde_json::json!({"type": "user"}),
-            serde_json::json!({"type": "assistant"}),
-        ]
-    );
-    assert_eq!(envelope.uuid, uuid);
-    assert_eq!(envelope.cwd, cwd);
-    assert!(envelope.subagents.is_empty());
-    assert!(envelope.todos.is_empty());
-}
-
-#[test]
-fn read_envelope_with_subagents() {
-    let tmp = TempDir::new().unwrap();
-    let cwd = Path::new("/my/project");
-    let uuid = Uuid::new_v4();
-
-    let encoded = encode_cwd(cwd);
-    let projects_dir = tmp.path().join("projects").join(&encoded);
-    fs::create_dir_all(&projects_dir).unwrap();
-    write_file(&projects_dir, &format!("{uuid}.jsonl"), "");
-
-    let subagents_dir = projects_dir.join(uuid.to_string()).join("subagents");
-    fs::create_dir_all(&subagents_dir).unwrap();
-    write_file(
-        &subagents_dir,
-        "agent-abc123def456.jsonl",
-        "{\"type\":\"user\"}\n",
-    );
-
-    let envelope = read_envelope(uuid, cwd, tmp.path()).unwrap();
-    assert_eq!(
-        envelope.subagents["agent-abc123def456"],
-        vec![serde_json::json!({"type": "user"})]
-    );
-}
-
-#[test]
-fn read_envelope_missing_session_file() {
-    let tmp = TempDir::new().unwrap();
-    let cwd = Path::new("/my/project");
-    let uuid = Uuid::new_v4();
-
-    // No files created - should return Ok with empty entries rather than an error.
-    let envelope = read_envelope(uuid, cwd, tmp.path()).unwrap();
-    assert!(envelope.entries.is_empty());
-    assert!(envelope.subagents.is_empty());
-    assert!(envelope.todos.is_empty());
+fn read_jsonl(path: &Path) -> Vec<serde_json::Value> {
+    fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
 }
 
 #[test]
@@ -124,7 +61,7 @@ fn write_envelope_creates_files() {
     // Main session JSONL.
     let session_file = projects_dir.join(format!("{uuid}.jsonl"));
     assert!(session_file.exists(), "session JSONL missing");
-    assert_eq!(read_jsonl(&session_file).unwrap(), envelope.entries);
+    assert_eq!(read_jsonl(&session_file), envelope.entries);
 
     // Subagent JSONL.
     let subagent_file = projects_dir
@@ -132,10 +69,7 @@ fn write_envelope_creates_files() {
         .join("subagents")
         .join("agent-abc.jsonl");
     assert!(subagent_file.exists(), "subagent JSONL missing");
-    assert_eq!(
-        read_jsonl(&subagent_file).unwrap(),
-        envelope.subagents["agent-abc"]
-    );
+    assert_eq!(read_jsonl(&subagent_file), envelope.subagents["agent-abc"]);
 
     // Todo JSON.
     let todo_file = tmp.path().join("todos").join(format!("{todo_stem}.json"));
@@ -143,27 +77,6 @@ fn write_envelope_creates_files() {
     let todo_on_disk: serde_json::Value =
         serde_json::from_slice(&fs::read(&todo_file).unwrap()).unwrap();
     assert_eq!(todo_on_disk, envelope.todos[&todo_stem]);
-}
-
-#[test]
-fn write_envelope_round_trip() {
-    let tmp = TempDir::new().unwrap();
-    let cwd = Path::new("/test/dir");
-    let uuid = Uuid::new_v4();
-
-    let original = ClaudeTranscriptEnvelope {
-        cwd: cwd.to_path_buf(),
-        uuid,
-        claude_version: None,
-        entries: vec![serde_json::json!({"type": "user"})],
-        subagents: HashMap::new(),
-        todos: HashMap::new(),
-    };
-
-    write_envelope(&original, tmp.path()).unwrap();
-
-    let decoded = read_envelope(uuid, cwd, tmp.path()).unwrap();
-    assert_eq!(decoded, original);
 }
 
 #[test]

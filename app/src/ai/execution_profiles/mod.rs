@@ -1,13 +1,11 @@
 pub use cloud_object_models::{
     AIExecutionProfile, ActionPermission, AskUserQuestionPermission, CloudAIExecutionProfile,
-    CloudAIExecutionProfileModel, ComputerUsePermission, PROFILE_NAME_MAX_LENGTH,
-    RunAgentsPermission, WriteToPtyPermission,
+    CloudAIExecutionProfileModel, ComputerUsePermission, RunAgentsPermission, WriteToPtyPermission,
 };
-use markdown_parser::{FormattedTextFragment, FormattedTextInline};
 use warp_core::features::FeatureFlag;
 use warpui::{AppContext, SingletonEntity};
 
-use super::llms::{LLMContextWindow, LLMInfo, LLMPreferences, LLMProvider};
+use super::llms::{LLMInfo, LLMPreferences, LLMProvider};
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::json_model::JsonModel;
 use crate::cloud_object::{
@@ -16,21 +14,8 @@ use crate::cloud_object::{
 use crate::server::sync_queue::QueueItem;
 use crate::settings::AISettings;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
-/// This threshold currently only applies to GPT 5.4 and GPT 5.5 models
-pub const LONG_CONTEXT_WARNING_THRESHOLD: u32 = 272_000;
-pub(crate) const LONG_CONTEXT_PRICING_WARNING_URL: &str =
-    "https://developers.openai.com/api/docs/pricing";
-pub(crate) fn long_context_pricing_warning_title() -> FormattedTextInline {
-    vec![
-        FormattedTextFragment::plain_text(
-            "OpenAI automatically applies long-context pricing when context exceeds 272,000 tokens. ",
-        ),
-        FormattedTextFragment::hyperlink("Learn more", LONG_CONTEXT_PRICING_WARNING_URL),
-    ]
-}
 
 mod config;
-pub mod editor;
 pub mod model_menu_items;
 pub mod profiles;
 pub use config::{ExecutionProfileId, ExecutionProfilesConfig};
@@ -40,8 +25,6 @@ pub use config::{ExecutionProfileId, ExecutionProfilesConfig};
 pub struct CloudAgentComputerUseState {
     /// Whether computer use is enabled for cloud agents.
     pub enabled: bool,
-    /// Whether this value is forced by organization settings (true = user cannot change it).
-    pub is_forced_by_org: bool,
 }
 fn effective_base_model<'a>(profile: &AIExecutionProfile, app: &'a AppContext) -> &'a LLMInfo {
     let prefs = LLMPreferences::as_ref(app);
@@ -59,10 +42,7 @@ pub fn resolve_cloud_agent_computer_use_state(
     ctx: &AppContext,
 ) -> CloudAgentComputerUseState {
     if !FeatureFlag::AgentModeComputerUse.is_enabled() {
-        return CloudAgentComputerUseState {
-            enabled: false,
-            is_forced_by_org: false,
-        };
+        return CloudAgentComputerUseState { enabled: false };
     }
 
     let autonomy_setting = UserWorkspaces::as_ref(ctx)
@@ -71,25 +51,15 @@ pub fn resolve_cloud_agent_computer_use_state(
     let user_preference = *AISettings::as_ref(ctx).cloud_agent_computer_use_enabled;
 
     match autonomy_setting {
-        Some(ComputerUsePermission::Never) => CloudAgentComputerUseState {
-            enabled: false,
-            is_forced_by_org: true,
-        },
-        Some(ComputerUsePermission::AlwaysAllow) => CloudAgentComputerUseState {
-            enabled: true,
-            is_forced_by_org: true,
-        },
+        Some(ComputerUsePermission::Never) => CloudAgentComputerUseState { enabled: false },
+        Some(ComputerUsePermission::AlwaysAllow) => CloudAgentComputerUseState { enabled: true },
         // TODO(QUALITY-297): Currently this case should never be hit because the
         // AlwaysAsk variant isn't accessible in the admin console. We need to figure
         // out how to handle it when it eventually becomes available. For now, I'm
         // treating this conservatively and marking computer use as disabled.
-        Some(ComputerUsePermission::AlwaysAsk) => CloudAgentComputerUseState {
-            enabled: false,
-            is_forced_by_org: true,
-        },
+        Some(ComputerUsePermission::AlwaysAsk) => CloudAgentComputerUseState { enabled: false },
         Some(ComputerUsePermission::Unknown) | None => CloudAgentComputerUseState {
             enabled: user_preference,
-            is_forced_by_org: false,
         },
     }
 }
@@ -137,34 +107,10 @@ fn create_default_from_legacy_settings_with_profile(
 }
 
 pub trait AIExecutionProfileAppExt {
-    fn configurable_context_window(&self, app: &AppContext) -> Option<LLMContextWindow>;
-
-    fn context_window_display_value(&self, app: &AppContext) -> Option<u32>;
     fn context_window_limit_for_request(&self, app: &AppContext) -> Option<u32>;
-    fn should_show_long_context_pricing_warning(
-        &self,
-        context_window_limit: Option<u32>,
-        app: &AppContext,
-    ) -> bool;
 }
 
 impl AIExecutionProfileAppExt for AIExecutionProfile {
-    fn configurable_context_window(&self, app: &AppContext) -> Option<LLMContextWindow> {
-        let llm = effective_base_model(self, app);
-        if has_configurable_context_window(
-            llm,
-            FeatureFlag::GPTConfigurableContextWindow.is_enabled(),
-        ) {
-            Some(llm.context_window.clone())
-        } else {
-            None
-        }
-    }
-
-    fn context_window_display_value(&self, app: &AppContext) -> Option<u32> {
-        let cw = self.configurable_context_window(app)?;
-        Some(self.context_window_limit.unwrap_or(cw.default_max))
-    }
     fn context_window_limit_for_request(&self, app: &AppContext) -> Option<u32> {
         let llm = effective_base_model(self, app);
         if !has_configurable_context_window(
@@ -177,23 +123,6 @@ impl AIExecutionProfileAppExt for AIExecutionProfile {
         self.context_window_limit
             .map(|limit| limit.clamp(llm.context_window.min, llm.context_window.max))
     }
-
-    fn should_show_long_context_pricing_warning(
-        &self,
-        context_window_limit: Option<u32>,
-        app: &AppContext,
-    ) -> bool {
-        let llm = effective_base_model(self, app);
-        should_show_long_context_pricing_warning(
-            llm,
-            Some(
-                context_window_limit
-                    .or(self.context_window_limit)
-                    .unwrap_or(llm.context_window.default_max),
-            ),
-            FeatureFlag::GPTConfigurableContextWindow.is_enabled(),
-        )
-    }
 }
 
 pub(crate) fn has_configurable_context_window(
@@ -203,18 +132,6 @@ pub(crate) fn has_configurable_context_window(
     llm.context_window.is_configurable
         && llm.context_window.max > 0
         && (llm.provider != LLMProvider::OpenAI || gpt_configurable_context_window_enabled)
-}
-
-pub(crate) fn should_show_long_context_pricing_warning(
-    llm: &LLMInfo,
-    selected_limit: Option<u32>,
-    gpt_configurable_context_window_enabled: bool,
-) -> bool {
-    llm.provider == LLMProvider::OpenAI
-        && has_configurable_context_window(llm, gpt_configurable_context_window_enabled)
-        && selected_limit
-            .map(|limit| limit.clamp(llm.context_window.min, llm.context_window.max))
-            .is_some_and(|limit| limit > LONG_CONTEXT_WARNING_THRESHOLD)
 }
 
 impl StringModel for AIExecutionProfile {

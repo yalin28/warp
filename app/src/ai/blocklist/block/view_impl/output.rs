@@ -19,7 +19,6 @@ use indexmap::IndexMap;
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use pathfinder_color::ColorU;
-use pathfinder_geometry::vector::vec2f;
 use ui_components::{Component as _, Options as _, button};
 use warp_core::channel::ChannelState;
 use warp_core::ui::theme::color::internal_colors;
@@ -27,15 +26,13 @@ use warp_errors::report_error;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::elements::new_scrollable::SingleAxisConfig;
 use warpui::elements::{
-    Align, Border, ChildAnchor, ChildView, ConstrainedBox, Container, CornerRadius,
-    CrossAxisAlignment, Empty, Expanded, Fill, Flex, FormattedTextElement, Hoverable,
-    MainAxisAlignment, MainAxisSize, NewScrollable, OffsetPositioning, ParentAnchor, ParentElement,
-    ParentOffsetBounds, Radius, Shrinkable, Stack, Text, Wrap,
+    Align, Border, ChildView, ConstrainedBox, Container, CornerRadius, CrossAxisAlignment,
+    Expanded, Fill, Flex, FormattedTextElement, Hoverable, MainAxisAlignment, NewScrollable,
+    ParentElement, Radius, Shrinkable, Text,
 };
 use warpui::keymap::Keystroke;
 use warpui::platform::{Cursor, OperatingSystem};
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
-use warpui::ui_components::radio_buttons::{RadioButtonItem, RadioButtonLayout};
 use warpui::{
     Action, AppContext, Element, EntityId, ModelHandle, SingletonEntity, View, ViewHandle,
 };
@@ -47,12 +44,12 @@ use super::common::{
     render_text_sections,
 };
 use super::imported_comments::render_imported_comments;
-use super::todos::{render_completed_todo_items, render_todos};
 use super::{
     CONTENT_HORIZONTAL_PADDING, CONTENT_ITEM_VERTICAL_MARGIN, WithContentItemSpacing,
     add_highlights_to_rich_text, orchestration, render_autonomy_checkbox_setting_speedbump_footer,
     render_citation_chips,
 };
+use crate::FeatureFlag;
 use crate::ai::agent::api::ServerConversationToken;
 use crate::ai::agent::comment::ReviewComment;
 use crate::ai::agent::conversation::{RecordingSpanInfo, RecordingSpanStatus};
@@ -63,9 +60,8 @@ use crate::ai::agent::{
     AIAgentActionType, AIAgentCitation, AIAgentInput, AIAgentOutputMessage,
     AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, CancellationOutcome, MessageId,
     ReadFilesFailedFile, ReadFilesRequest, ReadFilesResult, RequestCommandOutputResult,
-    SearchCodebaseFailureReason, SearchCodebaseResult, StartRecordingResult, StopRecordingResult,
-    SubagentCall, SubagentType, SuggestNewConversationResult, SummarizationType, TodoOperation,
-    UploadArtifactResult,
+    StartRecordingResult, StopRecordingResult, SubagentCall, SubagentType,
+    SuggestNewConversationResult, SummarizationType, UploadArtifactResult,
 };
 use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
@@ -73,15 +69,14 @@ use crate::ai::blocklist::action_model::AIActionStatus;
 use crate::ai::blocklist::block::model::{AIBlockModel, AIBlockModelHelper, AIBlockOutputStatus};
 use crate::ai::blocklist::block::view_impl::common::{
     BLOCKED_ACTION_MESSAGE_FOR_GREP_OR_FILE_GLOB, BLOCKED_ACTION_MESSAGE_FOR_READING_FILES,
-    BLOCKED_ACTION_MESSAGE_FOR_SEARCHING_CODEBASE, MaybeShimmeringText,
+    MaybeShimmeringText,
 };
 use crate::ai::blocklist::block::{
     AIBlock, AIBlockAction, AIBlockStateHandles, ActionButtons, AutonomySettingSpeedbump,
     CollapsibleElementState, CollapsibleExpansionState, EmbeddedCodeEditorView, FinishReason,
-    ImportedCommentGroup, RequestedEdit, TextLocation, TodoListElementState,
+    ImportedCommentGroup, RequestedEdit, TextLocation,
 };
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::ai::blocklist::inline_action::ask_user_question_view::AskUserQuestionView;
 use crate::ai::blocklist::inline_action::aws_bedrock_credentials_error::AwsBedrockCredentialsErrorView;
 use crate::ai::blocklist::inline_action::create_or_edit_document::CreateOrEditDocumentAction;
 use crate::ai::blocklist::inline_action::gemini_enterprise_credentials_error::GeminiEnterpriseCredentialsErrorView;
@@ -95,19 +90,15 @@ use crate::ai::blocklist::inline_action::requested_action::{
     render_requested_action_row, render_requested_action_row_for_text,
 };
 use crate::ai::blocklist::inline_action::requested_command::RequestedCommand;
-use crate::ai::blocklist::inline_action::run_agents_card_view::RunAgentsCardView;
-use crate::ai::blocklist::inline_action::search_codebase::SearchCodebaseView;
 use crate::ai::blocklist::inline_action::suggested_unit_tests::SuggestedUnitTestsView;
 use crate::ai::blocklist::inline_action::web_fetch::WebFetchView;
 use crate::ai::blocklist::inline_action::web_search::WebSearchView;
 use crate::ai::blocklist::keyboard_navigable_buttons::KeyboardNavigableButtons;
 use crate::ai::blocklist::secret_redaction::SecretRedactionState;
-use crate::ai::blocklist::usage::rollup::compute_orchestration_rollup;
 use crate::ai::blocklist::view_util::{
-    FAILED_OUTPUT_USAGE_NOTICE_TEXT, format_credits_with_cost, format_usage_parenthetical,
-    should_show_failed_output_usage_notice,
+    FAILED_OUTPUT_USAGE_NOTICE_TEXT, should_show_failed_output_usage_notice,
 };
-use crate::ai::blocklist::{AIBlockResponseRating, BlocklistAIActionModel, SuggestionChipView};
+use crate::ai::blocklist::{AIBlockResponseRating, BlocklistAIActionModel};
 use crate::ai::paths::shell_native_absolute_path;
 use crate::ai::skills::{
     SkillManager, SkillOpenOrigin, icon_override_for_skill_name, render_skill_button,
@@ -116,7 +107,6 @@ use crate::ai::skills::{
 use crate::appearance::Appearance;
 use crate::code::diff_viewer::DisplayMode;
 use crate::code::editor_management::CodeSource;
-use crate::settings_view::SettingsSection;
 use crate::terminal::ShellLaunchData;
 #[cfg(not(target_family = "wasm"))]
 use crate::terminal::input::slash_commands::fork_button_action;
@@ -132,8 +122,6 @@ use crate::view_components::action_button::ActionButton;
 use crate::view_components::compactible_action_button::{
     CompactibleActionButton, RenderCompactibleActionButton, SMALL_SIZE_SWITCH_THRESHOLD,
 };
-use crate::workspace::WorkspaceAction;
-use crate::{AIAgentTodoList, FeatureFlag};
 
 const BLOCKED_ACTION_MESSAGE_FOR_UPLOADING_ARTIFACT: &str = "Grant access to upload this artifact?";
 
@@ -160,30 +148,21 @@ pub(crate) struct Props<'a> {
     pub(super) requested_edits: &'a IndexMap<AIAgentActionId, RequestedEdit>,
     pub(super) unit_test_suggestions:
         &'a HashMap<AIAgentActionId, ViewHandle<SuggestedUnitTestsView>>,
-    pub(super) todo_list_states: &'a HashMap<MessageId, TodoListElementState>,
     pub(super) collapsible_block_states: &'a HashMap<MessageId, CollapsibleElementState>,
     pub(crate) is_selecting_text: bool,
     pub(super) is_ai_input_enabled: bool,
     pub(crate) find_context: Option<FindContext<'a>>,
     pub(super) is_references_section_open: bool,
     pub(super) autonomy_setting_speedbump: &'a AutonomySettingSpeedbump,
-    pub(super) suggested_rules: &'a Vec<ViewHandle<SuggestionChipView>>,
-    pub(super) suggested_agent_mode_workflow: &'a Option<ViewHandle<SuggestionChipView>>,
-    pub(super) manage_rules_button: &'a ViewHandle<ActionButton>,
     pub(super) keyboard_navigable_buttons: Option<&'a ViewHandle<KeyboardNavigableButtons>>,
     pub(super) response_rating: &'a OnceCell<AIBlockResponseRating>,
     pub(super) request_refunded_count: Option<i32>,
-    pub(super) search_codebase_view: &'a HashMap<AIAgentActionId, ViewHandle<SearchCodebaseView>>,
     pub(super) web_search_views: &'a HashMap<MessageId, ViewHandle<WebSearchView>>,
     pub(super) web_fetch_views: &'a HashMap<MessageId, ViewHandle<WebFetchView>>,
     pub(super) review_changes_button: &'a ViewHandle<ActionButton>,
     pub(super) open_all_comments_button: &'a ViewHandle<ActionButton>,
-    pub(super) dismiss_suggestion_button: &'a ViewHandle<ActionButton>,
-    pub(super) disable_rule_suggestions_button: &'a ViewHandle<ActionButton>,
-    pub(super) current_todo_list: Option<&'a AIAgentTodoList>,
     pub(super) has_accepted_edits: bool,
     pub(super) finish_reason: Option<&'a FinishReason>,
-    pub(super) is_usage_footer_expanded: bool,
     pub(super) shared_session_status: &'a SharedSessionStatus,
     pub(super) terminal_view_id: EntityId,
     pub(super) is_conversation_transcript_viewer: bool,
@@ -194,12 +173,6 @@ pub(crate) struct Props<'a> {
     pub(super) gemini_enterprise_credentials_error_view:
         Option<&'a ViewHandle<GeminiEnterpriseCredentialsErrorView>>,
     pub(super) imported_comments: &'a HashMap<AIAgentActionId, ImportedCommentGroup>,
-    /// Per-orchestrate-action card view. Each `RunAgentsCardView` owns
-    /// its own edit state, button + picker handles, and in-flight
-    /// spawning snapshot; AIBlock just lazily creates the view per
-    /// `AIAgentActionId` and embeds it via `ChildView` when the action
-    /// is rendered. Multi-card lifecycle = AIBlock lifecycle.
-    pub(crate) run_agents_card_views: &'a HashMap<AIAgentActionId, ViewHandle<RunAgentsCardView>>,
     #[cfg(feature = "local_fs")]
     pub(crate) resolved_code_block_paths:
         &'a HashMap<std::path::PathBuf, Option<std::path::PathBuf>>,
@@ -208,7 +181,6 @@ pub(crate) struct Props<'a> {
     /// Controls how agent thinking/reasoning traces are displayed.
     pub(super) thinking_display_mode: crate::settings::ThinkingDisplayMode,
     pub(super) conversation_has_imported_comments: bool,
-    pub(super) ask_user_question_view: Option<&'a ViewHandle<AskUserQuestionView>>,
     /// `true` when this block belongs to a cloud agent pane that is still in its setup phase
     /// (running environment startup commands before the first agent turn).
     pub(super) is_cloud_agent_pre_first_exchange: bool,
@@ -279,12 +251,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                 // We only want to render the references section, thumbs up/down ratings, and suggestions
                 // when the entire response is complete to avoid intermediate states.
                 let mut should_render_references_section = is_complete && request_type.is_active();
-                let mut should_render_suggestions = is_complete
-                    && props.model.is_latest_visible_exchange_in_root_task(app)
-                    && !has_expanded_last_requested_command
-                    && !is_conversation_in_progress
-                    && !is_output_for_static_prompt_suggestions
-                    && request_type.is_active();
 
                 // Passive code diffs footer, after acceptance, is different from the usual footer.
                 let requires_special_footer =
@@ -435,7 +401,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             if !is_action_done {
                                 // Ratings & suggestions should not be rendered for requested command actions that are not complete.
                                 should_render_footer = false;
-                                should_render_suggestions = false;
                             }
 
                             if let Some(rendered_command) = props
@@ -448,15 +413,9 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                         }
                         AIAgentOutputMessageType::Action(AIAgentAction {
                             action: AIAgentActionType::SearchCodebase(..),
-                            id,
                             ..
                         }) => {
-                            // Neither ratings nor suggestions should be rendered for relevant file queries.
                             should_render_footer = false;
-                            should_render_suggestions = false;
-                            if let Some(rendered_message) = render_search_codebase(props, id, app) {
-                                output_items.add_child(rendered_message);
-                            }
                         }
                         AIAgentOutputMessageType::Action(AIAgentAction {
                             action:
@@ -597,7 +556,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             ..
                         }) => {
                             should_render_footer = false;
-                            should_render_suggestions = false;
                             output_items.add_child(render_file_retrieval_tool(
                                 props,
                                 id,
@@ -620,7 +578,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             ..
                         }) => {
                             should_render_footer = false;
-                            should_render_suggestions = false;
                             output_items.add_child(render_file_retrieval_tool(
                                 props,
                                 id,
@@ -645,7 +602,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             ..
                         }) => {
                             should_render_footer = false;
-                            should_render_suggestions = false;
                             let name = uri.as_ref().unwrap_or(name);
                             output_items.add_child(render_read_mcp_resource(props, id, name, app));
                         }
@@ -667,7 +623,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             if !is_action_done {
                                 // Ratings & suggestions should not be rendered for MCP tool call actions that are not complete.
                                 should_render_footer = false;
-                                should_render_suggestions = false;
                             }
 
                             if let Some(rendered_mcp_tool) = props
@@ -676,19 +631,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                 .map(|requested_mcp_tool| requested_mcp_tool.render())
                             {
                                 output_items.add_child(rendered_mcp_tool);
-                            }
-                        }
-                        AIAgentOutputMessageType::Action(AIAgentAction {
-                            action: AIAgentActionType::AskUserQuestion { .. },
-                            id,
-                            ..
-                        }) if FeatureFlag::AskUserQuestion.is_enabled() => {
-                            should_render_footer = false;
-                            should_render_suggestions = false;
-                            if let Some(rendered_ask_user_question) =
-                                render_ask_user_question(id, props, app)
-                            {
-                                output_items.add_child(rendered_ask_user_question);
                             }
                         }
                         AIAgentOutputMessageType::Action(AIAgentAction {
@@ -704,38 +646,12 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             }
                         }
                         AIAgentOutputMessageType::CommentsAddressed { comments } => {
-                            should_render_suggestions = false;
                             for comment in comments {
                                 output_items
                                     .add_child(render_comment_addressed_header(comment, app));
                             }
                         }
-                        AIAgentOutputMessageType::TodoOperation(todo) => match todo {
-                            TodoOperation::UpdateTodos { todos } if !todos.is_empty() => {
-                                if let Some(conversation) = props.model.conversation(app)
-                                    && let Some(state) =
-                                        props.todo_list_states.get(&output_message.id)
-                                {
-                                    output_items.add_child(render_todos(
-                                        &output_message.id,
-                                        todos,
-                                        conversation,
-                                        state,
-                                        app,
-                                    ));
-                                }
-                            }
-                            TodoOperation::MarkAsCompleted { completed_todos } => {
-                                if let Some(completed_text) = render_completed_todo_items(
-                                    completed_todos,
-                                    props.current_todo_list,
-                                    app,
-                                ) {
-                                    output_items.add_child(completed_text);
-                                }
-                            }
-                            _ => (),
-                        },
+                        AIAgentOutputMessageType::TodoOperation(_) => {}
                         AIAgentOutputMessageType::Action(AIAgentAction {
                             action:
                                 AIAgentActionType::SuggestPrompt(
@@ -834,20 +750,10 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                                 .add_child(render_request_computer_use(props, id, request, app));
                         }
                         AIAgentOutputMessageType::Action(AIAgentAction {
-                            action: AIAgentActionType::RunAgents(_req),
-                            id,
+                            action: AIAgentActionType::RunAgents(_),
                             ..
                         }) => {
-                            // Embed the per-action `RunAgentsCardView`
-                            // via `ChildView`. The view renders a
-                            // "Configuring agents..." placeholder while
-                            // streaming, then transitions to the full
-                            // confirmation card once complete.
                             should_render_footer = false;
-                            should_render_suggestions = false;
-                            if let Some(card_view) = props.run_agents_card_views.get(id) {
-                                output_items.add_child(ChildView::new(card_view).finish());
-                            }
                         }
                         AIAgentOutputMessageType::Action(AIAgentAction {
                             action:
@@ -860,7 +766,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             ..
                         }) => {
                             should_render_footer = false;
-                            should_render_suggestions = false;
                             output_items.add_child(orchestration::render_send_message(
                                 props,
                                 id,
@@ -974,7 +879,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                             task_id: subagent_task_id,
                         }) => {
                             should_render_footer = false;
-                            should_render_suggestions = false;
                             let conversation = props.model.conversation(app);
                             let is_finished = conversation
                                 .and_then(|c| {
@@ -1125,14 +1029,6 @@ pub(super) fn render(props: Props, app: &AppContext) -> Box<dyn Element> {
                     if let AIAgentOutputMessageType::Action(..) = output_message.message {
                         action_index += 1;
                     }
-                }
-
-                // Only render suggested rules and prompts if the response is complete.
-                if should_render_suggestions
-                    && FeatureFlag::SuggestedRules.is_enabled()
-                    && let Some(suggestions) = render_suggested_rules_and_prompts_footer(props, app)
-                {
-                    output_items.add_child(suggestions);
                 }
 
                 if should_render_references_section {
@@ -1335,332 +1231,6 @@ fn should_render_stopped_output(props: Props, app: &AppContext) -> bool {
     }) || cancellation_reason.is_some()
 }
 
-// Helper function to style a requested action with standard styling when streaming and action blocked on user
-fn renderable_action(
-    props: Props,
-    id: &AIAgentActionId,
-    text: &str,
-    app: &AppContext,
-    footer: Option<Box<dyn Element>>,
-    appearance: &Appearance,
-    status: Option<&AIActionStatus>,
-) -> RenderableAction {
-    let mut requested_action = RenderableAction::new(text, app);
-    let is_blocked_on_user = status.as_ref().is_some_and(|s| s.is_blocked());
-    if is_blocked_on_user {
-        requested_action =
-            requested_action.with_background_color(appearance.theme().background().into_solid())
-    } else {
-        if (props.model.status(app).is_streaming()
-            && !props.model.is_first_action_in_output(id, app))
-            || status.as_ref().is_some_and(|s| s.is_queued())
-        {
-            requested_action = requested_action.with_font_color(blended_colors::text_disabled(
-                appearance.theme(),
-                appearance.theme().surface_2(),
-            ));
-        }
-        requested_action = requested_action
-            .with_icon(action_icon(id, props.action_model, props.model, app).finish());
-    }
-
-    if let Some(footer) = footer {
-        requested_action = requested_action.with_footer(footer);
-    }
-    requested_action
-}
-
-fn render_search_codebase(
-    props: Props,
-    id: &AIAgentActionId,
-    app: &AppContext,
-) -> Option<Box<dyn Element>> {
-    let status = props.action_model.as_ref(app).get_action_status(id);
-    let appearance = Appearance::as_ref(app);
-    let theme = appearance.theme();
-
-    let footer = match props.autonomy_setting_speedbump {
-        AutonomySettingSpeedbump::ShouldShowForCodebaseSearchFileAccess {
-            action_id,
-            shown,
-            ..
-        } if action_id == id => {
-            *shown.lock() = true;
-            Some(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_main_axis_size(MainAxisSize::Max)
-                    .with_child(
-                        appearance
-                            .ui_builder()
-                            .radio_buttons(
-                                props
-                                    .state_handles
-                                    .codebase_search_speedbump_option_handles
-                                    .clone(),
-                                vec![
-                                    RadioButtonItem::text(
-                                        "Always allow file access for coding tasks",
-                                    ),
-                                    RadioButtonItem::text("Always allow file access for this repo"),
-                                ],
-                                props
-                                    .state_handles
-                                    .codebase_search_speedbump_radio_button_handle
-                                    .clone(),
-                                None,
-                                appearance.ui_font_size(),
-                                RadioButtonLayout::Row,
-                            )
-                            .with_style(UiComponentStyles {
-                                font_color: Some(blended_colors::text_sub(
-                                    theme,
-                                    theme.surface_1(),
-                                )),
-                                font_size: Some(appearance.monospace_font_size() - 1.),
-                                padding: Some(Coords::default()),
-                                margin: Some(Coords {
-                                    top: 4.,
-                                    bottom: 4.,
-                                    right: 16.,
-                                    left: 0.,
-                                }),
-                                ..Default::default()
-                            })
-                            .with_button_diameter(appearance.monospace_font_size() - 1.)
-                            .on_change(Rc::new(move |ctx, _, index| {
-                                ctx.dispatch_typed_action(
-                                    AIBlockAction::ToggleCodebaseSearchSpeedbump(index),
-                                );
-                            }))
-                            .supports_unselected_state()
-                            .build()
-                            .finish(),
-                    )
-                    .with_child(
-                        Expanded::new(
-                            1.,
-                            Align::new(
-                                appearance
-                                    .ui_builder()
-                                    .link(
-                                        "Manage AI Autonomy permissions".into(),
-                                        None,
-                                        Some(Box::new(move |ctx| {
-                                            ctx.dispatch_typed_action(
-                                                WorkspaceAction::ShowSettingsPageWithSearch {
-                                                    search_query: "Autonomy".to_string(),
-                                                    section: Some(SettingsSection::WarpAgent),
-                                                },
-                                            );
-                                        })),
-                                        props
-                                            .state_handles
-                                            .manage_autonomy_settings_link_handle
-                                            .clone(),
-                                    )
-                                    .build()
-                                    .finish(),
-                            )
-                            .right()
-                            .finish(),
-                        )
-                        .finish(),
-                    )
-                    .finish(),
-            )
-        }
-        _ => None,
-    };
-
-    let root_repo_path = props
-        .action_model
-        .as_ref(app)
-        .search_codebase_executor(app)
-        .as_ref(app)
-        .root_repo_for_action(id);
-
-    let requested_action = match status.as_ref() {
-        Some(status) => match status {
-            AIActionStatus::Preprocessing | AIActionStatus::Queued => {
-                match props.search_codebase_view.get(id) {
-                    Some(search_codebase_view) if FeatureFlag::SearchCodebaseUI.is_enabled() => {
-                        ChildView::new(search_codebase_view).finish()
-                    }
-                    _ => {
-                        let root_repo_path = root_repo_path?;
-                        renderable_action(
-                            props,
-                            id,
-                            format!("Search in {}", root_repo_path.to_string_lossy()).as_str(),
-                            app,
-                            footer,
-                            appearance,
-                            Some(status),
-                        )
-                        .render(app)
-                        .finish()
-                    }
-                }
-            }
-            AIActionStatus::Blocked => {
-                let root_repo_path = root_repo_path?;
-
-                let buttons = props
-                    .action_buttons
-                    .get(id)
-                    .expect("Button states must exist for each requested action.");
-
-                renderable_action(
-                    props,
-                    id,
-                    &root_repo_path.to_string_lossy(),
-                    app,
-                    footer,
-                    appearance,
-                    Some(status),
-                )
-                .with_header(blocked_action_header(
-                    id.clone(),
-                    BLOCKED_ACTION_MESSAGE_FOR_SEARCHING_CODEBASE,
-                    buttons.run_button.clone(),
-                    buttons.cancel_button.clone(),
-                    props.action_model,
-                    props.model,
-                    app,
-                ))
-                .with_highlighted_border()
-                .render(app)
-                .finish()
-            }
-            AIActionStatus::RunningAsync => match props.search_codebase_view.get(id) {
-                Some(search_codebase_view) if FeatureFlag::SearchCodebaseUI.is_enabled() => {
-                    ChildView::new(search_codebase_view).finish()
-                }
-                _ => {
-                    let root_repo_path = root_repo_path?;
-                    renderable_action(
-                        props,
-                        id,
-                        format!("Searching in {}", root_repo_path.to_string_lossy()).as_str(),
-                        app,
-                        footer,
-                        appearance,
-                        Some(status),
-                    )
-                    .render(app)
-                    .finish()
-                }
-            },
-            AIActionStatus::Finished(result) => match props.search_codebase_view.get(id) {
-                Some(search_codebase_view) if FeatureFlag::SearchCodebaseUI.is_enabled() => {
-                    ChildView::new(search_codebase_view).finish()
-                }
-                _ => {
-                    let AIAgentActionResultType::SearchCodebase(search_codebase_result) =
-                        &result.result
-                    else {
-                        return None;
-                    };
-                    match search_codebase_result {
-                        SearchCodebaseResult::Success { files } => {
-                            if files.is_empty() {
-                                renderable_action(
-                                    props,
-                                    id,
-                                    "No relevant files found.",
-                                    app,
-                                    footer,
-                                    appearance,
-                                    Some(status),
-                                )
-                                .render(app)
-                                .finish()
-                            } else {
-                                let file_locations = files
-                                    .iter()
-                                    .map(|file| {
-                                        props
-                                            .active_session
-                                            .as_ref(app)
-                                            .location_for_path(&file.file_name, app)
-                                    })
-                                    .collect::<Option<Vec<_>>>();
-                                let skill = file_locations.and_then(|file_locations| {
-                                    parsed_skill_for_common_locations(file_locations, app)
-                                });
-                                let grouped = group_file_contexts_for_display(files, None, None);
-                                return Some(render_read_files(
-                                    props,
-                                    id,
-                                    grouped.iter(),
-                                    app,
-                                    skill,
-                                    0,
-                                    &[],
-                                ));
-                            }
-                        }
-                        SearchCodebaseResult::Failed { reason, .. } => {
-                            let root_repo_path = root_repo_path?;
-                            let message = match reason {
-                                SearchCodebaseFailureReason::CodebaseNotIndexed => format!(
-                                    "Search in {} failed because the codebase isn't indexed",
-                                    root_repo_path.to_string_lossy(),
-                                ),
-                                _ => {
-                                    format!("Search in {} failed", root_repo_path.to_string_lossy())
-                                }
-                            };
-                            renderable_action(
-                                props,
-                                id,
-                                message.as_str(),
-                                app,
-                                footer,
-                                appearance,
-                                Some(status),
-                            )
-                            .render(app)
-                            .finish()
-                        }
-                        SearchCodebaseResult::Cancelled => {
-                            let root_repo_path = root_repo_path?;
-                            renderable_action(
-                                props,
-                                id,
-                                format!("Search in {} cancelled", root_repo_path.to_string_lossy())
-                                    .as_str(),
-                                app,
-                                footer,
-                                appearance,
-                                Some(status),
-                            )
-                            .render(app)
-                            .finish()
-                        }
-                    }
-                }
-            },
-        },
-        None => {
-            let root_repo_path = root_repo_path?;
-            renderable_action(
-                props,
-                id,
-                format!("Search in {}", root_repo_path.to_string_lossy()).as_str(),
-                app,
-                footer,
-                appearance,
-                None,
-            )
-            .render(app)
-            .finish()
-        }
-    };
-    Some(requested_action)
-}
-
 pub struct LinkActionConstructors<A: Action> {
     pub construct_open_link_action: fn(std::ops::Range<usize>, TextLocation) -> A,
     pub construct_open_link_tooltip_action: fn(std::ops::Range<usize>, TextLocation) -> A,
@@ -1710,22 +1280,6 @@ pub struct RenderReadFileArg<'a, A: Action> {
     find_context: Option<FindContext<'a>>,
     is_selecting_text: bool,
     link_actions: LinkActionConstructors<A>,
-}
-
-impl<'a, A: Action> RenderReadFileArg<'a, A> {
-    pub fn new(
-        render_context: RenderContext<'a>,
-        find_context: Option<FindContext<'a>>,
-        is_selecting_text: bool,
-        link_actions: LinkActionConstructors<A>,
-    ) -> Self {
-        Self {
-            render_context,
-            find_context,
-            is_selecting_text,
-            link_actions,
-        }
-    }
 }
 
 impl<'a> From<Props<'a>> for RenderReadFileArg<'a, AIBlockAction> {
@@ -2397,20 +1951,6 @@ fn render_unit_test_suggestion(
         .with_background_color(blended_colors::fg_overlay_2(theme).into())
         .with_vertical_padding(CONTENT_ITEM_VERTICAL_MARGIN)
         .finish()
-}
-
-fn render_ask_user_question(
-    action_id: &AIAgentActionId,
-    props: Props,
-    app: &AppContext,
-) -> Option<Box<dyn Element>> {
-    let view = props.ask_user_question_view?;
-    let should_render_inline = {
-        let ask_user_question_view = view.as_ref(app);
-        ask_user_question_view.action_id() == action_id
-            && ask_user_question_view.should_render_inline(app)
-    };
-    should_render_inline.then(|| ChildView::new(view).finish())
 }
 
 fn render_suggest_new_conversation(
@@ -3353,104 +2893,6 @@ fn render_references_footer(
     Some(column.finish().with_agent_output_item_spacing(app).finish())
 }
 
-/// Renders the suggested rules footer at the bottom of the block.
-fn render_suggested_rules_and_prompts_footer(
-    props: Props,
-    app: &AppContext,
-) -> Option<Box<dyn Element>> {
-    // Filter out dismissed suggestions
-    let dismissed_ids = props
-        .model
-        .conversation(app)
-        .map(|c| c.dismissed_suggestion_ids().clone())
-        .unwrap_or_default();
-
-    let suggested_rules = props
-        .suggested_rules
-        .iter()
-        .filter(|chip| {
-            let logging_id = chip.as_ref(app).logging_id();
-            !dismissed_ids.contains(&logging_id)
-        })
-        .collect_vec();
-
-    let suggested_prompt = props.suggested_agent_mode_workflow.as_ref().filter(|chip| {
-        let logging_id = chip.as_ref(app).logging_id();
-        !dismissed_ids.contains(&logging_id)
-    });
-
-    // If no visible suggestions, don't render the footer
-    if suggested_rules.is_empty() && suggested_prompt.is_none() {
-        return None;
-    }
-
-    let appearance = Appearance::as_ref(app);
-    let theme = appearance.theme();
-    let title_row_color = theme.sub_text_color(theme.background());
-    let title_text = Text::new_inline(
-        "Suggestions:",
-        appearance.ui_font_family(),
-        appearance.monospace_font_size(),
-    )
-    .with_color(title_row_color.into())
-    .with_selectable(false)
-    .finish();
-
-    let has_suggested_rules = !suggested_rules.is_empty();
-
-    let right_buttons = {
-        let mut row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center);
-        if has_suggested_rules {
-            row.add_child(
-                Container::new(ChildView::new(props.disable_rule_suggestions_button).finish())
-                    .with_margin_right(4.)
-                    .finish(),
-            );
-        }
-        row.add_child(ChildView::new(props.dismiss_suggestion_button).finish());
-        row.finish()
-    };
-
-    let title = Container::new(
-        Flex::row()
-            .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(Expanded::new(1.0, title_text).finish())
-            .with_child(right_buttons)
-            .finish(),
-    )
-    .with_margin_bottom(8.)
-    .finish();
-
-    let suggested_rules = suggested_rules
-        .iter()
-        .map(|rule| ChildView::new(rule).finish())
-        .collect_vec();
-
-    let suggested_agent_mode_workflows = suggested_prompt
-        .iter()
-        .map(|workflow| ChildView::new(workflow).finish())
-        .collect_vec();
-    let has_suggested_agent_mode_workflow = !suggested_agent_mode_workflows.is_empty();
-
-    let mut prompts_row = Wrap::row()
-        .with_children(suggested_rules)
-        .with_children(suggested_agent_mode_workflows);
-
-    if has_suggested_rules && !has_suggested_agent_mode_workflow {
-        prompts_row.add_child(ChildView::new(props.manage_rules_button).finish());
-    }
-
-    Some(
-        Flex::column()
-            .with_child(title)
-            .with_child(prompts_row.finish())
-            .finish()
-            .with_agent_output_item_spacing(app)
-            .finish(),
-    )
-}
-
 fn render_response_footer(props: Props, app: &AppContext) -> Option<Box<dyn Element>> {
     if props.model.status(app).is_streaming() {
         return None;
@@ -3634,8 +3076,6 @@ fn render_response_footer(props: Props, app: &AppContext) -> Option<Box<dyn Elem
         flex.add_child(fork_button);
     }
 
-    flex.add_child(render_usage_button(props, app));
-
     // Review changes button.
     if props.has_accepted_edits && !props.shared_session_status.is_viewer() {
         // Only show Review Changes button if we're in a git repository
@@ -3664,186 +3104,6 @@ fn render_response_footer(props: Props, app: &AppContext) -> Option<Box<dyn Elem
     }
 
     Some(flex.finish().with_content_item_spacing().finish())
-}
-
-/// Renders the usage button that, on click, will expand & collapse the usage summary footer.
-fn render_usage_button(props: Props, app: &AppContext) -> Box<dyn Element> {
-    let Some(conversation) = props.model.conversation(app) else {
-        return Empty::new().finish();
-    };
-
-    // Optional orchestration credit rollup. When the conversation has at
-    // least one locally-loaded descendant with credits spent, the pill's
-    // headline number and "has any usage" suppression check both switch
-    // over to the orchestration total (PRODUCT invariants 11, 11b). The
-    // `(+N)` last-block annotation below stays bound to the
-    // orchestrator's own credits. The rollup helper returns `None` for
-    // conversations with no descendants, so callers that aren't
-    // orchestrators pay only the cost of one descendant-index probe.
-    let rollup =
-        compute_orchestration_rollup(conversation.id(), BlocklistAIHistoryModel::as_ref(app));
-
-    // If this conversation has no usage metadata (e.g. a forked conversation from
-    // mid-way through a prior conversation where the server did not send
-    // ConversationUsageMetadata), avoid rendering the usage button entirely.
-    let headline_credits = rollup
-        .as_ref()
-        .map(|r| r.total_credits)
-        .unwrap_or_else(|| conversation.credits_spent());
-    // Only the rollup path (summed across sub-agents) has a matching
-    // aggregated cost figure; a non-orchestrator conversation's own dollar
-    // cost comes from its usage totals directly.
-    let headline_cost_in_cents = rollup
-        .as_ref()
-        .map(|r| r.total_cost_in_cents)
-        .unwrap_or_else(|| conversation.usage_totals().total_cost_in_cents());
-    // Same rollup-vs-own-totals split as `headline_cost_in_cents`, for the
-    // token count shown alongside it.
-    let headline_tokens = rollup.as_ref().map(|r| r.total_tokens).unwrap_or_else(|| {
-        conversation
-            .usage_totals()
-            .charged_usage
-            .map(|usage| usage.total_tokens())
-    });
-    let has_any_usage = headline_credits > 0.0
-        || conversation.credits_spent_for_last_block().is_some()
-        || !conversation.token_usage().is_empty()
-        || conversation.tool_usage_metadata().total_tool_calls() > 0;
-    if !has_any_usage {
-        return Empty::new().finish();
-    }
-
-    let appearance = Appearance::as_ref(app);
-    let ui_builder = appearance.ui_builder().clone();
-
-    let expansion_icon = if props.is_usage_footer_expanded {
-        Icon::ChevronDown
-    } else {
-        Icon::ChevronRight
-    };
-
-    let total_credits_spent = headline_credits;
-    let mut credit_usage_text =
-        format_credits_with_cost(total_credits_spent, headline_tokens, headline_cost_in_cents);
-    if let Some(credits_spent_for_last_block) = conversation.credits_spent_for_last_block() {
-        // Only show the credits spent for the last block if it is different from the total credits spent
-        // and we spent a non-zero amount of credits for the last block.
-        // Avoid showing the credits spent for the last block if the request failed, as we refund user
-        // credits in that case (so no credits were in fact spent).
-        if credits_spent_for_last_block > 0.0
-            && total_credits_spent != credits_spent_for_last_block
-            && props.model.status(app).error().is_none()
-        {
-            // If the first part of the decimal is 0, we just display the whole number.
-            let last_block_credits_text = if credits_spent_for_last_block.fract() < 0.1 {
-                format!("{}", credits_spent_for_last_block.trunc() as i32)
-            } else {
-                format!("{credits_spent_for_last_block:.1}")
-            };
-            // The last-block figure has no rollup equivalent: it stays
-            // bound to the orchestrator's own last block, same as
-            // `credits_spent_for_last_block` above.
-            let last_block_charged_usage = conversation.charged_usage_for_last_block();
-            let last_block_detail = format_usage_parenthetical(
-                last_block_charged_usage.map(|usage| usage.total_tokens()),
-                last_block_charged_usage.map(|usage| usage.total_cost_in_cents()),
-            );
-            credit_usage_text = match last_block_detail {
-                Some(detail) => {
-                    format!("{credit_usage_text} (+{last_block_credits_text}, {detail})")
-                }
-                None => format!("{credit_usage_text} (+{last_block_credits_text})"),
-            };
-        }
-    }
-
-    let icon_size = icon_size(app);
-    let button_row = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_child(
-            Container::new(
-                Text::new_inline(
-                    credit_usage_text,
-                    appearance.ui_font_family(),
-                    appearance.monospace_font_size(),
-                )
-                .with_color(
-                    appearance
-                        .theme()
-                        .sub_text_color(appearance.theme().background())
-                        .into(),
-                )
-                .with_selectable(false)
-                .finish(),
-            )
-            .with_padding_top(2.)
-            .with_margin_left(4.)
-            .finish(),
-        )
-        .with_child(
-            Container::new(
-                // Expansion icon
-                ConstrainedBox::new(
-                    expansion_icon
-                        .to_warpui_icon(
-                            appearance
-                                .theme()
-                                .sub_text_color(appearance.theme().background()),
-                        )
-                        .finish(),
-                )
-                .with_width(icon_size)
-                .with_height(icon_size)
-                .finish(),
-            )
-            .with_margin_top(1.)
-            .finish(),
-        );
-
-    Hoverable::new(
-        props.state_handles.usage_button_handle.clone(),
-        |mouse_state| {
-            let mut content = Container::new(button_row.finish());
-
-            if mouse_state.is_hovered() || mouse_state.is_clicked() {
-                let background = if mouse_state.is_clicked() {
-                    appearance.theme().background()
-                } else {
-                    blended_colors::neutral_4(appearance.theme()).into()
-                };
-
-                content = content
-                    .with_background(background)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
-
-                // Show tooltip on hover or while clicked
-                let mut stack = Stack::new().with_child(content.finish());
-                let tooltip = ui_builder
-                    .tool_tip("Show credit usage details".to_string())
-                    .build()
-                    .finish();
-                stack.add_positioned_overlay_child(
-                    tooltip,
-                    OffsetPositioning::offset_from_parent(
-                        vec2f(0., 8.),
-                        ParentOffsetBounds::WindowByPosition,
-                        ParentAnchor::BottomMiddle,
-                        ChildAnchor::TopMiddle,
-                    ),
-                );
-
-                stack.finish()
-            } else {
-                content.finish()
-            }
-        },
-    )
-    .on_click(|ctx, _, _| {
-        ctx.dispatch_typed_action(AIBlockAction::ToggleIsUsageFooterExpanded);
-    })
-    .with_cursor(Cursor::PointingHand)
-    .finish()
 }
 
 pub fn action_icon<V: View>(

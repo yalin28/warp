@@ -51,6 +51,7 @@ pub mod headers {
     /// `traceparent` wire format. It is deliberately distinct from the standard
     /// `traceparent` header so the server links its request span to the client
     /// span rather than reparenting the server span under the client trace.
+    #[cfg(all(not(target_family = "wasm"), any(feature = "trace-link", test)))]
     pub(crate) const TRACE_LINK_HEADER: &str = "X-Warp-Traceparent";
 }
 
@@ -64,6 +65,7 @@ const EXTRA_HTTP_HEADERS_ENV_VAR: &str = "WARP_EXTRA_HTTP_HEADERS";
 /// run outside of a Tokio context.
 pub struct Client {
     wrapped: reqwest::Client,
+    offline: bool,
 
     /// A callback that is executed before every request is sent with a cloned
     /// version of the outbound request.  If for some reason the request cannot be
@@ -167,9 +169,20 @@ impl Client {
         Self::from_client_builder(client_builder).expect("should not fail to create client")
     }
 
+    /// Refuse outbound requests before a connection can be opened.
+    pub fn offline() -> Self {
+        let builder = reqwest::Client::builder();
+        #[cfg(not(target_family = "wasm"))]
+        let builder = builder.no_proxy().tls_certs_only([]);
+        let mut client = Self::from_client_builder(builder).expect("offline HTTP client");
+        client.offline = true;
+        client
+    }
+
     pub fn from_client_builder(client_builder: reqwest::ClientBuilder) -> reqwest::Result<Self> {
         client_builder.build().map(|client| Self {
             wrapped: client,
+            offline: false,
             before_request_sent: None,
             after_response_received: None,
             iap_token_provider: None,
@@ -355,6 +368,7 @@ impl Client {
         // Forward the current trace context so the server can attach a span link
         // back to this client (cloud-agent) span. Only present when a valid OTEL
         // span context exists; omitted otherwise (e.g. non-cloud-agent or wasm).
+        #[cfg(all(not(target_family = "wasm"), any(feature = "trace-link", test)))]
         if let Some(trace_link) = current_trace_link_header() {
             builder = builder.header(headers::TRACE_LINK_HEADER, trace_link);
         }
@@ -369,10 +383,15 @@ impl Client {
     /// Core request execution logic shared by all platforms.
     async fn execute_inner(&self, request: Request) -> reqwest::Result<Response> {
         let Request {
-            wrapped: request,
+            wrapped: mut request,
             serialized_payload,
             prevent_sleep_reason,
         } = request;
+
+        if self.offline {
+            // Reqwest rejects non-HTTP schemes before DNS or socket creation.
+            *request.url_mut() = reqwest::Url::parse("warp-local://disabled").unwrap();
+        }
 
         if let Some(before_response_send_fn) = &self.before_request_sent {
             before_response_send_fn(&request, &serialized_payload);
@@ -414,11 +433,7 @@ fn is_warp_server_origin(url: &reqwest::Url) -> bool {
 /// (`00-<trace-id>-<span-id>-<flags>`) for the [`headers::TRACE_LINK_HEADER`]
 /// header, or `None` when there is no valid active span context.
 ///
-/// A valid span context only exists in processes where the OpenTelemetry
-/// subscriber is installed — i.e. cloud-agent processes (see
-/// `app/src/tracing/native.rs`). Everywhere else, and on wasm, this returns
-/// `None` so the header is omitted rather than sent empty or malformed.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), any(feature = "trace-link", test)))]
 fn current_trace_link_header() -> Option<String> {
     use opentelemetry::trace::TraceContextExt as _;
     use tracing_opentelemetry::OpenTelemetrySpanExt as _;
@@ -435,11 +450,6 @@ fn current_trace_link_header() -> Option<String> {
         span_context.span_id(),
         span_context.trace_flags().to_u8(),
     ))
-}
-
-#[cfg(target_family = "wasm")]
-fn current_trace_link_header() -> Option<String> {
-    None
 }
 
 impl<'a> RequestBuilder<'a> {
@@ -497,6 +507,10 @@ impl<'a> RequestBuilder<'a> {
     /// Sends the request to the endpoint, which is assumed to be a streaming server-sent-events
     /// endpoint, and returns a corresponding `EventSource`.
     pub fn eventsource(self) -> EventSourceStream {
+        if self.client.offline {
+            return Box::pin(futures::stream::empty());
+        }
+
         cfg_if::cfg_if! {
             if #[cfg(target_family = "wasm")] {
                 let mut stream = self

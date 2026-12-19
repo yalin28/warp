@@ -12,6 +12,7 @@ use super::{
     assert_long_running_block_executing_for_single_terminal_in_tab, assert_terminal_bootstrapped,
     validate_block_output,
 };
+use crate::ai::blocklist::{InputConfig, InputType};
 use crate::cmd_or_ctrl_shift;
 use crate::integration_testing::block::assert_num_blocks_in_model;
 use crate::integration_testing::command_palette::open_command_palette_and_run_action;
@@ -258,7 +259,17 @@ fn restore_ai_mode_if_needed(
             let tv = terminal_view(app, window_id, tab_idx, pane_idx);
             tv.update(app, |view, ctx| {
                 view.input().update(ctx, |input, ctx| {
-                    input.set_input_mode_agent(false, ctx);
+                    input.ai_input_model().update(ctx, |ai_input, ctx| {
+                        ai_input.set_input_config(
+                            InputConfig {
+                                input_type: InputType::AI,
+                                is_locked: true,
+                            },
+                            false,
+                            None,
+                            ctx,
+                        );
+                    });
                 });
             });
         }

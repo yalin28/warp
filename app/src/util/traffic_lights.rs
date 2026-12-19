@@ -18,7 +18,7 @@ mod linux_only {
         OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds, Radius, Rect, Stack,
     };
 
-    pub(super) use crate::workspace::TOTAL_TAB_BAR_HEIGHT;
+    pub(super) use crate::workspace::total_tab_bar_height;
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -225,7 +225,7 @@ impl TrafficLightData {
             )
             .finish(),
         )
-        .with_max_height(TOTAL_TAB_BAR_HEIGHT)
+        .with_max_height(total_tab_bar_height())
         .with_width(self.width)
         .finish()
     }

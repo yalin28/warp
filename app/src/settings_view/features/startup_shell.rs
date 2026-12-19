@@ -94,7 +94,7 @@ impl StartupShellView {
                 ..Default::default()
             };
             let mut editor = EditorView::single_line(options, ctx);
-            editor.set_placeholder_text("Executable path", ctx);
+            super::set_path_placeholder(&mut editor, "Executable path", ctx);
 
             if let Some(shell) = custom_shell_text.as_ref() {
                 editor.set_buffer_text(shell, ctx);
@@ -155,6 +155,7 @@ impl StartupShellView {
                 NewSessionShellAction::ShowCustomPathInput,
             ));
             let custom_index = items.len() - 1;
+            dropdown.set_menu_header_text_override(crate::localization::text_owned);
             dropdown.set_items(items, ctx);
 
             let selected_shell = AvailableShells::as_ref(ctx).get_user_preferred_shell(ctx);

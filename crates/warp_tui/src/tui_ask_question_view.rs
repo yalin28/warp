@@ -392,23 +392,16 @@ impl TuiAskQuestionView {
                 self.refresh_selection(ctx);
                 self.schedule_auto_advance(ctx);
             }
-            AskUserQuestionEffect::Submit(answers) => self.submit_answers(answers, ctx),
+            AskUserQuestionEffect::Submit(_) => self.submit_answers(ctx),
         }
         self.invalidate_layout(ctx);
     }
 
-    fn submit_answers(
-        &mut self,
-        answers: Vec<AskUserQuestionAnswerItem>,
-        ctx: &mut ViewContext<Self>,
-    ) {
+    fn submit_answers(&mut self, ctx: &mut ViewContext<Self>) {
         self.abort_auto_advance();
         let action_id = self.action_id.clone();
         let conversation_id = self.conversation_id;
         self.action_model.update(ctx, |action_model, ctx| {
-            action_model
-                .ask_user_question_executor(ctx)
-                .update(ctx, |executor, _| executor.complete(answers.clone()));
             action_model.execute_action(&action_id, conversation_id, ctx);
         });
     }

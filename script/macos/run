@@ -54,6 +54,9 @@ WARP_ARGS=()
 export FRAMEWORK_OVERRIDE="dev"
 
 PARAMS=""
+if [ "$WARP_CHANNEL" = "oss" ]; then
+  PARAMS="--no-default-features"
+fi
 while (( "$#" )); do
   case "$1" in
     --)
@@ -121,6 +124,9 @@ export WARP_PLIST_PATH="$WARP_APP_PATH/Contents/Info.plist"
 ./script/update_plist
 
 echo "Preparing bundled resources..."
+if [ "$WARP_CHANNEL" = "oss" ]; then
+  export SKIP_BUNDLED_SKILLS=1
+fi
 if [ "${GENERATE_SCHEMA:-false}" != "true" ]; then
   export SKIP_SETTINGS_SCHEMA=1
 else

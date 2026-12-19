@@ -1,4 +1,5 @@
 mod convert;
+pub mod mcp;
 
 use std::fmt::Display;
 use std::ops::Range;
@@ -1084,7 +1085,7 @@ impl Display for FileGlobV2Match {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CallMCPToolResult {
-    Success { result: rmcp::model::CallToolResult },
+    Success { result: mcp::ToolResult },
     Error(String),
     Cancelled,
 }
@@ -1108,7 +1109,7 @@ impl Display for CallMCPToolResult {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReadMCPResourceResult {
     Success {
-        resource_contents: Vec<rmcp::model::ResourceContents>,
+        resource_contents: Vec<mcp::ResourceContent>,
     },
     Error(String),
     Cancelled,

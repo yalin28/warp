@@ -170,11 +170,11 @@ fn buffer_block_image_as_markdown_preserves_title() {
     let titled = BufferBlockItem::Image {
         alt_text: "A dog".to_string(),
         source: "dog.png".to_string(),
-        title: Some("Rex, my dog".to_string()),
+        title: Some("Buddy, my dog".to_string()),
     };
     assert_eq!(
         &*titled.as_markdown(MarkdownStyle::Internal),
-        "![A dog](dog.png \"Rex, my dog\")"
+        "![A dog](dog.png \"Buddy, my dog\")"
     );
 }
 
@@ -188,14 +188,14 @@ fn buffer_block_image_partial_eq_considers_title() {
     let titled = BufferBlockItem::Image {
         alt_text: "A dog".to_string(),
         source: "dog.png".to_string(),
-        title: Some("Rex".to_string()),
+        title: Some("Buddy".to_string()),
     };
     assert_ne!(untitled, titled);
 
     let titled_again = BufferBlockItem::Image {
         alt_text: "A dog".to_string(),
         source: "dog.png".to_string(),
-        title: Some("Rex".to_string()),
+        title: Some("Buddy".to_string()),
     };
     assert_eq!(titled, titled_again);
 }

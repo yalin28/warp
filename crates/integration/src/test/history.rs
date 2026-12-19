@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-
-use settings::Setting as _;
 use warp::integration_testing::command_search::{
     assert_command_search_has_results, assert_command_search_is_open,
     assert_history_filter_is_active,
@@ -10,13 +7,14 @@ use warp::integration_testing::step::new_step_with_default_assertions;
 use warp::integration_testing::terminal::{
     assert_input_editor_contents, wait_until_bootstrapped_single_pane_for_tab,
 };
-use warp::integration_testing::view_getters::single_input_view;
+use warp::integration_testing::view_getters::{command_search_view, single_input_view};
 use warp::integration_testing::{self};
-use warp::search::command_search::settings::ShowGlobalWorkflowsInUniversalSearch;
 use warp::sqlite_testing::set_user_and_hostname_for_commands;
-use warp::terminal::input::Input;
+use warp::terminal::input::{Input, MenuPositioning};
 use warp::terminal::model::session::get_local_hostname;
 use warp::terminal::shell::ShellType;
+use warpui_core::event::Event;
+use warpui_core::keymap::Keystroke;
 use warpui_core::{ViewHandle, async_assert};
 
 use super::{TEST_ONLY_ASSETS, new_builder};
@@ -147,10 +145,6 @@ pub fn test_up_arrow_history_enters_shift_tab_for_workflow() -> Builder {
                 ],
             );
         })
-        .with_user_defaults(HashMap::from([(
-            ShowGlobalWorkflowsInUniversalSearch::storage_key().to_owned(),
-            "true".to_owned(),
-        )]))
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(
             new_step_with_default_assertions(
@@ -198,6 +192,20 @@ pub fn test_up_arrow_history_enters_shift_tab_for_workflow() -> Builder {
                     assert_input_editor_contents(0, "sed -i '' '/bye/d' baz"),
                 ),
         )
+}
+
+fn next_history_result(app: &mut warpui_core::App, window_id: warpui_core::WindowId) -> Event {
+    let key =
+        command_search_view(app, window_id).read(app, |view, _| match view.menu_positioning() {
+            MenuPositioning::AboveInputBox => "up",
+            MenuPositioning::BelowInputBox => "down",
+        });
+    Event::KeyDown {
+        chars: key.to_owned(),
+        keystroke: Keystroke::parse(key).unwrap(),
+        details: Default::default(),
+        is_composing: false,
+    }
 }
 
 /// Tests that history commands are loaded from the shell's histfile.
@@ -251,7 +259,9 @@ pub fn test_command_search_loads_history() -> Builder {
         )
         .with_step(
             new_step_with_default_assertions("Loads history from sqlite")
-                .with_keystrokes(&["up", "up", "enter"])
+                .with_event_fn(next_history_result)
+                .with_event_fn(next_history_result)
+                .with_keystrokes(&["enter"])
                 .add_named_assertion(
                     "Input contains selected history command",
                     assert_input_editor_contents(0, r#"echo "foo""#),
@@ -407,10 +417,6 @@ pub fn test_history_command_is_linked_to_local_workflow() -> Builder {
                 ],
             );
         })
-        .with_user_defaults(HashMap::from([(
-            ShowGlobalWorkflowsInUniversalSearch::storage_key().to_owned(),
-            "true".to_owned(),
-        )]))
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(
             new_step_with_default_assertions("Open command search")
@@ -434,7 +440,8 @@ pub fn test_history_command_is_linked_to_local_workflow() -> Builder {
         )
         .with_step(
             new_step_with_default_assertions("Loads history from sqlite")
-                .with_keystrokes(&["up", "enter"])
+                .with_event_fn(next_history_result)
+                .with_keystrokes(&["enter"])
                 .add_named_assertion(
                     "Input contains selected history command",
                     assert_input_editor_contents(0, r#"[[ -n "foo" ]]"#),

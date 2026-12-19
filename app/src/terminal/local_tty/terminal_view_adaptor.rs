@@ -221,16 +221,16 @@ pub(crate) fn create_terminal_view_surface(
                 ctx,
             );
 
-            // Wire up TerminalView-specific session sharing (sharer setup, prompt/presence/LLM/
-            // input-mode/conversation broadcasts, agent-view registration, network status).
-            terminal_manager.session_sharer = wire_up_terminal_view_session_sharing(
-                view,
-                current_prompt,
-                prompt_type,
-                terminal_manager.model(),
-                window_id,
-                ctx,
-            );
+            if !crate::warp_lite::is_active() {
+                terminal_manager.session_sharer = wire_up_terminal_view_session_sharing(
+                    view,
+                    current_prompt,
+                    prompt_type,
+                    terminal_manager.model(),
+                    window_id,
+                    ctx,
+                );
+            }
         },
     }
 }
@@ -597,7 +597,6 @@ fn wire_up_terminal_view_session_sharing(
         },
     );
 
-    // Always wire up the model but check the flag when a share is attempted.
     TerminalManager::<TerminalView>::wire_up_session_sharer_with_view(
         view,
         prompt_type,
@@ -1365,8 +1364,7 @@ impl TerminalManager<TerminalView> {
                 // the follow-up prompt directly to the PTY. The CLI handles it as
                 // interactive input. 
                 let terminal_view_id = terminal_view.id();
-                let has_active_cli_agent = CLIAgentSessionsModel::as_ref(ctx)
-                    .session(terminal_view_id)
+                let has_active_cli_agent = CLIAgentSessionsModel::for_terminal(terminal_view_id, ctx)
                     .is_some();
                 if has_active_cli_agent {
                     // Reuse the rich input submit pipeline so agent-specific

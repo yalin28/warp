@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 mod gutter_button;
 use std::ops::Range;
 use std::sync::Arc;

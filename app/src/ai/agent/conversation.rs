@@ -35,7 +35,7 @@ use super::{
     AIAgentExchange, AIAgentExchangeId, AIAgentInput, AIAgentOutput, AIAgentOutputStatus,
     AIAgentTodo, AIAgentTodoId, FinishedAIAgentOutput, MessageId, OutputModelInfo,
     RenderableAIError, RequestCost, ServerOutputId, Shared, StartRecordingResult,
-    StopRecordingResult, SuggestedLoggingId, Suggestions,
+    StopRecordingResult,
 };
 use crate::ai::agent::api::convert_conversation::{
     ConvertToExchanges, compute_time_to_first_token_ms_from_messages,
@@ -176,9 +176,7 @@ fn footer_model_token_usage(
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ConversationUsageTotals {
     /// Total credits spent (inference + platform), from the server's
-    /// cumulative usage metadata — the same number the GUI's usage footer
-    /// shows as "Credits spent (total)" and the conversation details panel
-    /// shows as "Credits used".
+    /// cumulative usage metadata.
     pub credits_spent: f32,
     /// Total provider cost across all models, in US cents. `None` means the
     /// server did not provide a historical baseline; it must not be rendered
@@ -342,12 +340,6 @@ pub struct AIConversation {
     /// A set of action IDs that have been reverted by the user.
     reverted_action_ids: HashSet<AIAgentActionId>,
 
-    /// Accumulated suggestions received in the course of this conversation.
-    existing_suggestions: Option<Suggestions>,
-
-    /// A set of suggestion logging IDs that have been dismissed for this conversation.
-    dismissed_suggestion_ids: HashSet<SuggestedLoggingId>,
-
     total_request_cost: RequestCost,
     total_token_usage_by_model: HashMap<String, TokenUsage>,
     /// Server-authoritative cumulative provider cost in US cents. New
@@ -443,8 +435,6 @@ impl AIConversation {
             added_exchanges_by_response: Default::default(),
             hidden_exchanges: Default::default(),
             reverted_action_ids: Default::default(),
-            existing_suggestions: None,
-            dismissed_suggestion_ids: Default::default(),
             total_request_cost: RequestCost::new(0.),
             total_token_usage_by_model: Default::default(),
             total_provider_cost_in_cents: Some(0.),
@@ -692,10 +682,8 @@ impl AIConversation {
             transaction: None,
             autoexecute_override,
             added_exchanges_by_response: Default::default(),
-            existing_suggestions: None,
             hidden_exchanges: Default::default(),
             reverted_action_ids,
-            dismissed_suggestion_ids: Default::default(),
             total_request_cost: RequestCost::new(0.),
             total_token_usage_by_model: Default::default(),
             total_provider_cost_in_cents,
@@ -791,14 +779,6 @@ impl AIConversation {
 
     pub fn platform_credits_spent(&self) -> f32 {
         self.conversation_usage_metadata.platform_credits_spent
-    }
-
-    /// Test-only helper that sets the conversation's credit total directly,
-    /// without wiring up a full `StreamFinished` event.
-    #[cfg(test)]
-    pub(crate) fn set_credits_spent_for_test(&mut self, credits: f32) {
-        self.conversation_usage_metadata.credits_spent = credits;
-        self.conversation_usage_metadata.platform_credits_spent = 0.0;
     }
 
     /// Test-only helper that sets (or clears) the conversation's dollar-cost
@@ -1546,27 +1526,6 @@ impl AIConversation {
             || self.is_child_agent_conversation()
     }
 
-    pub fn existing_suggestions(&self) -> Option<&Suggestions> {
-        self.existing_suggestions.as_ref()
-    }
-
-    pub fn dismissed_suggestion_ids(&self) -> &HashSet<SuggestedLoggingId> {
-        &self.dismissed_suggestion_ids
-    }
-
-    pub fn dismiss_current_suggestions(&mut self) {
-        if let Some(suggestions) = &self.existing_suggestions {
-            self.dismissed_suggestion_ids
-                .extend(suggestions.rules.iter().map(|r| r.logging_id.clone()));
-            self.dismissed_suggestion_ids.extend(
-                suggestions
-                    .agent_mode_workflows
-                    .iter()
-                    .map(|w| w.logging_id.clone()),
-            );
-        }
-    }
-
     pub fn is_exchange_hidden(&self, exchange_id: AIAgentExchangeId) -> bool {
         self.hidden_exchanges.contains(&exchange_id)
     }
@@ -1683,38 +1642,6 @@ impl AIConversation {
                 }
             })
             .or_else(|| self.fallback_display_title.clone())
-    }
-
-    /// Updates the conversation title and persists the conversation.
-    pub(crate) fn update_conversation_title(
-        &mut self,
-        title: String,
-        ctx: &mut ModelContext<BlocklistAIHistoryModel>,
-    ) {
-        let title_for_metadata = title.clone();
-        self.task_store
-            .modify_root_task(|root_task| root_task.update_description(title));
-        if let Some(metadata) = self.server_metadata.as_mut() {
-            metadata.title = title_for_metadata;
-        }
-        self.write_updated_conversation_state(ctx);
-    }
-
-    /// Restores a previous title snapshot and persists the conversation.
-    pub(crate) fn restore_conversation_title(
-        &mut self,
-        root_task_description: String,
-        server_metadata_title: Option<String>,
-        ctx: &mut ModelContext<BlocklistAIHistoryModel>,
-    ) {
-        self.task_store
-            .modify_root_task(|root_task| root_task.update_description(root_task_description));
-        if let (Some(metadata), Some(title)) =
-            (self.server_metadata.as_mut(), server_metadata_title)
-        {
-            metadata.title = title;
-        }
-        self.write_updated_conversation_state(ctx);
     }
 
     /// Sets a fallback title used when no task description or initial query exists.
@@ -2385,17 +2312,6 @@ impl AIConversation {
             if let Some(output_shared) = output {
                 let output = output_shared.get();
                 has_new_actions |= output.actions().next().is_some();
-
-                if let Some(new_suggestions) = output.suggestions.clone() {
-                    if let Some(existing_suggestions) = self.existing_suggestions.as_mut() {
-                        existing_suggestions.rules.extend(new_suggestions.rules);
-                        existing_suggestions
-                            .agent_mode_workflows
-                            .extend(new_suggestions.agent_mode_workflows);
-                    } else {
-                        self.existing_suggestions = Some(new_suggestions);
-                    }
-                }
             }
 
             ctx.emit(BlocklistAIHistoryEvent::UpdatedStreamingExchange {
@@ -2429,25 +2345,7 @@ impl AIConversation {
                 task_id,
             } in added_exchanges.into_iter()
             {
-                let completed_exchange = self.mark_exchange_completed(&task_id, exchange_id)?;
-                let output = completed_exchange
-                    .output_status
-                    .output()
-                    .map(Shared::get_owned);
-                if let Some(output_shared) = output {
-                    let output = output_shared.get();
-
-                    if let Some(new_suggestions) = output.suggestions.clone() {
-                        if let Some(existing_suggestions) = self.existing_suggestions.as_mut() {
-                            existing_suggestions.rules.extend(new_suggestions.rules);
-                            existing_suggestions
-                                .agent_mode_workflows
-                                .extend(new_suggestions.agent_mode_workflows);
-                        } else {
-                            self.existing_suggestions = Some(new_suggestions);
-                        }
-                    }
-                }
+                self.mark_exchange_completed(&task_id, exchange_id)?;
 
                 ctx.emit(BlocklistAIHistoryEvent::UpdatedStreamingExchange {
                     exchange_id,
@@ -3355,22 +3253,7 @@ impl AIConversation {
                     is_hidden: self.is_exchange_hidden(exchange_id),
                 });
             }
-            Action::ShowSuggestions(suggestions) => {
-                let exchange_id = self
-                    .added_exchanges_by_response
-                    .get(response_stream_id)
-                    .ok_or(UpdateConversationError::NoPendingRequest)?
-                    .last()
-                    .exchange_id;
-                let exchange_to_update = self.get_exchange_to_update(exchange_id)?;
-                exchange_to_update.update_suggestions(suggestions);
-                ctx.emit(BlocklistAIHistoryEvent::UpdatedStreamingExchange {
-                    exchange_id,
-                    terminal_surface_id,
-                    conversation_id: self.id,
-                    is_hidden: self.is_exchange_hidden(exchange_id),
-                });
-            }
+            Action::ShowSuggestions(_) => {}
             Action::MoveMessagesToNewTask(MoveMessagesToNewTask {
                 source_task_id,
                 new_task: Some(mut new_task),
@@ -4574,21 +4457,6 @@ pub enum AIAgentHarness {
     Unknown,
 }
 
-/// Describes the format of the conversation transcript data.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AIAgentSerializedBlockFormat {
-    JsonV1,
-}
-
-/// Describes the format capabilities of a conversation.
-#[derive(Debug, Clone)]
-pub struct AIAgentConversationFormat {
-    /// Whether there is a Warp MAA task list available for this conversation.
-    pub has_task_list: bool,
-    /// The format of the TUI serialized block, if available.
-    pub block_snapshot: Option<AIAgentSerializedBlockFormat>,
-}
-
 /// Metadata for an AI conversation, containing all information from the GraphQL API
 /// except the full task list data.
 #[derive(Debug, Clone)]
@@ -4655,7 +4523,6 @@ impl AIAgentExchange {
                         citations: vec![],
                         server_output_id: Some(server_output_id),
                         api_metadata_bytes: None,
-                        suggestions: None,
                         telemetry_events: vec![],
                         model_info: None,
                         request_cost: None,
@@ -4664,16 +4531,6 @@ impl AIAgentExchange {
                 Ok(())
             }
             AIAgentOutputStatus::Finished { .. } => Err(UpdateTaskError::OutputAlreadyFinished),
-        }
-    }
-
-    fn update_suggestions(&self, suggestions: api::Suggestions) {
-        if let AIAgentOutputStatus::Streaming {
-            output: Some(output),
-        } = &self.output_status
-        {
-            let mut output = output.get_mut();
-            output.suggestions = Some(suggestions.into());
         }
     }
 }
@@ -4759,6 +4616,21 @@ impl std::fmt::Display for ConversationStatus {
 }
 
 impl ConversationStatus {
+    /// Whether a status change should notify the user.
+    ///
+    /// Exhaustive so a new variant forces a decision about notifications.
+    pub fn should_trigger_notification(&self) -> bool {
+        match self {
+            ConversationStatus::Success
+            | ConversationStatus::Blocked { .. }
+            | ConversationStatus::Error => true,
+            ConversationStatus::InProgress
+            | ConversationStatus::TransientError
+            | ConversationStatus::WaitingForEvents
+            | ConversationStatus::Cancelled => false,
+        }
+    }
+
     pub fn render_icon(&self, appearance: &Appearance) -> warpui::elements::Icon {
         match self {
             ConversationStatus::InProgress => in_progress_icon(appearance),

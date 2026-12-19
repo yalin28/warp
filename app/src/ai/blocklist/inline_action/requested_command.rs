@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::action_result::mcp;
 use lazy_static::lazy_static;
 use parking_lot::FairMutex;
 use pathfinder_geometry::vector::vec2f;
@@ -16,14 +17,12 @@ use warp_editor::render::element::VerticalExpansionBehavior;
 use warpui::clipboard::ClipboardContent;
 use warpui::elements::new_scrollable::{NewScrollable, ScrollableAppearance, SingleAxisConfig};
 use warpui::elements::{
-    Align, Border, ChildAnchor, ChildView, Clipped, ClippedScrollStateHandle, ConstrainedBox,
-    Container, CornerRadius, CrossAxisAlignment, Dismiss, Empty, Expanded, Flex, MainAxisSize,
-    MouseStateHandle, OffsetPositioning, ParentElement, PositionedElementAnchor,
-    PositionedElementOffsetBounds, Radius, ScrollbarWidth, SelectableArea, SelectionHandle, Stack,
-    Text,
+    Border, ChildAnchor, ChildView, Clipped, ClippedScrollStateHandle, ConstrainedBox, Container,
+    CornerRadius, CrossAxisAlignment, Dismiss, Empty, Flex, MainAxisSize, MouseStateHandle,
+    OffsetPositioning, ParentElement, PositionedElementAnchor, PositionedElementOffsetBounds,
+    Radius, ScrollbarWidth, SelectableArea, SelectionHandle, Stack, Text,
 };
 use warpui::keymap::{Context, EditableBinding, FixedBinding, Keystroke};
-use warpui::ui_components::components::UiComponent as _;
 use warpui::{
     AppContext, Element, Entity, EntityId, EventContext, ModelHandle, SingletonEntity,
     TypedActionView, UpdateView, View, ViewContext, ViewHandle,
@@ -202,28 +201,7 @@ pub(crate) enum McpRenderable {
 /// text content as JSON; falls back to wrapping the raw text as a JSON string value.
 pub(crate) fn mcp_result_to_renderable(result: &CallMCPToolResult) -> McpRenderable {
     match result {
-        CallMCPToolResult::Success { result } => {
-            if let Some(v) = &result.structured_content {
-                return McpRenderable::Tree(v.clone());
-            }
-            let text = result
-                .content
-                .iter()
-                .filter_map(|c| {
-                    if let rmcp::model::RawContent::Text(t) = &c.raw {
-                        Some(t.text.as_str())
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                McpRenderable::Tree(v)
-            } else {
-                McpRenderable::Tree(serde_json::Value::String(text))
-            }
-        }
+        CallMCPToolResult::Success { result } => McpRenderable::Tree(mcp::display_content(result)),
         CallMCPToolResult::Error(e) => McpRenderable::Error(e.clone()),
         CallMCPToolResult::Cancelled => McpRenderable::Cancelled,
     }
@@ -261,7 +239,6 @@ pub enum RequestedCommandViewEvent {
     TextSelected,
     CopiedEmptyText,
     EditorFocused,
-    OpenActiveAgentProfileEditor,
 }
 
 #[derive(Debug, Clone)]
@@ -274,7 +251,6 @@ pub enum RequestedCommandViewAction {
     CloseEditMode,
     FocusEditor,
     ToggleExpanded,
-    OpenActiveAgentProfileEditor,
     SelectText,
     /// Toggle the expanded/collapsed state of an object or array node in the
     /// MCP request or response JSON tree.
@@ -872,19 +848,13 @@ impl RequestedCommandView {
                 },
             ) if show_for_action_id == &self.action_id => {
                 *shown.lock() = true;
-                Some(Self::render_profile_autoexecution_info_footer(
-                    self.manage_autonomy_settings_link_handle.clone(),
-                    app,
-                ))
+                Some(Self::render_profile_autoexecution_info_footer(app))
             }
             _ => None,
         }
     }
 
-    fn render_profile_autoexecution_info_footer(
-        settings_link_handle: MouseStateHandle,
-        app: &AppContext,
-    ) -> Box<dyn Element> {
+    fn render_profile_autoexecution_info_footer(app: &AppContext) -> Box<dyn Element> {
         let appearance = Appearance::as_ref(app);
         let theme = appearance.theme();
 
@@ -918,30 +888,6 @@ impl RequestedCommandView {
                     )
                     .with_color(blended_colors::text_sub(theme, theme.surface_1()))
                     .with_selectable(false)
-                    .finish(),
-                )
-                .with_child(
-                    Expanded::new(
-                        1.,
-                        Align::new(
-                            appearance
-                                .ui_builder()
-                                .link(
-                                    "Manage command execution setting".into(),
-                                    None,
-                                    Some(Box::new(move |ctx| {
-                                        ctx.dispatch_typed_action(
-                                            RequestedCommandViewAction::OpenActiveAgentProfileEditor,
-                                        );
-                                    })),
-                                    settings_link_handle,
-                                )
-                                .build()
-                                .finish(),
-                        )
-                        .right()
-                        .finish(),
-                    )
                     .finish(),
                 )
                 .finish(),
@@ -1882,6 +1828,8 @@ impl View for RequestedCommandView {
                 {
                     let result_text = match result {
                         CallMCPToolResult::Success { result } => {
+                            #[cfg(not(feature = "mcp_server"))]
+                            let result = &mcp::display_content(result);
                             serde_json::to_string_pretty(result)
                                 .unwrap_or_else(|_| "Error formatting JSON".to_string())
                         }
@@ -2075,9 +2023,6 @@ impl TypedActionView for RequestedCommandView {
             }
             RequestedCommandViewAction::ToggleExpanded => {
                 self.set_is_header_expanded(!self.is_header_expanded, ctx)
-            }
-            RequestedCommandViewAction::OpenActiveAgentProfileEditor => {
-                ctx.emit(RequestedCommandViewEvent::OpenActiveAgentProfileEditor)
             }
             RequestedCommandViewAction::SelectText => {
                 ctx.emit(RequestedCommandViewEvent::TextSelected);

@@ -164,6 +164,13 @@ pub struct TabConfig {
 }
 
 impl TabConfig {
+    pub(crate) fn is_supported(&self) -> bool {
+        !crate::warp_lite::is_active()
+            || self.panes.iter().all(|node| {
+                node.split.is_some() || matches!(node.pane_type, Some(TabConfigPaneType::Terminal))
+            })
+    }
+
     /// Returns param values using defaults where available, and empty strings for
     /// params with no default.  This is the fallback used when no param-fill UI is shown.
     pub fn default_param_values(&self) -> HashMap<String, String> {

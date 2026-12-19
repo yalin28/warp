@@ -211,6 +211,16 @@ pub fn test_file_tree_keyboard_navigation() -> Builder {
             new_step_with_default_assertions("Navigate to a file and press Enter")
                 .with_keystrokes(&["down", "enter"])
                 .add_assertion(|app, window_id| {
+                    if warp::features::FeatureFlag::WarpLite.is_enabled() {
+                        return workspace_view(app, window_id).read(app, |workspace, _| {
+                            async_assert!(
+                                workspace
+                                    .last_external_editor_request
+                                    .as_ref()
+                                    .is_some_and(|path| path.ends_with("src/file_a.txt"))
+                            )
+                        });
+                    }
                     let pane_group = pane_group_view(app, window_id, 0);
                     pane_group.read(app, |pane_group, _ctx| {
                         async_assert_eq!(

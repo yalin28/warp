@@ -37,7 +37,6 @@ use warpui::{AppContext, EntityId, SingletonEntity, ViewHandle, WindowId};
 
 use super::{render_group_member_icon_collage, select_unique_pane_kinds};
 use crate::ai::agent::conversation::{ConversationStatus, StatusColorStyle};
-use crate::ai::agent_management::AgentNotificationsModel;
 use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
 use crate::ai::conversation_status_ui::render_status_element;
 use crate::appearance::Appearance;
@@ -51,9 +50,7 @@ use crate::drive::DriveObjectType;
 use crate::drive::cloud_object_styling::warp_drive_icon_color;
 use crate::editor::EditorView;
 use crate::pane_group::pane::IPaneType;
-use crate::pane_group::{
-    CodePane, NotebookPane, PaneGroup, PaneId, TabBarHoverIndex, TerminalPane, WorkflowPane,
-};
+use crate::pane_group::{PaneGroup, PaneId, TabBarHoverIndex, TerminalPane, WorkflowPane};
 use crate::safe_triangle::SafeTriangle;
 use crate::tab::{
     SelectedTabColor, TAB_INDICATOR_SYNCED_COLOR, TabData, reveals_tab_shortcut_hints,
@@ -72,7 +69,6 @@ use crate::util::bindings::keybinding_name_to_display_string;
 use crate::util::color::Opacity;
 use crate::workspace::action::{NewSessionMenuAnchor, WorkspaceAction};
 use crate::workspace::cross_window_tab_drag::CrossWindowTabDrag;
-use crate::workspace::hoa_onboarding::HoaOnboardingStep;
 use crate::workspace::sync_inputs::SyncedInputState;
 use crate::workspace::tab_group::{TabGroup, TabGroupId};
 use crate::workspace::tab_settings::{
@@ -911,10 +907,8 @@ pub(super) enum SummaryPaneKind {
     Workflow { is_ai_prompt: bool },
     Settings,
     EnvVarCollection,
-    EnvironmentManagement,
     AIFact,
     AIDocument,
-    ExecutionProfileEditor,
     Other,
 }
 
@@ -1062,7 +1056,10 @@ fn summary_conversation_status_for_terminal(
     terminal_view: &TerminalView,
     app: &AppContext,
 ) -> Option<ConversationStatus> {
-    let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    if crate::warp_lite::is_active() {
+        return None;
+    }
+    let cli_agent_session = CLIAgentSessionsModel::for_terminal(terminal_view.id(), app);
     if let Some(session) = cli_agent_session
         .filter(|s| s.supports_rich_status())
         .filter(|s| !matches!(s.agent, CLIAgent::Unknown))
@@ -1452,7 +1449,10 @@ fn render_detail_kind_badge_icon(
         TypedPane::Terminal(terminal_pane) => {
             let terminal_view = terminal_pane.terminal_view(app);
             let terminal_view = terminal_view.as_ref(app);
-            let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+            if crate::warp_lite::is_active() {
+                return WarpIcon::Terminal.to_warpui_icon(disabled_text).finish();
+            }
+            let cli_agent_session = CLIAgentSessionsModel::for_terminal(terminal_view.id(), app);
             if let Some(icon) = cli_agent_session.and_then(|session| session.agent.icon()) {
                 let color = cli_agent_session
                     .and_then(|session| session.agent.brand_color())
@@ -1484,7 +1484,7 @@ fn render_detail_kind_badge_icon(
             };
             icon.to_warpui_icon(color).finish()
         }
-        TypedPane::Code(_) => icon_from_file_path(&props.title, appearance)
+        TypedPane::Code => icon_from_file_path(&props.title, appearance)
             .unwrap_or_else(|| WarpIcon::Code2.to_warpui_icon(sub_text).finish()),
         typed => {
             let fill = typed
@@ -1536,7 +1536,7 @@ fn render_settings_button(
 
             if hover_state.is_hovered() && !is_popup_open {
                 let tooltip = ui_builder
-                    .tool_tip("View options".to_string())
+                    .tool_tip(crate::localization::text_owned("View options"))
                     .build()
                     .finish();
                 let mut stack = Stack::new().with_child(button_container);
@@ -1582,10 +1582,7 @@ fn render_new_tab_button(
     let is_active = matches!(
         workspace.show_new_session_dropdown_menu,
         Some(NewSessionMenuAnchor::AddTabButton(_))
-    ) || workspace
-        .hoa_onboarding_flow
-        .as_ref()
-        .is_some_and(|flow| flow.as_ref(app).step() == HoaOnboardingStep::TabConfig);
+    );
 
     Hoverable::new(state.new_tab_hover_state.clone(), move |hover_state| {
         let plus_button = combo_inner_button(
@@ -1616,12 +1613,15 @@ fn render_new_tab_button(
         let contents = if hover_state.is_hovered() {
             let tooltip = if let Some(sublabel) = tab_configs_keybinding.clone() {
                 ui_builder
-                    .tool_tip_with_sublabel("Tab configs".to_string(), sublabel)
+                    .tool_tip_with_sublabel(
+                        crate::localization::text_owned("Tab configs"),
+                        sublabel,
+                    )
                     .build()
                     .finish()
             } else {
                 ui_builder
-                    .tool_tip("Tab configs".to_string())
+                    .tool_tip(crate::localization::text_owned("Tab configs"))
                     .build()
                     .finish()
             };
@@ -1762,9 +1762,13 @@ fn render_groups(
 
     if workspace.tabs.is_empty() {
         return Container::new(
-            Text::new_inline("No tabs open", appearance.ui_font_family(), 12.)
-                .with_color(theme.sub_text_color(theme.background()).into())
-                .finish(),
+            Text::new_inline(
+                crate::localization::text_owned("No tabs open"),
+                appearance.ui_font_family(),
+                12.,
+            )
+            .with_color(theme.sub_text_color(theme.background()).into())
+            .finish(),
         )
         .with_padding(Padding::uniform(12.))
         .finish();
@@ -1900,7 +1904,7 @@ fn render_groups(
         } else {
             return Container::new(
                 Text::new_inline(
-                    "No tabs match your search.",
+                    crate::localization::text_owned("No tabs match your search."),
                     appearance.ui_font_family(),
                     12.,
                 )
@@ -2128,10 +2132,7 @@ fn render_tab_group_internal(
             (*pane_id, ms)
         })
         .collect();
-    let is_active = tab_index == workspace.active_tab_index
-        && !workspace
-            .current_workspace_state
-            .is_agent_management_view_open;
+    let is_active = tab_index == workspace.active_tab_index;
     let has_top_border = tab_index > 0;
     let is_first_tab = tab_index == 0;
     let is_last_tab = tab_index + 1 == workspace.tabs.len();
@@ -2632,25 +2633,30 @@ fn render_group_action_buttons(
     })
     .finish();
 
-    let close_button = Hoverable::new(close_mouse_state, move |button_state| {
-        let mut container = Container::new(
-            ConstrainedBox::new(WarpIcon::X.to_warpui_icon(meta_color).finish())
-                .with_width(GROUP_ACTION_BUTTON_ICON_SIZE)
-                .with_height(GROUP_ACTION_BUTTON_ICON_SIZE)
-                .finish(),
-        )
-        .with_padding(Padding::uniform(GROUP_ACTION_BUTTON_PADDING))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
-        if button_state.is_hovered() {
-            container = container.with_background(internal_colors::fg_overlay_3(theme));
-        }
-        container.finish()
-    })
-    .with_cursor(Cursor::PointingHand)
-    .on_click(move |ctx, _, _| {
-        ctx.dispatch_typed_action(WorkspaceAction::CloseTab(tab_index));
-    })
-    .finish();
+    let close_button = if crate::warp_lite::uses_capsule_tab_bar() {
+        crate::tab::lite_tab_close_button(close_mouse_state, theme)
+    } else {
+        Hoverable::new(close_mouse_state, move |button_state| {
+            let mut container = Container::new(
+                ConstrainedBox::new(WarpIcon::X.to_warpui_icon(meta_color).finish())
+                    .with_width(GROUP_ACTION_BUTTON_ICON_SIZE)
+                    .with_height(GROUP_ACTION_BUTTON_ICON_SIZE)
+                    .finish(),
+            )
+            .with_padding(Padding::uniform(GROUP_ACTION_BUTTON_PADDING))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
+            if button_state.is_hovered() {
+                container = container.with_background(internal_colors::fg_overlay_3(theme));
+            }
+            container.finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+    };
+    let close_button = close_button
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action(WorkspaceAction::CloseTab(tab_index));
+        })
+        .finish();
 
     let button_row = Flex::row()
         .with_main_axis_size(MainAxisSize::Min)
@@ -2802,7 +2808,7 @@ fn render_grouped_tabs_header(
             let title_text = group
                 .name
                 .clone()
-                .unwrap_or_else(|| "New Group".to_string());
+                .unwrap_or_else(|| crate::localization::text_owned("New Group"));
             Text::new_inline(title_text, font_family, 12.)
                 .with_clip(ClipConfig::ellipsis())
                 .with_color(main_text_color.into())
@@ -3247,7 +3253,7 @@ fn render_group_header(props: GroupHeaderProps<'_>, app: &AppContext) -> Box<dyn
     let theme = appearance.theme();
     let title = pane_group.display_title(app);
     let title = if title.is_empty() {
-        "Untitled tab".to_string()
+        crate::localization::text_owned("Untitled tab")
     } else {
         title
     };
@@ -3331,15 +3337,14 @@ fn resolve_icon_with_status_variant(
                 }
             }
         }
-        TypedPane::Code(_) => match icon_from_file_path(title, appearance) {
+        TypedPane::Code => match icon_from_file_path(title, appearance) {
             Some(icon_element) => IconWithStatusVariant::NeutralElement { icon_element },
             _ => IconWithStatusVariant::Neutral {
                 icon: WarpIcon::Code2,
                 icon_color: sub_text,
             },
         },
-        // Settings and environment management use the foreground color per design spec
-        TypedPane::Settings | TypedPane::EnvironmentManagement => IconWithStatusVariant::Neutral {
+        TypedPane::Settings => IconWithStatusVariant::Neutral {
             icon: typed.icon(),
             icon_color: main_text,
         },
@@ -3384,10 +3389,8 @@ fn has_unread_activity(typed: &TypedPane<'_>, app: &AppContext) -> bool {
     has_unread_activity_for_terminal_view(terminal_view.as_ref(app).id(), app)
 }
 
-fn has_unread_activity_for_terminal_view(terminal_view_id: EntityId, app: &AppContext) -> bool {
-    AgentNotificationsModel::as_ref(app)
-        .notifications()
-        .has_unread_for_terminal_view(terminal_view_id)
+fn has_unread_activity_for_terminal_view(_terminal_view_id: EntityId, _app: &AppContext) -> bool {
+    false
 }
 
 const INDICATOR_DOT_SIZE: f32 = 8.;
@@ -3524,8 +3527,7 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
             app,
         )
     } else {
-        let has_indicator =
-            props.typed.badge(app).is_some() || has_unread_activity(&props.typed, app);
+        let has_indicator = props.typed.badge().is_some() || has_unread_activity(&props.typed, app);
         let mut title_row = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
@@ -3572,7 +3574,7 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
             .with_child(title_row.finish());
 
         if !effective_subtitle.is_empty() {
-            let subtitle_clip = if matches!(props.typed, TypedPane::Code(_)) {
+            let subtitle_clip = if matches!(props.typed, TypedPane::Code) {
                 ClipConfig::start()
             } else {
                 ClipConfig::ellipsis()
@@ -3601,17 +3603,15 @@ fn render_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
 
 enum TypedPane<'a> {
     Terminal(&'a TerminalPane),
-    Code(&'a CodePane),
+    Code,
     CodeDiff,
     File,
     Notebook { is_plan: bool },
     Workflow { is_ai_prompt: bool },
     Settings,
     EnvVarCollection,
-    EnvironmentManagement,
     AIFact,
     AIDocument,
-    ExecutionProfileEditor,
     Other,
 }
 
@@ -3633,7 +3633,7 @@ impl TypedPane<'_> {
                     Some(_) | None => SummaryPaneKind::Terminal,
                 }
             }
-            TypedPane::Code(_) => SummaryPaneKind::Code {
+            TypedPane::Code => SummaryPaneKind::Code {
                 title: title.to_string(),
             },
             TypedPane::CodeDiff => SummaryPaneKind::CodeDiff,
@@ -3644,10 +3644,8 @@ impl TypedPane<'_> {
             },
             TypedPane::Settings => SummaryPaneKind::Settings,
             TypedPane::EnvVarCollection => SummaryPaneKind::EnvVarCollection,
-            TypedPane::EnvironmentManagement => SummaryPaneKind::EnvironmentManagement,
             TypedPane::AIFact => SummaryPaneKind::AIFact,
             TypedPane::AIDocument => SummaryPaneKind::AIDocument,
-            TypedPane::ExecutionProfileEditor => SummaryPaneKind::ExecutionProfileEditor,
             TypedPane::Other => SummaryPaneKind::Other,
         }
     }
@@ -3657,34 +3655,28 @@ impl TypedPane<'_> {
     }
 
     fn supports_vertical_tabs_detail_sidecar(&self) -> bool {
-        matches!(self, TypedPane::Terminal(_) | TypedPane::Code(_))
+        matches!(self, TypedPane::Terminal(_) | TypedPane::Code)
             || self.warp_drive_object_type().is_some()
     }
     fn kind_label(&self) -> &'static str {
         match self {
             TypedPane::Terminal(_) => "Terminal",
-            TypedPane::Code(_) => "Code",
+            TypedPane::Code => "Code",
             TypedPane::CodeDiff => "Code Diff",
             TypedPane::File => "File",
             TypedPane::Notebook { .. } => "Notebook",
             TypedPane::Workflow { .. } => "Workflow",
             TypedPane::Settings => "Settings",
             TypedPane::EnvVarCollection => "Environment Variables",
-            TypedPane::EnvironmentManagement => "Environments",
             TypedPane::AIFact => "Rules",
             TypedPane::AIDocument => "Plan",
-            TypedPane::ExecutionProfileEditor => "Execution Profile",
             TypedPane::Other => "Other",
         }
     }
 
-    fn badge(&self, app: &AppContext) -> Option<String> {
+    fn badge(&self) -> Option<String> {
         match self {
-            TypedPane::Code(code_pane) => code_pane
-                .file_view(app)
-                .as_ref(app)
-                .contains_unsaved_changes(app)
-                .then(|| "Unsaved".to_string()),
+            TypedPane::Code => None,
             TypedPane::Terminal(_)
             | TypedPane::CodeDiff
             | TypedPane::File
@@ -3692,10 +3684,8 @@ impl TypedPane<'_> {
             | TypedPane::Workflow { .. }
             | TypedPane::Settings
             | TypedPane::EnvVarCollection
-            | TypedPane::EnvironmentManagement
             | TypedPane::AIFact
             | TypedPane::AIDocument
-            | TypedPane::ExecutionProfileEditor
             | TypedPane::Other => None,
         }
     }
@@ -3703,7 +3693,7 @@ impl TypedPane<'_> {
     fn icon(&self) -> WarpIcon {
         match self {
             TypedPane::Terminal(_) => WarpIcon::Terminal,
-            TypedPane::Code(_) => WarpIcon::Code2,
+            TypedPane::Code => WarpIcon::Code2,
             TypedPane::CodeDiff => WarpIcon::Diff,
             TypedPane::File => WarpIcon::File,
             TypedPane::Notebook { is_plan: true } => WarpIcon::Compass,
@@ -3712,11 +3702,10 @@ impl TypedPane<'_> {
             TypedPane::Workflow {
                 is_ai_prompt: false,
             } => WarpIcon::Workflow,
-            TypedPane::Settings | TypedPane::EnvironmentManagement => WarpIcon::Gear,
+            TypedPane::Settings => WarpIcon::Gear,
             TypedPane::EnvVarCollection => WarpIcon::EnvVarCollection,
             TypedPane::AIFact => WarpIcon::BookOpen,
             TypedPane::AIDocument => WarpIcon::Compass,
-            TypedPane::ExecutionProfileEditor => WarpIcon::Lightning,
             TypedPane::Other => WarpIcon::File,
         }
     }
@@ -3727,7 +3716,7 @@ fn pane_display_title_and_subtitle(
     title: &str,
     secondary_title: &str,
 ) -> (String, String) {
-    if matches!(typed, TypedPane::Code(_)) && !title.is_empty() {
+    if matches!(typed, TypedPane::Code) && !title.is_empty() {
         let path = Path::new(title);
         let filename = path
             .file_name()
@@ -3840,7 +3829,7 @@ fn build_vertical_tabs_summary_data(
                     });
                 }
             }
-            TypedPane::Code(_) => {
+            TypedPane::Code => {
                 push_normalized_unique_summary_label(
                     &mut primary_labels,
                     &mut primary_seen,
@@ -3859,10 +3848,8 @@ fn build_vertical_tabs_summary_data(
             | TypedPane::Workflow { .. }
             | TypedPane::Settings
             | TypedPane::EnvVarCollection
-            | TypedPane::EnvironmentManagement
             | TypedPane::AIFact
             | TypedPane::AIDocument
-            | TypedPane::ExecutionProfileEditor
             | TypedPane::Other => {
                 push_normalized_unique_summary_label(
                     &mut primary_labels,
@@ -3996,17 +3983,15 @@ impl<'a> PaneProps<'a> {
                 self.display_title_override.as_deref(),
                 app,
             ),
-            TypedPane::Code(_)
+            TypedPane::Code
             | TypedPane::CodeDiff
             | TypedPane::File
             | TypedPane::Notebook { .. }
             | TypedPane::Workflow { .. }
             | TypedPane::Settings
             | TypedPane::EnvVarCollection
-            | TypedPane::EnvironmentManagement
             | TypedPane::AIFact
             | TypedPane::AIDocument
-            | TypedPane::ExecutionProfileEditor
             | TypedPane::Other => {
                 non_terminal_search_text_fragments(self.generated_or_tab_title(), &self.subtitle)
             }
@@ -4189,7 +4174,7 @@ fn terminal_primary_line_data(
     }
 
     TerminalPrimaryLineData::Text {
-        text: "New session".to_string(),
+        text: crate::localization::text_owned("New session"),
         font: TerminalPrimaryLineFont::Ui,
     }
 }
@@ -4254,7 +4239,10 @@ fn preferred_agent_tab_titles(
 }
 
 fn terminal_agent_text(terminal_view: &TerminalView, app: &AppContext) -> TerminalAgentText {
-    let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    if crate::warp_lite::is_active() {
+        return TerminalAgentText::default();
+    }
+    let cli_agent_session = CLIAgentSessionsModel::for_terminal(terminal_view.id(), app);
     let is_plugin_backed = cli_agent_session.is_some_and(|session| session.listener.is_some());
     let is_ambient_agent = terminal_view.is_ambient_agent_session(app);
 
@@ -4313,19 +4301,19 @@ impl PaneGroup {
                 self.downcast_pane_by_id::<TerminalPane>(pane_id)
                     .expect("IPaneType::Terminal must correspond to a TerminalPane"),
             ),
-            IPaneType::Code => TypedPane::Code(
-                self.downcast_pane_by_id::<CodePane>(pane_id)
-                    .expect("IPaneType::Code must correspond to a CodePane"),
-            ),
+            IPaneType::Code => TypedPane::Code,
             IPaneType::CodeDiff => TypedPane::CodeDiff,
             IPaneType::File => TypedPane::File,
-            IPaneType::Notebook => {
-                let is_plan = self
-                    .downcast_pane_by_id::<NotebookPane>(pane_id)
-                    .map(|np| np.notebook_view(app).as_ref(app).is_plan(app))
-                    .unwrap_or(false);
-                TypedPane::Notebook { is_plan }
+            IPaneType::Notebook
+            | IPaneType::Workflow
+            | IPaneType::EnvVarCollection
+            | IPaneType::AIFact
+            | IPaneType::AIDocument
+                if crate::warp_lite::is_active() =>
+            {
+                TypedPane::Other
             }
+            IPaneType::Notebook => TypedPane::Notebook { is_plan: false },
             IPaneType::Workflow => {
                 let is_ai_prompt = self
                     .downcast_pane_by_id::<WorkflowPane>(pane_id)
@@ -4338,14 +4326,11 @@ impl PaneGroup {
             }
             IPaneType::Settings => TypedPane::Settings,
             IPaneType::EnvVarCollection => TypedPane::EnvVarCollection,
-            IPaneType::EnvironmentManagement => TypedPane::EnvironmentManagement,
             IPaneType::AIFact => TypedPane::AIFact,
             IPaneType::AIDocument => TypedPane::AIDocument,
-            IPaneType::ExecutionProfileEditor => TypedPane::ExecutionProfileEditor,
-            IPaneType::CustomRouterEditor
-            | IPaneType::GetStarted
-            | IPaneType::NetworkLog
-            | IPaneType::DeferredPlaceholder => TypedPane::Other,
+            IPaneType::GetStarted | IPaneType::NetworkLog | IPaneType::DeferredPlaceholder => {
+                TypedPane::Other
+            }
             #[cfg(test)]
             IPaneType::Dummy => TypedPane::Other,
         }
@@ -4394,6 +4379,9 @@ fn cloud_agent_working_directory_and_env(
     working_directory: Option<&str>,
     app: &AppContext,
 ) -> Option<String> {
+    if crate::warp_lite::is_active() {
+        return None;
+    }
     if !terminal_view.is_ambient_agent_session(app) {
         return None;
     }
@@ -5085,10 +5073,8 @@ pub(super) fn render_summary_pane_kind_icon_circle(
         | SummaryPaneKind::Workflow { .. }
         | SummaryPaneKind::Settings
         | SummaryPaneKind::EnvVarCollection
-        | SummaryPaneKind::EnvironmentManagement
         | SummaryPaneKind::AIFact
         | SummaryPaneKind::AIDocument
-        | SummaryPaneKind::ExecutionProfileEditor
         | SummaryPaneKind::Other => {
             let (icon, icon_color) = summary_pane_kind_icon(kind, appearance);
             (
@@ -5179,16 +5165,13 @@ fn summary_pane_kind_icon(
                 drive_color(DriveObjectType::Workflow)
             },
         ),
-        SummaryPaneKind::Settings | SummaryPaneKind::EnvironmentManagement => {
-            (WarpIcon::Gear, main_text)
-        }
+        SummaryPaneKind::Settings => (WarpIcon::Gear, main_text),
         SummaryPaneKind::EnvVarCollection => (
             WarpIcon::EnvVarCollection,
             drive_color(DriveObjectType::EnvVarCollection),
         ),
         SummaryPaneKind::AIFact => (WarpIcon::BookOpen, drive_color(DriveObjectType::AIFact)),
         SummaryPaneKind::AIDocument => (WarpIcon::Compass, sub_text),
-        SummaryPaneKind::ExecutionProfileEditor => (WarpIcon::Lightning, sub_text),
         SummaryPaneKind::Other => (WarpIcon::File, sub_text),
     }
 }
@@ -5540,7 +5523,7 @@ fn render_compact_non_terminal_title(
     appearance: &Appearance,
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
-    let clip_config = if matches!(typed, TypedPane::Code(_)) {
+    let clip_config = if matches!(typed, TypedPane::Code) {
         ClipConfig::start()
     } else {
         ClipConfig::ellipsis()
@@ -5652,31 +5635,7 @@ fn compute_tab_group_color_mode(
                                 .and_then(|c| c.ansi_color())
                         })
                 }
-                _ => {
-                    match pane_group.code_view_from_pane_id(pane_id, app) {
-                        Some(code_view) => {
-                            // Code pane: determine color from the open file path using longest-prefix
-                            // matching against configured directories, so e.g. warp-internal/code.rs
-                            // inherits the color assigned to warp-internal.
-                            code_view
-                                .as_ref(app)
-                                .local_path(app)
-                                .as_deref()
-                                // TODO(andy): avoid canonicalizing on a render code path
-                                .and_then(|file_path| dunce::canonicalize(file_path).ok())
-                                .and_then(|file_path| {
-                                    dir_colors
-                                        .color_for_directory(&file_path)
-                                        .and_then(|c| c.ansi_color())
-                                })
-                        }
-                        _ => {
-                            // Other non-terminal panes (notebook, workflow, etc.): fall back to the
-                            // cached directory color from the tab's last active terminal.
-                            tab.default_directory_color
-                        }
-                    }
-                }
+                _ => tab.default_directory_color,
             };
             (pane_id, color)
         })
@@ -5810,7 +5769,7 @@ pub(super) fn render_settings_popup(
     let sub_text = theme.sub_text_color(theme.background());
     let view_as_header = Container::new(
         Text::new_inline(
-            "View as".to_string(),
+            crate::localization::text_owned("View as"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -5869,7 +5828,7 @@ pub(super) fn render_settings_popup(
 
     let tab_item_header = Container::new(
         Text::new_inline(
-            "Tab item".to_string(),
+            crate::localization::text_owned("Tab item"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -5907,7 +5866,7 @@ pub(super) fn render_settings_popup(
 
     let density_header = Container::new(
         Text::new_inline(
-            "Density".to_string(),
+            crate::localization::text_owned("Density"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -5984,7 +5943,7 @@ pub(super) fn render_settings_popup(
 
     let pane_title_header = Container::new(
         Text::new_inline(
-            "Pane title as".to_string(),
+            crate::localization::text_owned("Pane title as"),
             appearance.ui_font_family(),
             SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
         )
@@ -6055,7 +6014,7 @@ pub(super) fn render_settings_popup(
 
             let subtitle_header = Container::new(
                 Text::new_inline(
-                    "Additional metadata".to_string(),
+                    crate::localization::text_owned("Additional metadata"),
                     appearance.ui_font_family(),
                     SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
                 )
@@ -6089,7 +6048,7 @@ pub(super) fn render_settings_popup(
 
             let show_header = Container::new(
                 Text::new_inline(
-                    "Show".to_string(),
+                    crate::localization::text_owned("Show"),
                     appearance.ui_font_family(),
                     SETTINGS_POPUP_MENU_ITEM_FONT_SIZE,
                 )
@@ -6174,7 +6133,7 @@ fn render_compact_subtitle_option(
     const FONT_SIZE: f32 = 12.;
     const GAP: f32 = 8.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_selected {
@@ -6227,7 +6186,7 @@ fn render_tab_item_mode_option(
     const FONT_SIZE: f32 = 12.;
     const GAP: f32 = 8.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_selected {
@@ -6280,7 +6239,7 @@ fn render_primary_info_option(
     const FONT_SIZE: f32 = 12.;
     const GAP: f32 = 8.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_selected {
@@ -6341,13 +6300,15 @@ fn render_show_toggle_option(
     const INFO_ICON_SIZE: f32 = 12.;
     const INFO_GAP: f32 = 4.;
 
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     let info_color = theme.sub_text_color(theme.background());
     let ui_builder = appearance.ui_builder().clone();
 
     let info_mouse_state = info_tooltip.as_ref().map(|t| t.mouse_state.clone());
-    let info_tooltip_text = info_tooltip.as_ref().map(|t| t.tooltip_text.to_string());
+    let info_tooltip_text = info_tooltip
+        .as_ref()
+        .map(|t| crate::localization::text_owned(t.tooltip_text));
 
     Hoverable::new(mouse_state, move |hover_state| {
         let check_icon: Box<dyn Element> = if is_enabled {
@@ -6466,7 +6427,7 @@ fn render_popup_text_segment(
     appearance: &Appearance,
     theme: &WarpTheme,
 ) -> Box<dyn Element> {
-    let label = label.to_string();
+    let label = crate::localization::text_owned(label);
     let main_text = theme.main_text_color(theme.background());
     let sub_text = theme.sub_text_color(theme.background());
     Hoverable::new(mouse_state, move |hover_state| {
@@ -6815,7 +6776,11 @@ fn render_terminal_detail_section(
     let text_colors = detail_sidecar_text_colors(theme);
     let working_directory = resolved_terminal_working_directory(terminal_view, app);
     let git_branch = terminal_view.current_git_branch(app);
-    let cli_agent_session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    let cli_agent_session = if crate::warp_lite::is_active() {
+        None
+    } else {
+        CLIAgentSessionsModel::for_terminal(terminal_view.id(), app)
+    };
     let agent_text = terminal_agent_text(terminal_view, app);
     let (conversation_display_title, cli_agent_title) =
         preferred_agent_tab_titles(&agent_text, agent_tab_text_preference(app));
@@ -6923,12 +6888,10 @@ fn render_code_detail_section(
 ) -> Box<dyn Element> {
     let theme = appearance.theme();
     let text_colors = detail_sidecar_text_colors(theme);
-    let TypedPane::Code(code_pane) = &props.typed else {
+    if !matches!(props.typed, TypedPane::Code) {
         return Empty::new().finish();
-    };
-    let code_view = code_pane.file_view(app);
-    let code_view = code_view.as_ref(app);
-    let extra_open_tabs = code_view.tab_count().saturating_sub(1);
+    }
+    let extra_open_tabs = 0;
 
     let mut section = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
@@ -6973,7 +6936,7 @@ fn render_code_detail_section(
             text_colors.disabled,
             appearance,
         ));
-        if let Some(badge) = props.typed.badge(app) {
+        if let Some(badge) = props.typed.badge() {
             metadata_row.add_child(render_detail_badge(
                 badge,
                 None,
@@ -7041,12 +7004,10 @@ fn typed_pane_warp_drive_object_type(typed: &TypedPane<'_>) -> Option<DriveObjec
             is_ai_document: true,
         }),
         TypedPane::Terminal(_)
-        | TypedPane::Code(_)
+        | TypedPane::Code
         | TypedPane::CodeDiff
         | TypedPane::File
         | TypedPane::Settings
-        | TypedPane::EnvironmentManagement
-        | TypedPane::ExecutionProfileEditor
         | TypedPane::Other => None,
     }
 }
@@ -7063,18 +7024,15 @@ fn render_detail_section(
             appearance,
             app,
         ),
-        TypedPane::Code(_) => render_code_detail_section(props, appearance, app),
+        TypedPane::Code => render_code_detail_section(props, appearance, app),
         TypedPane::Notebook { .. }
         | TypedPane::Workflow { .. }
         | TypedPane::EnvVarCollection
         | TypedPane::AIFact
         | TypedPane::AIDocument => render_warp_drive_object_detail_section(props, appearance, app),
-        TypedPane::CodeDiff
-        | TypedPane::File
-        | TypedPane::Settings
-        | TypedPane::EnvironmentManagement
-        | TypedPane::ExecutionProfileEditor
-        | TypedPane::Other => Empty::new().finish(),
+        TypedPane::CodeDiff | TypedPane::File | TypedPane::Settings | TypedPane::Other => {
+            Empty::new().finish()
+        }
     }
 }
 pub(super) struct DetailSidecarOverlay {
@@ -7254,7 +7212,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
     let main_text_color = theme.main_text_color(theme.background());
     let sub_text_color = theme.sub_text_color(theme.background());
     let font_family = appearance.ui_font_family();
-    let has_indicator = props.typed.badge(app).is_some() || has_unread_activity(&props.typed, app);
+    let has_indicator = props.typed.badge().is_some() || has_unread_activity(&props.typed, app);
 
     let icon = render_pane_icon_with_status(
         resolve_icon_with_status_variant(&props.typed, &props.title, appearance, app),
@@ -7373,7 +7331,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
                 },
                 12.,
                 main_text_color,
-                if matches!(props.typed, TypedPane::Code(_)) {
+                if matches!(props.typed, TypedPane::Code) {
                     ClipConfig::start()
                 } else {
                     ClipConfig::ellipsis()
@@ -7384,7 +7342,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
             let subtitle = if effective_subtitle.is_empty() {
                 None
             } else {
-                let subtitle_clip = if matches!(props.typed, TypedPane::Code(_)) {
+                let subtitle_clip = if matches!(props.typed, TypedPane::Code) {
                     ClipConfig::start()
                 } else {
                     ClipConfig::ellipsis()

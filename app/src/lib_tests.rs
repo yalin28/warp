@@ -1,7 +1,29 @@
 use super::*;
 
 #[test]
+fn lite_startup_skips_both_persisted_and_pending_credentials() {
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    for api_key in [None, Some("unused".to_owned())] {
+        let app = LaunchMode::App {
+            args: Default::default(),
+            api_key,
+        };
+        assert!(!app.should_start_local_http_server());
+        assert!(!app.supports_indexing());
+        assert!(matches!(
+            app.auth_initialization(),
+            AuthInitialization::Local
+        ));
+    }
+    let state = AuthState::new_local();
+    assert!(state.user_id().is_none());
+    assert!(state.credentials().is_none());
+    assert!(!state.is_logged_in());
+}
+
+#[test]
 fn app_api_key_requires_validation() {
+    let _full = FeatureFlag::WarpLite.override_enabled(false);
     let app = LaunchMode::App {
         args: Default::default(),
         api_key: Some("app-api-key".to_owned()),
@@ -29,26 +51,8 @@ fn tui_api_key_requires_validation() {
 }
 
 #[test]
-fn command_line_api_key_requires_validation() {
-    let command_line = LaunchMode::CommandLine {
-        command: CliCommand::Whoami,
-        global_options: GlobalOptions {
-            api_key: Some("cli-api-key".to_owned()),
-            ..Default::default()
-        },
-        debug: false,
-        is_sandboxed: false,
-        computer_use_override: None,
-    };
-
-    assert!(matches!(
-        command_line.auth_initialization(),
-        AuthInitialization::PendingApiKey(api_key) if api_key == "cli-api-key"
-    ));
-}
-
-#[test]
 fn startup_without_api_key_loads_persisted_auth() {
+    let _full = FeatureFlag::WarpLite.override_enabled(false);
     let app = LaunchMode::App {
         args: Default::default(),
         api_key: None,
@@ -110,13 +114,6 @@ fn startup_auth_is_non_blocking_only_for_tui() {
         LaunchMode::App {
             args: Default::default(),
             api_key: None,
-        },
-        LaunchMode::CommandLine {
-            command: CliCommand::Whoami,
-            global_options: GlobalOptions::default(),
-            debug: false,
-            is_sandboxed: false,
-            computer_use_override: None,
         },
         LaunchMode::Test {
             driver: Box::new(None),

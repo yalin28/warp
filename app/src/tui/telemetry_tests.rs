@@ -26,11 +26,6 @@ fn event_names_and_payloads_are_stable() {
             })),
         ),
         (
-            TuiOnboardingTelemetryEvent::DeviceAuthorizationReady,
-            "TUI.Onboarding.DeviceAuthorizationReady",
-            None,
-        ),
-        (
             TuiOnboardingTelemetryEvent::BrowserLaunch {
                 journey: Journey::PostLogout,
                 trigger: BrowserLaunchTrigger::PostLogout,
@@ -110,17 +105,12 @@ fn flow_tracks_retries_and_deduplicates_terminal_outcomes() {
             ..
         }
     ));
-    assert_eq!(
-        telemetry.device_authorization_ready(),
-        Some(TuiOnboardingTelemetryEvent::DeviceAuthorizationReady)
-    );
-    assert_eq!(telemetry.device_authorization_ready(), None);
     assert!(matches!(
         telemetry.authentication_failed(&UserAuthenticationError::Unexpected(anyhow!(
             "raw detail that must not enter telemetry"
         ))),
         Some(TuiOnboardingTelemetryEvent::AuthenticationFailed {
-            stage: AuthenticationFailureStage::Authentication,
+            stage: AuthenticationFailureStage::DeviceCodeRequest,
             reason: AuthenticationFailureReason::Unexpected,
             ..
         })

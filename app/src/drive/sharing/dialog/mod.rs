@@ -255,12 +255,14 @@ impl SharingDialog {
             },
         );
 
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                me.handle_ai_history_event(event, ctx);
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |me, _, event, ctx| {
+                    me.handle_ai_history_event(event, ctx);
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _, event, ctx| {
             me.handle_user_workspaces_event(event, ctx);
@@ -1700,15 +1702,6 @@ impl SharingDialog {
         self.invite_form
             .access_level_menu
             .update(ctx, |menu, ctx| menu.set_selected_by_index(0, ctx))
-    }
-
-    pub fn add_invitee_email(&mut self, invitee_email: String, ctx: &mut ViewContext<Self>) {
-        self.invite_form.email_editor.update(ctx, |editor, ctx| {
-            editor.clear_list_of_words(ctx);
-            editor.set_editor_buffer_text(&invitee_email, ctx);
-            ctx.notify();
-        });
-        ctx.focus(&self.invite_form.email_editor);
     }
 
     fn handle_menu_event(

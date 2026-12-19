@@ -16,11 +16,11 @@ use std::ops::Range;
 use std::str::FromStr;
 
 use anyhow::Result;
-pub use block_onboarding_layer::{BLOCK_ONBOARDING_LAYER, BlockOnboarding};
+use block_onboarding_layer::BLOCK_ONBOARDING_LAYER;
 use dashmap::DashMap;
 pub use improved_palette_search_layer::{IMPROVED_PALETTE_SEARCH_LAYER, ImprovedPaletteSearch};
 use lazy_static::lazy_static;
-pub use login_layer::{AuthFlowInstructions, LOGIN_LAYER};
+pub use login_layer::LOGIN_LAYER;
 use warp_core::user_preferences::GetUserPreferences as _;
 use warp_errors::report_error;
 use warpui::{AppContext, SingletonEntity};
@@ -291,6 +291,9 @@ pub trait Experiment<T: Experiment<T>>: FromStr {
     where
         <T as FromStr>::Err: fmt::Debug,
     {
+        if crate::warp_lite::is_active() {
+            return None;
+        }
         // Check if we have cached the group assignment in memory.
         if let Some(variant) = GROUP_ASSIGNMENTS.get(Self::name()) {
             match T::from_str(*variant) {

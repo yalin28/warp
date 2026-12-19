@@ -15,7 +15,6 @@ use lsp::LspManagerModel;
 use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 
-use crate::code::local_code_editor::LocalCodeEditorView;
 use crate::terminal::TerminalView;
 
 const SCAN_INTERVAL: Duration = Duration::from_secs(10);
@@ -100,7 +99,7 @@ impl LanguageServerShutdownManager {
 }
 
 fn workspace_root_in_use(root: &Path, app: &AppContext) -> bool {
-    has_terminal_for_workspace(root, app) || has_open_file_for_workspace(root, app)
+    has_terminal_for_workspace(root, app)
 }
 
 fn has_terminal_for_workspace(root: &Path, app: &AppContext) -> bool {
@@ -112,30 +111,6 @@ fn has_terminal_for_workspace(root: &Path, app: &AppContext) -> bool {
                 };
 
                 if pwd.as_path().starts_with(root) {
-                    return true;
-                }
-            }
-        }
-    }
-
-    false
-}
-
-fn has_open_file_for_workspace(root: &Path, app: &AppContext) -> bool {
-    for window_id in app.window_ids() {
-        if let Some(editors) = app.views_of_type::<LocalCodeEditorView>(window_id) {
-            for editor in editors {
-                let editor_ref = editor.as_ref(app);
-
-                if !editor_ref.language_server_enabled() {
-                    continue;
-                }
-
-                let Some(path) = editor_ref.file_path() else {
-                    continue;
-                };
-
-                if path.starts_with(root) {
                     return true;
                 }
             }

@@ -249,16 +249,6 @@ fn share_session_disabled_gets_feature_not_available() {
 }
 
 #[test]
-fn share_session_timeout_gets_internal_error() {
-    let (state, update) = classify_driver_error(&AgentDriverError::ShareSessionFailed {
-        error: ShareSessionError::Timeout,
-    });
-    assert_eq!(state, AgentTaskState::Error);
-    assert_eq!(update.error_code, Some(PlatformErrorCode::InternalError));
-    assert!(update.message.contains("timed out"));
-}
-
-#[test]
 fn share_session_failed_includes_reason() {
     let (state, update) = classify_driver_error(&AgentDriverError::ShareSessionFailed {
         error: ShareSessionError::Failed("server rejected".into()),
@@ -348,19 +338,5 @@ fn sandbox_deadline_reached_on_free_plan_suggests_upgrading() {
     assert_eq!(
         update.message,
         "Sandbox maximum runtime reached. Upgrade to a paid plan to remove this limit."
-    );
-}
-
-// --- SIGTERM abort ---
-
-#[test]
-fn terminated_by_signal_is_failed_with_no_error_code() {
-    let (state, update) = classify_driver_error(&AgentDriverError::TerminatedBySignal);
-    assert_eq!(state, AgentTaskState::Failed);
-    assert!(update.error_code.is_none());
-    assert_eq!(
-        update.message,
-        "The agent process was terminated (SIGTERM) before the run completed, most likely \
-         because the instance or worker hosting the run was shut down."
     );
 }

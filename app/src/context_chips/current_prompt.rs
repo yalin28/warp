@@ -293,14 +293,16 @@ impl CurrentPrompt {
             me.update_states_with_new_context(ctx);
         });
 
-        ctx.subscribe_to_model(
-            &CLIAgentSessionsModel::handle(ctx),
-            move |me, _, event, ctx| {
-                if event.terminal_view_id() == terminal_view_id {
-                    me.update_states_with_new_context(ctx);
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &CLIAgentSessionsModel::handle(ctx),
+                move |me, _, event, ctx| {
+                    if event.terminal_view_id() == terminal_view_id {
+                        me.update_states_with_new_context(ctx);
+                    }
+                },
+            );
+        }
         ctx.subscribe_to_model(&AISettings::handle(ctx), |me, _, event, ctx| {
             if matches!(
                 event,
@@ -1129,8 +1131,7 @@ impl CurrentPrompt {
                 .is_some_and(|controller| controller.as_ref(ctx).is_active());
         let cli_agent_footer = self.terminal_view_id.is_some_and(|terminal_view_id| {
             *AISettings::as_ref(ctx).should_render_cli_agent_footer
-                && CLIAgentSessionsModel::as_ref(ctx)
-                    .session(terminal_view_id)
+                && CLIAgentSessionsModel::for_terminal(terminal_view_id, ctx)
                     .is_some_and(|session| session.agent.supports_cli_agent_footer())
         });
 

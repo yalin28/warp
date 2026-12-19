@@ -4,7 +4,6 @@ use std::sync::{Arc, Mutex};
 
 use pathfinder_geometry::vector::Vector2F;
 use warp_core::features::FeatureFlag;
-use warp_core::send_telemetry_from_ctx;
 use warp_core::ui::Icon;
 use warp_editor::editor::NavigationKey;
 use warpui::elements::{
@@ -30,9 +29,7 @@ use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent_conversations_model::{
     AgentConversationEntryId, AgentConversationNavigationSubject, AgentConversationsModel,
 };
-use crate::ai::agent_management::telemetry::{AgentManagementTelemetryEvent, OpenedFrom};
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
-use crate::ai::conversation_rename::rename_conversation;
 use crate::appearance::Appearance;
 use crate::drive::sharing::ShareableObject;
 use crate::drive::sharing::dialog::SharingDialog;
@@ -48,8 +45,7 @@ use crate::workspace::global_actions::ForkedConversationDestination;
 use crate::workspace::header_toolbar_item::HeaderToolbarItemKind;
 use crate::workspace::tab_settings::TabSettings;
 use crate::workspace::view::conversation_list::item::{
-    ItemProps, ItemState, OverflowMenuDisplay, STATIC_ITEM_MIN_HEIGHT, StaticItemProps,
-    render_item, render_static_item,
+    ItemProps, ItemState, OverflowMenuDisplay, STATIC_ITEM_MIN_HEIGHT, render_item,
 };
 use crate::workspace::{ToastStack, WorkspaceAction};
 
@@ -62,9 +58,7 @@ struct StateHandles {
     list_state: UniformListState,
     scroll_state: ScrollStateHandle,
     item_states: HashMap<AgentConversationEntryId, ItemState>,
-    start_new_conversation_item: ItemState,
     list_hover: MouseStateHandle,
-    zero_state_button: MouseStateHandle,
     active_header: MouseStateHandle,
     past_header: MouseStateHandle,
 }
@@ -75,9 +69,7 @@ impl Default for StateHandles {
             list_state: UniformListState::new(),
             scroll_state: Arc::new(Mutex::new(Default::default())),
             item_states: HashMap::new(),
-            start_new_conversation_item: ItemState::default(),
             list_hover: MouseStateHandle::default(),
-            zero_state_button: MouseStateHandle::default(),
             active_header: MouseStateHandle::default(),
             past_header: MouseStateHandle::default(),
         }
@@ -94,13 +86,7 @@ pub enum ConversationSection {
 #[derive(Clone, Debug)]
 enum ListItem {
     SectionHeader(ConversationSection),
-    Conversation {
-        entry: ConversationEntry,
-        /// The section the conversation is rendered under.
-        section: ConversationSection,
-    },
-    /// The "+ New conversation" item at the end of the active section.
-    StartNewConversation,
+    Conversation { entry: ConversationEntry },
     ToggleViewAllButton,
 }
 
@@ -138,22 +124,15 @@ pub enum ConversationListViewAction {
     Enter,
     SetSelectedIndex(usize),
     ClearSelectedIndex,
-    NewConversationInNewTab,
     ToggleSection(ConversationSection),
     ToggleViewAll,
     ForkConversation {
         conversation_id: AgentConversationEntryId,
         destination: ForkedConversationDestination,
     },
-    StartRename {
-        id: AgentConversationEntryId,
-    },
-    FinishRename,
-    CancelRename,
 }
 
 pub enum Event {
-    NewConversationInNewTab,
     ShowDeleteConfirmationDialog {
         conversation_id: AIConversationId,
         conversation_title: String,
@@ -172,8 +151,6 @@ pub struct ConversationListView {
     overflow_menu_state: Option<OverflowMenuState>,
     /// Sharing dialog for conversations.
     sharing_dialog: ViewHandle<SharingDialog>,
-    rename_editor: ViewHandle<EditorView>,
-    renaming_conversation_id: Option<AIConversationId>,
     /// Track which conversation the share dialog is open for.
     share_dialog_open_for: Option<AgentConversationEntryId>,
     selected_index: Option<usize>,
@@ -244,30 +221,6 @@ impl ConversationListView {
         ctx.subscribe_to_view(&query_editor, |me, _handle, event, ctx| {
             me.handle_query_editor_event(event, ctx);
         });
-        let rename_editor = ctx.add_typed_action_view(|ctx| {
-            let appearance = Appearance::as_ref(ctx);
-            EditorView::single_line(
-                SingleLineEditorOptions {
-                    text: TextOptions::ui_text(Some(appearance.ui_font_size() + 2.), appearance),
-                    select_all_on_focus: true,
-                    clear_selections_on_blur: true,
-                    propagate_and_no_op_vertical_navigation_keys:
-                        PropagateAndNoOpNavigationKeys::Always,
-                    propagate_horizontal_navigation_keys: PropagateHorizontalNavigationKeys::Always,
-                    ..Default::default()
-                },
-                ctx,
-            )
-        });
-        ctx.subscribe_to_view(&rename_editor, |me, _, event, ctx| match event {
-            EditorEvent::Blurred | EditorEvent::Enter => {
-                me.finish_rename(ctx);
-            }
-            EditorEvent::Escape => {
-                me.cancel_rename(ctx);
-            }
-            _ => {}
-        });
 
         // We use this as both the "view all" and "show less" button
         // (switching out the text on-toggle).
@@ -312,8 +265,6 @@ impl ConversationListView {
             item_overflow_menu,
             overflow_menu_state: None,
             sharing_dialog,
-            rename_editor,
-            renaming_conversation_id: None,
             share_dialog_open_for: None,
             selected_index: None,
             collapsed_sections: HashSet::new(),
@@ -356,12 +307,10 @@ impl ConversationListView {
             if is_active {
                 active_items.push(ListItem::Conversation {
                     entry: entry.clone(),
-                    section: ConversationSection::Active,
                 });
             } else {
                 past_items.push(ListItem::Conversation {
                     entry: entry.clone(),
-                    section: ConversationSection::Past,
                 });
             }
         }
@@ -379,7 +328,6 @@ impl ConversationListView {
                         id: conv_id,
                         highlight_indices: vec![],
                     },
-                    section: ConversationSection::Active,
                 });
             }
         }
@@ -405,7 +353,6 @@ impl ConversationListView {
         });
 
         let mut items = Vec::new();
-        let has_content = !active_items.is_empty() || !past_items.is_empty();
 
         // If the section is not empty, add the section header + items.
         if !active_items.is_empty() {
@@ -416,12 +363,6 @@ impl ConversationListView {
             {
                 items.extend(active_items);
             }
-        }
-
-        // Insert new conversation button between active and past sections if there are items
-        // (otherwise we show the "no matching conversations" state).
-        if has_content {
-            items.push(ListItem::StartNewConversation);
         }
 
         // We truncate the past section to INITIAL_MAX_PAST_ITEMS if the user has not selected "view all".
@@ -462,22 +403,7 @@ impl ConversationListView {
     ) -> Option<usize> {
         self.list_items.iter().position(|item| match item {
             ListItem::Conversation { entry, .. } => entry.id == conversation_id,
-            ListItem::SectionHeader(_)
-            | ListItem::StartNewConversation
-            | ListItem::ToggleViewAllButton => false,
-        })
-    }
-
-    /// Whether the given entry is currently shown in the Active section.
-    fn is_in_active_section(&self, conversation_id: AgentConversationEntryId) -> bool {
-        self.list_items.iter().any(|item| {
-            matches!(
-                item,
-                ListItem::Conversation {
-                    entry,
-                    section: ConversationSection::Active,
-                } if entry.id == conversation_id
-            )
+            ListItem::SectionHeader(_) | ListItem::ToggleViewAllButton => false,
         })
     }
 
@@ -527,7 +453,7 @@ impl ConversationListView {
 
     fn is_selectable(&self, index: usize) -> bool {
         self.get_list_item(index).is_some_and(|item| match item {
-            ListItem::Conversation { .. } | ListItem::StartNewConversation => true,
+            ListItem::Conversation { .. } => true,
             ListItem::SectionHeader(_) | ListItem::ToggleViewAllButton => false,
         })
     }
@@ -614,29 +540,6 @@ impl ConversationListView {
         self.focus_query_editor(ctx);
     }
 
-    fn send_open_telemetry(id: &AgentConversationEntryId, ctx: &mut ViewContext<Self>) {
-        match id {
-            AgentConversationEntryId::Conversation(conversation_id) => {
-                send_telemetry_from_ctx!(
-                    AgentManagementTelemetryEvent::ConversationOpened {
-                        conversation_id: conversation_id.to_string(),
-                        opened_from: OpenedFrom::ConversationList,
-                    },
-                    ctx
-                );
-            }
-            AgentConversationEntryId::AmbientRun(task_id) => {
-                send_telemetry_from_ctx!(
-                    AgentManagementTelemetryEvent::CloudRunOpened {
-                        task_id: task_id.to_string(),
-                        opened_from: OpenedFrom::ConversationList,
-                    },
-                    ctx
-                );
-            }
-        }
-    }
-
     /// Activate the currently selected item by dispatching the appropriate WorkspaceAction
     /// (i.e. opening the selected conversation or starting a new conversation).
     fn activate_selected_item(&mut self, ctx: &mut ViewContext<Self>) {
@@ -648,16 +551,12 @@ impl ConversationListView {
         };
 
         match list_item {
-            ListItem::StartNewConversation => {
-                ctx.emit(Event::NewConversationInNewTab);
-            }
             ListItem::Conversation { entry, .. } => {
                 if let Some(action) = AgentConversationsModel::resolve_open_action(
                     AgentConversationNavigationSubject::Entry(entry.id),
                     None,
                     ctx,
                 ) {
-                    Self::send_open_telemetry(&entry.id, ctx);
                     ctx.dispatch_typed_action(&action);
                 }
             }
@@ -694,58 +593,6 @@ impl ConversationListView {
         ctx.notify();
     }
 
-    fn start_rename(&mut self, id: AgentConversationEntryId, ctx: &mut ViewContext<Self>) {
-        let Some(entry) = self.view_model.as_ref(ctx).get_item_by_id(&id, ctx) else {
-            return;
-        };
-        let Some(conversation_id) = entry.identity.local_conversation_id else {
-            return;
-        };
-
-        // Renaming requires the conversation to be loaded in the history model, which holds
-        // for active conversations and any conversation open in an agent view (an open
-        // conversation stays in the Past section until a prompt is sent).
-        let is_open = ActiveAgentViewsModel::as_ref(ctx)
-            .get_terminal_view_id_for_conversation(conversation_id, ctx)
-            .is_some();
-        if !self.is_in_active_section(id) && !is_open {
-            return;
-        }
-
-        self.overflow_menu_state = None;
-        self.renaming_conversation_id = Some(conversation_id);
-        self.selected_index = self.get_index_of_conversation_id(id);
-        let title = entry.display.title;
-        self.rename_editor.update(ctx, |editor, ctx| {
-            editor.clear_buffer_and_reset_undo_stack(ctx);
-            editor.insert_selected_text(&title, ctx);
-        });
-        ctx.focus(&self.rename_editor);
-        ctx.notify();
-    }
-
-    fn finish_rename(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(conversation_id) = self.renaming_conversation_id.take() else {
-            return;
-        };
-        let title = self.rename_editor.as_ref(ctx).buffer_text(ctx);
-        self.rename_editor.update(ctx, |editor, ctx| {
-            editor.clear_buffer_and_reset_undo_stack(ctx);
-        });
-        rename_conversation(conversation_id, title, ctx);
-        ctx.notify();
-    }
-
-    fn cancel_rename(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.renaming_conversation_id.take().is_none() {
-            return;
-        }
-        self.rename_editor.update(ctx, |editor, ctx| {
-            editor.clear_buffer_and_reset_undo_stack(ctx);
-        });
-        ctx.notify();
-    }
-
     fn toggle_section_collapse(
         &mut self,
         section: ConversationSection,
@@ -768,10 +615,7 @@ impl ConversationListView {
 
 /// Renders the zero state for the conversation list view
 /// (i.e. when there are no local or ambient conversations).
-fn render_zero_state(
-    zero_state_button_mouse_state: MouseStateHandle,
-    app: &AppContext,
-) -> Box<dyn Element> {
+fn render_zero_state(app: &AppContext) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
 
@@ -812,46 +656,6 @@ fn render_zero_state(
             .finish(),
         );
     container.add_child(title_and_subtitle.finish());
-
-    let new_conversation_button =
-        Hoverable::new(zero_state_button_mouse_state, move |mouse_state| {
-            let label = Text::new_inline("New conversation", appearance.ui_font_family(), 12.)
-                .with_color(theme.main_text_color(theme.background()).into_solid())
-                .finish();
-
-            let button_content = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(4.)
-                .with_child(
-                    ConstrainedBox::new(
-                        Icon::Plus
-                            .to_warpui_icon(theme.main_text_color(theme.background()))
-                            .finish(),
-                    )
-                    .with_width(14.)
-                    .with_height(14.)
-                    .finish(),
-                )
-                .with_child(label)
-                .finish();
-
-            let mut container = Container::new(button_content)
-                .with_padding(Padding::uniform(0.).with_left(8.).with_right(8.))
-                .with_border(Border::all(1.).with_border_fill(theme.surface_3()))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.)));
-            if mouse_state.is_hovered() {
-                container = container.with_background(theme.surface_3());
-            }
-
-            ConstrainedBox::new(container.finish())
-                .with_height(24.)
-                .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(|ctx, _, _| {
-            ctx.dispatch_typed_action(ConversationListViewAction::NewConversationInNewTab);
-        });
-    container.add_child(new_conversation_button.finish());
 
     Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
@@ -1185,7 +989,6 @@ impl TypedActionView for ConversationListView {
                     return;
                 };
 
-                Self::send_open_telemetry(id, ctx);
                 ctx.dispatch_typed_action(&action);
             }
             ConversationListViewAction::ArrowUp => {
@@ -1211,9 +1014,6 @@ impl TypedActionView for ConversationListView {
             ConversationListViewAction::ClearSelectedIndex => {
                 self.selected_index = None;
                 ctx.notify();
-            }
-            ConversationListViewAction::NewConversationInNewTab => {
-                ctx.emit(Event::NewConversationInNewTab);
             }
             ConversationListViewAction::ToggleSection(section) => {
                 self.toggle_section_collapse(*section, ctx);
@@ -1265,15 +1065,6 @@ impl TypedActionView for ConversationListView {
                     destination: *destination,
                 });
             }
-            ConversationListViewAction::StartRename { id } => {
-                self.start_rename(*id, ctx);
-            }
-            ConversationListViewAction::FinishRename => {
-                self.finish_rename(ctx);
-            }
-            ConversationListViewAction::CancelRename => {
-                self.cancel_rename(ctx);
-            }
         }
     }
 }
@@ -1297,7 +1088,7 @@ impl View for ConversationListView {
 
         let has_conversations = view_model.unfiltered_item_count() > 0;
         let content: Box<dyn Element> = if !has_conversations {
-            render_zero_state(self.state_handles.zero_state_button.clone(), app)
+            render_zero_state(app)
         } else if self.item_count() == 0 {
             Container::new(
                 Text::new_inline(
@@ -1314,8 +1105,6 @@ impl View for ConversationListView {
         } else {
             let model_handle = self.view_model.downgrade();
             let item_states = self.state_handles.item_states.clone();
-            let start_new_conversation_state =
-                self.state_handles.start_new_conversation_item.clone();
             let selected_index = self.selected_index;
             let collapsed_sections = self.collapsed_sections.clone();
             let active_header_mouse_state = self.state_handles.active_header.clone();
@@ -1328,10 +1117,6 @@ impl View for ConversationListView {
                 .get_focused_conversation(self.window_id)
                 .map(AgentConversationEntryId::from);
             let sharing_dialog = self.sharing_dialog.clone();
-            let rename_editor = self.rename_editor.clone();
-            let renaming_conversation_id = self.renaming_conversation_id;
-            let open_conversation_ids =
-                ActiveAgentViewsModel::as_ref(app).get_all_open_conversation_ids(app);
             let share_dialog_open_for = self.share_dialog_open_for;
             let list_position_id = self.get_position_id();
             let tooltip_opens_right = TabSettings::as_ref(app)
@@ -1371,7 +1156,7 @@ impl View for ConversationListView {
                                         app,
                                     ))
                                 }
-                                ListItem::Conversation { entry, section } => {
+                                ListItem::Conversation { entry, .. } => {
                                     let conversation = model.get_item_by_id(&entry.id, app)?;
                                     let local_conversation_entry_id = conversation
                                         .identity
@@ -1388,19 +1173,6 @@ impl View for ConversationListView {
                                     } else {
                                         Some(&entry.highlight_indices)
                                     };
-                                    let local_conversation_id =
-                                        conversation.identity.local_conversation_id;
-                                    let is_renaming = renaming_conversation_id.is_some()
-                                        && local_conversation_id == renaming_conversation_id;
-                                    // Renaming is allowed for active conversations and for open
-                                    // ones (an open conversation stays in the Past section until
-                                    // a prompt is sent).
-                                    let can_rename = local_conversation_id.is_some_and(|id| {
-                                        *section == ConversationSection::Active
-                                            || open_conversation_ids
-                                                .contains(&ConversationOrTaskId::ConversationId(id))
-                                    });
-
                                     let overflow_menu_display = match overflow_menu_state {
                                         Some(s) if s.conversation_id == entry.id => {
                                             if s.position.is_some() {
@@ -1424,9 +1196,6 @@ impl View for ConversationListView {
                                             overflow_menu: &overflow_menu,
                                             overflow_menu_display,
                                             conversation_id: entry.id,
-                                            is_renaming,
-                                            can_rename,
-                                            rename_editor: is_renaming.then_some(&rename_editor),
                                             sharing_dialog: &sharing_dialog,
                                             is_share_dialog_open,
                                             list_position_id: &list_position_id,
@@ -1435,14 +1204,6 @@ impl View for ConversationListView {
                                         app,
                                     ))
                                 }
-                                ListItem::StartNewConversation => Some(render_static_item(
-                                    StaticItemProps {
-                                        is_selected,
-                                        index,
-                                        state: &start_new_conversation_state,
-                                    },
-                                    app,
-                                )),
                                 ListItem::ToggleViewAllButton => {
                                     Some(render_list_action_button(&toggle_view_all_button))
                                 }

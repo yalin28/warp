@@ -143,7 +143,7 @@ maybe_define_setting!(HasInitializedDefaultSecretRegexes, group: PrivacySettings
 /// reporting and/or telemetry).
 pub struct PrivacySettings {
     auth_state: Arc<AuthState>,
-    auth_client: Arc<dyn AuthClient>,
+    auth_client: Option<Arc<dyn AuthClient>>,
     pub is_telemetry_enabled: bool,
     pub is_crash_reporting_enabled: bool,
     pub is_cloud_conversation_storage_enabled: bool,
@@ -241,7 +241,8 @@ impl PrivacySettings {
     /// `on_user_fetched` after the user's auth state is established.
     fn new(ctx: &mut ModelContext<Self>) -> Self {
         let auth_state = AuthStateProvider::as_ref(ctx).get().clone();
-        let auth_client = ServerApiProvider::as_ref(ctx).get_auth_client();
+        let auth_client = (!crate::warp_lite::is_active())
+            .then(|| ServerApiProvider::as_ref(ctx).get_auth_client());
 
         // Initialize from `WarpDrivePrivacySettings`, which is the source of truth for these
         // booleans.
@@ -374,7 +375,9 @@ impl PrivacySettings {
 
     /// Fetch the user's privacy settings from the server if any or update the server settings.
     pub fn fetch_or_update_settings(&self, ctx: &mut ModelContext<Self>) {
-        let auth_client_clone = self.auth_client.clone();
+        let Some(auth_client_clone) = self.auth_client.clone() else {
+            return;
+        };
         let _ = ctx.spawn(
             async move { auth_client_clone.get_user_settings().await },
             Self::initialize_from_fetched_settings_or_update_settings,
@@ -456,7 +459,7 @@ impl PrivacySettings {
     pub fn mock(_ctx: &mut ModelContext<Self>) -> Self {
         Self {
             auth_state: Arc::new(AuthState::new_for_test()),
-            auth_client: Arc::new(MockAuthClient::new()),
+            auth_client: Some(Arc::new(MockAuthClient::new())),
             is_crash_reporting_enabled: true,
             is_telemetry_enabled: true,
             is_cloud_conversation_storage_enabled: true,
@@ -507,8 +510,9 @@ impl PrivacySettings {
                     .set_value(new_value, ctx);
             });
 
-            if self.auth_state.is_logged_in() {
-                let auth_client = self.auth_client.clone();
+            if self.auth_state.is_logged_in()
+                && let Some(auth_client) = self.auth_client.clone()
+            {
                 let _ = ctx.spawn(
                     async move { auth_client.set_is_crash_reporting_enabled(new_value).await },
                     |_, _, _| (),
@@ -541,8 +545,9 @@ impl PrivacySettings {
                 let _ = settings.is_telemetry_enabled.set_value(new_value, ctx);
             });
 
-            if self.auth_state.is_logged_in() {
-                let auth_client = self.auth_client.clone();
+            if self.auth_state.is_logged_in()
+                && let Some(auth_client) = self.auth_client.clone()
+            {
                 let _ = ctx.spawn(
                     async move { auth_client.set_is_telemetry_enabled(new_value).await },
                     |_, _, _| (),
@@ -575,8 +580,9 @@ impl PrivacySettings {
                 .set_value(new_value, ctx);
         });
 
-        if self.auth_state.is_logged_in() {
-            let auth_client = self.auth_client.clone();
+        if self.auth_state.is_logged_in()
+            && let Some(auth_client) = self.auth_client.clone()
+        {
             let _ = ctx.spawn(
                 async move {
                     auth_client
@@ -682,8 +688,9 @@ impl PrivacySettings {
 
     /// Sends request(s) to update server-side user settings with current local values.
     fn update_server_with_local_settings(&self, ctx: &mut ModelContext<Self>) {
-        if self.auth_state.is_logged_in() {
-            let auth_client = self.auth_client.clone();
+        if self.auth_state.is_logged_in()
+            && let Some(auth_client) = self.auth_client.clone()
+        {
             let snapshot = self.get_snapshot(ctx);
             let _ = ctx.spawn(
                 async move {

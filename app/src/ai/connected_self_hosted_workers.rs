@@ -13,6 +13,7 @@ pub enum ConnectedSelfHostedWorkersEvent {
     Changed,
 }
 
+#[derive(Default)]
 pub struct ConnectedSelfHostedWorkersModel {
     workers: Vec<ConnectedSelfHostedWorker>,
 }
@@ -32,16 +33,9 @@ impl ConnectedSelfHostedWorkersModel {
             AuthManagerEvent::AuthComplete => {
                 me.refresh(ctx);
             }
-            AuthManagerEvent::AuthFailed(_)
-            | AuthManagerEvent::SkippedLogin
-            | AuthManagerEvent::NeedsReauth => {
+            AuthManagerEvent::AuthFailed(_) | AuthManagerEvent::NeedsReauth => {
                 me.clear_workers(ctx);
             }
-            AuthManagerEvent::CreateAnonymousUserFailed
-            | AuthManagerEvent::AttemptedLoginGatedFeature { .. }
-            | AuthManagerEvent::LoginOverrideDetected(_)
-            | AuthManagerEvent::MintCustomTokenFailed(_)
-            | AuthManagerEvent::ReceivedDeviceAuthorizationCode { .. } => {}
         });
 
         ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _, event, ctx| {
@@ -50,9 +44,7 @@ impl ConnectedSelfHostedWorkersModel {
             }
         });
 
-        let mut me = Self {
-            workers: Vec::new(),
-        };
+        let mut me = Self::default();
         me.refresh(ctx);
         me
     }

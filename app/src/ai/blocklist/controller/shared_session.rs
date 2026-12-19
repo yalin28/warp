@@ -19,7 +19,6 @@ use crate::ai::agent::{AIAgentActionId, AIAgentAttachment, EntrypointType};
 use crate::ai::attachment_utils::{
     DownloadedAttachment, build_file_attachment_map, download_file, sanitize_filename,
 };
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::history_model::BlocklistAIHistoryModel;
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::model::block::BlockId;
@@ -233,13 +232,6 @@ impl BlocklistAIController {
             history_model.set_active_conversation_id(
                 conversation_id,
                 self.terminal_surface_id,
-                ctx,
-            );
-        });
-        self.context_model.update(ctx, |context_model, ctx| {
-            context_model.set_pending_query_state_for_existing_conversation(
-                conversation_id,
-                AgentViewEntryOrigin::SharedSessionSelection,
                 ctx,
             );
         });
@@ -841,17 +833,6 @@ impl BlocklistAIController {
         ctx: &mut ModelContext<Self>,
     ) {
         if let Some(conversation_id) = conversation_id {
-            if FeatureFlag::AgentView.is_enabled() {
-                // Enter agent view for this conversation so the sharer's UI state is correct
-                // and updates are sent to the viewer.
-                self.context_model.update(ctx, |context_model, ctx| {
-                    context_model.set_pending_query_state_for_existing_conversation(
-                        conversation_id,
-                        AgentViewEntryOrigin::SharedSessionSelection,
-                        ctx,
-                    );
-                });
-            }
             self.send_user_query_in_conversation_with_attachments(
                 prompt,
                 conversation_id,
@@ -861,12 +842,10 @@ impl BlocklistAIController {
             );
         } else {
             if FeatureFlag::AgentView.is_enabled() {
-                // If we're already in an empty agent view conversation, reuse it
-                // (so that any command blocks remain visible). Otherwise create a new one for the given prompt.
+                // Reuse an empty selected conversation when one exists. Otherwise start a
+                // conversation for this prompt without opening agent view.
                 let history = BlocklistAIHistoryModel::handle(ctx);
-                let origin = AgentViewEntryOrigin::SharedSessionSelection;
-
-                let Some(conversation_id) = self
+                let conversation_id = self
                     .context_model
                     .as_ref(ctx)
                     .selected_conversation_id(ctx)
@@ -879,15 +858,7 @@ impl BlocklistAIController {
                                     && conversation.server_conversation_token().is_none()
                             })
                     })
-                    .or_else(|| {
-                        self.context_model.update(ctx, |context_model, ctx| {
-                            context_model.try_start_new_conversation(origin, ctx).ok()
-                        })
-                    })
-                else {
-                    report_error!("Failed to get conversation id for shared session prompt");
-                    return;
-                };
+                    .unwrap_or_else(|| self.start_new_conversation_for_request(ctx).id());
 
                 self.send_user_query_in_conversation_with_attachments(
                     prompt,

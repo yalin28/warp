@@ -184,7 +184,6 @@ pub(super) enum TuiOnboardingTelemetryEvent {
         entrypoint: AuthenticationEntrypoint,
         attempt: AuthenticationAttempt,
     },
-    DeviceAuthorizationReady,
     BrowserLaunch {
         journey: Journey,
         trigger: BrowserLaunchTrigger,
@@ -226,7 +225,6 @@ impl TelemetryEvent for TuiOnboardingTelemetryEvent {
                 "entrypoint": entrypoint.as_str(),
                 "attempt": attempt.as_str(),
             })),
-            Self::DeviceAuthorizationReady => None,
             Self::BrowserLaunch {
                 journey,
                 trigger,
@@ -290,7 +288,6 @@ impl TelemetryEventDesc for TuiOnboardingTelemetryEventDiscriminants {
     fn name(&self) -> &'static str {
         match self {
             Self::AuthenticationStarted => "TUI.Onboarding.AuthenticationStarted",
-            Self::DeviceAuthorizationReady => "TUI.Onboarding.DeviceAuthorizationReady",
             Self::BrowserLaunch => "TUI.Onboarding.BrowserLaunch",
             Self::LoginUrlCopied => "TUI.Onboarding.LoginUrlCopied",
             Self::AuthenticationFailed => "TUI.Onboarding.AuthenticationFailed",
@@ -302,7 +299,6 @@ impl TelemetryEventDesc for TuiOnboardingTelemetryEventDiscriminants {
     fn description(&self) -> &'static str {
         match self {
             Self::AuthenticationStarted => "TUI browser authentication started",
-            Self::DeviceAuthorizationReady => "TUI device authorization URL became available",
             Self::BrowserLaunch => "TUI attempted to launch the authentication browser",
             Self::LoginUrlCopied => "TUI attempted to copy the authentication URL",
             Self::AuthenticationFailed => "TUI authentication failed",
@@ -386,16 +382,6 @@ impl TuiOnboardingTelemetry {
     pub(super) fn post_logout_authentication_started(&mut self) -> TuiOnboardingTelemetryEvent {
         self.flow = Some(ActiveFlow::new(Journey::PostLogout, Instant::now()));
         self.authentication_started(AuthenticationEntrypoint::OpenBrowser)
-    }
-
-    pub(super) fn device_authorization_ready(&mut self) -> Option<TuiOnboardingTelemetryEvent> {
-        let flow = self.flow.as_mut()?;
-        flow.attempt_started_at?;
-        if flow.device_authorization_ready {
-            return None;
-        }
-        flow.device_authorization_ready = true;
-        Some(TuiOnboardingTelemetryEvent::DeviceAuthorizationReady)
     }
 
     pub(super) fn browser_launch(&self, succeeded: bool) -> Option<TuiOnboardingTelemetryEvent> {

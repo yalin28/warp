@@ -1,14 +1,12 @@
 use settings::{RespectUserSyncSetting, SyncToCloud};
 use warp::features::FeatureFlag;
-use warp::integration_testing::notebook::{
-    assert_cloud_preference_exists, assert_notebook_contents, assert_notebook_metadata_revision,
+use warp::integration_testing::cloud_object::{
+    assert_cloud_preference_exists, assert_notebook_metadata_revision,
 };
-use warp::integration_testing::step::{
-    new_step_with_default_assertions, new_step_with_default_assertions_for_pane,
-};
+use warp::integration_testing::step::new_step_with_default_assertions;
 use warp::integration_testing::tab::assert_pane_title;
 use warp::integration_testing::terminal::wait_until_bootstrapped_single_pane_for_tab;
-use warp::integration_testing::view_getters::single_terminal_view_for_tab;
+use warp::integration_testing::view_getters::{pane_group_view, single_terminal_view_for_tab};
 use warp::integration_testing::workflow::assert_workflow_metadata_revision;
 use warp::integration_testing::{self};
 use warp::settings::Preference;
@@ -329,42 +327,70 @@ pub fn test_restore_snapshot_with_background_output() -> Builder {
         )
 }
 
-/// Tests restoring a snapshot that includes notebook panes.
-///
-/// The snapshot has a single window with one tab, containing:
-/// * A notebook pane, where the notebook exists
-/// * A notebook pane, where the notebook no longer exists
-/// * A terminal pane
-pub fn test_restore_snapshot_with_notebooks() -> Builder {
+fn restore_snapshot_with_removed_panes(snapshot: &str, test_name: &str) -> Builder {
+    let snapshot = snapshot.to_owned();
+    let terminal_title = tab_title_in_home_dir(test_name);
     new_builder()
-        .with_setup(|_utils| {
+        .with_setup(move |_| {
             integration_testing::create_file_from_assets(
                 TEST_ONLY_ASSETS,
-                "restored_notebooks.sqlite",
+                &snapshot,
                 &integration_testing::persistence::database_file_path_for_scope(
                     &integration_testing::persistence::PersistenceScope::App,
                 ),
             );
         })
         .with_step(
-            TestStep::new("Verify that the notebook panes were restored")
-                .add_assertion(assert_pane_title(0, 0, "First Notebook"))
-                // The missing notebook should be replaced with an empty new notebook.
-                .add_assertion(assert_pane_title(0, 1, "Untitled")),
+            wait_until_bootstrapped_single_pane_for_tab(0)
+                .add_assertion(assert_pane_title(0, 0, terminal_title))
+                .add_named_assertion("Only the terminal pane was restored", |app, window_id| {
+                    pane_group_view(app, window_id, 0)
+                        .read(app, |group, _| async_assert_eq!(group.pane_count(), 1))
+                }),
         )
-        .with_step(
-            new_step_with_default_assertions_for_pane("Wait for terminal pane to bootstrap", 0, 2)
-                .add_assertion(assert_pane_title(
-                    0,
-                    2,
-                    tab_title_in_home_dir("test_restore_snapshot_with_notebooks"),
-                )),
-        )
-        .with_step(
-            TestStep::new("Verify notebook contents")
-                .add_assertion(assert_notebook_contents(0, 0, "Notebook 1 content"))
-                .add_assertion(assert_notebook_contents(0, 1, "")),
-        )
+}
+
+/// Legacy notebook panes are skipped while the terminal in the same tab still opens.
+pub fn test_restore_snapshot_with_notebooks() -> Builder {
+    restore_snapshot_with_removed_panes(
+        "restored_notebooks.sqlite",
+        "test_restore_snapshot_with_notebooks",
+    )
+}
+
+pub fn test_lite_restore_mixed_notebook_window() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    restore_snapshot_with_removed_panes(
+        "restored_notebooks.sqlite",
+        "test_lite_restore_mixed_notebook_window",
+    )
+    .with_step(
+        TestStep::new("Keep the original terminal UUID").add_assertion(|app, window_id| {
+            let uuid = [
+                0xfa, 0x9d, 0x60, 0x2e, 0x0d, 0xad, 0x45, 0xbc, 0x99, 0xd6, 0x41, 0xc5, 0x82, 0xbc,
+                0xc2, 0x68,
+            ];
+            pane_group_view(app, window_id, 0).read(app, |group, _| {
+                assert!(group.find_terminal_pane_by_session_uuid(&uuid).is_some());
+            });
+            AssertionOutcome::Success
+        }),
+    )
+}
+
+pub fn test_lite_restore_workflow_only_window() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    restore_snapshot_with_removed_panes(
+        "restored_workflows.sqlite",
+        "test_lite_restore_workflow_only_window",
+    )
+    .with_step(
+        TestStep::new("Restore exactly one local tab").add_assertion(|app, window_id| {
+            let workspaces: Vec<ViewHandle<Workspace>> = app.views_of_type(window_id).unwrap();
+            workspaces[0].read(app, |workspace, _| assert_eq!(workspace.tab_count(), 1));
+            AssertionOutcome::Success
+        }),
+    )
 }
 
 /// Test restoring a snapshot that includes workflow panes - the second pane exists, but the first
@@ -441,88 +467,18 @@ pub fn test_restore_snapshot_with_common_shareable_metadata_ids() -> Builder {
         ))
 }
 
-/// Tests restoring a snapshot that includes a Markdown file pane.
-///
-/// The snapshot has a single window with one tab, containing:
-/// * A terminal pane
-/// * A Markdown file pane, `test.md` (backed by [`../../tests/data/test.md`]).
-///
-/// Normally, we store absolute paths in SQLite for restoring Markdown panes. The test uses a
-/// relative path for portability, and assumes it's run from the root of the `integration` crate.
 pub fn test_restore_snapshot_with_markdown_file() -> Builder {
-    new_builder()
-        .with_setup(|utils| {
-            integration_testing::create_file_from_assets(
-                TEST_ONLY_ASSETS,
-                "file_notebook.sqlite",
-                &integration_testing::persistence::database_file_path_for_scope(
-                    &integration_testing::persistence::PersistenceScope::App,
-                ),
-            );
-            integration_testing::create_file_from_assets(
-                TEST_ONLY_ASSETS,
-                "test.md",
-                &utils.test_dir().join("docs/test.md"),
-            );
-        })
-        // Wait for the terminal pane to bootstrap first - we need an active session to resolve the
-        // home directory and context for the notebook pane.
-        .with_step(
-            new_step_with_default_assertions_for_pane("Wait for terminal pane to bootstrap", 0, 0)
-                .add_assertion(assert_pane_title(
-                    0,
-                    0,
-                    tab_title_in_home_dir("test_restore_snapshot_with_markdown_file"),
-                )),
-        )
-        .with_step(
-            // The pane title isn't set until after the Markdown file is read in, so this verifies
-            // that both pieces were successful.
-            TestStep::new("Verify that the notebook pane was restored")
-                .add_assertion(assert_pane_title(0, 1, "test.md")),
-        )
+    restore_snapshot_with_removed_panes(
+        "file_notebook.sqlite",
+        "test_restore_snapshot_with_markdown_file",
+    )
 }
 
-/// Tests restoring a snapshot that includes a code pane.
-///
-/// The snapshot has a single window with one tab, containing:
-/// * A terminal pane
-/// * A code pane, `test.rs` (backed by [`../../tests/data/test.rs`]).
-///
-/// Normally, we store absolute paths in SQLite for restoring code panes. The test uses a
-/// relative path for portability, and assumes it's run from the root of the `integration` crate.
 pub fn test_restore_snapshot_with_code_file() -> Builder {
-    new_builder()
-        .with_setup(|utils| {
-            integration_testing::create_file_from_assets(
-                TEST_ONLY_ASSETS,
-                "restored_code.sqlite",
-                &integration_testing::persistence::database_file_path_for_scope(
-                    &integration_testing::persistence::PersistenceScope::App,
-                ),
-            );
-            integration_testing::create_file_from_assets(
-                TEST_ONLY_ASSETS,
-                "test.rs",
-                &utils.test_dir().join("docs/test.rs"),
-            );
-        })
-        // Wait for the terminal pane to bootstrap first - we need an active session to resolve the
-        // home directory and context for the notebook pane.
-        .with_step(
-            new_step_with_default_assertions_for_pane("Wait for terminal pane to bootstrap", 0, 0)
-                .add_assertion(assert_pane_title(
-                    0,
-                    0,
-                    tab_title_in_home_dir("test_restore_snapshot_with_code_file"),
-                )),
-        )
-        .with_step(
-            // The pane title isn't set until after the file is read in, so this verifies
-            // that both pieces were successful.
-            TestStep::new("Verify that the code pane was restored")
-                .add_assertion(assert_pane_title(0, 1, "./docs/test.rs")),
-        )
+    restore_snapshot_with_removed_panes(
+        "restored_code.sqlite",
+        "test_restore_snapshot_with_code_file",
+    )
 }
 
 /// Tests restoring a snapshot that includes a settings pane.
@@ -544,9 +500,9 @@ pub fn test_restore_snapshot_with_settings_page() -> Builder {
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(
             TestStep::new("Verify settings pane restoration")
-                .add_assertion(assert_pane_title(0, 1, "Settings"))
+                .add_assertion(assert_pane_title(0, 1, "设置"))
                 .add_assertion(move |app, window_id| {
-                    // Verify the settings view exists and is on the Referrals page.
+                    // The removed Referrals page falls back to Appearance.
                     let settings_views: Vec<ViewHandle<SettingsView>> = app
                         .views_of_type(window_id)
                         .expect("Settings view must exist");
@@ -556,7 +512,7 @@ pub fn test_restore_snapshot_with_settings_page() -> Builder {
                     settings_view.read(app, |view, _| {
                         async_assert_eq!(
                             view.current_settings_section(),
-                            SettingsSection::Referrals
+                            SettingsSection::Appearance
                         )
                     })
                 }),

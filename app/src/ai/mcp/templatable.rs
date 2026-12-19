@@ -7,8 +7,7 @@ use warp_core::ui::appearance::Appearance;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::cloud_object::model::json_model::JsonModel;
 use crate::cloud_object::{
-    CloudObjectUuid, GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType,
-    Revision, UniquePer,
+    GenericStringObjectFormat, GenericStringObjectUniqueKey, JsonObjectType, Revision, UniquePer,
 };
 use crate::drive::items::WarpDriveItem;
 use crate::server::ids::SyncId;
@@ -16,7 +15,8 @@ use crate::server::sync_queue::QueueItem;
 
 const UNIQUENESS_KEY_PREFIX: &str = "templatable_mcp_server";
 
-impl CloudObjectUuid for TemplatableMCPServer {
+#[cfg(native_mcp)]
+impl crate::cloud_object::CloudObjectUuid for TemplatableMCPServer {
     fn uuid(&self) -> uuid::Uuid {
         self.uuid
     }

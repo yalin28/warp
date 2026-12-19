@@ -34,8 +34,7 @@ use crate::global_resource_handles::GlobalResourceHandlesProvider;
 use crate::notebooks::editor::model::{
     FileLinkResolutionContext, NotebooksEditorModel, RichTextEditorModelEvent,
 };
-use crate::notebooks::editor::rich_text_styles;
-use crate::notebooks::file::MarkdownDisplayMode;
+use crate::notebooks::editor::{MarkdownDisplayMode, rich_text_styles};
 use crate::notebooks::{CloudNotebookModel, NotebookId};
 use crate::persistence::ModelEvent;
 use crate::server::cloud_objects::update_manager::{
@@ -191,6 +190,7 @@ pub struct AIDocumentModel {
 
 impl AIDocumentModel {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
+        let (save_tx, save_rx) = async_channel::unbounded();
         ctx.subscribe_to_model(&UpdateManager::handle(ctx), |me, _, event, ctx| {
             me.handle_update_manager_event(event, ctx);
         });
@@ -209,28 +209,22 @@ impl AIDocumentModel {
         );
 
         // Setup throttled save channel
-        let (save_tx, save_rx) = async_channel::unbounded();
         ctx.spawn_stream_local(
             throttle(SAVE_PERIOD, save_rx),
             Self::handle_save_request,
             |_, _| {},
         );
 
-        Self {
-            documents: HashMap::new(),
-            earlier_versions: HashMap::new(),
-            latest_document_id_by_conversation_id: HashMap::new(),
-            content_dirty_flags: HashMap::new(),
-            save_tx,
-            pending_document_queue: Vec::new(),
-            streaming_create_documents: HashMap::new(),
-            dirty_orchestration_events: HashMap::new(),
-        }
+        Self::empty(save_tx)
     }
 
     #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
     pub fn new_for_test() -> Self {
         let (save_tx, _save_rx) = async_channel::unbounded();
+        Self::empty(save_tx)
+    }
+
+    fn empty(save_tx: async_channel::Sender<AIDocumentSaveRequest>) -> Self {
         Self {
             documents: HashMap::new(),
             earlier_versions: HashMap::new(),

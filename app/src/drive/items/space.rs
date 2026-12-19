@@ -5,7 +5,7 @@ use super::{WarpDriveItem, WarpDriveItemId};
 use crate::appearance::Appearance;
 use crate::cloud_object::{CloudObjectMetadata, Space};
 use crate::drive::DriveObjectType;
-use crate::drive::index::DriveIndexAction;
+use crate::drive::index_types::DriveIndexAction;
 use crate::themes::theme::Fill;
 
 #[derive(Clone)]

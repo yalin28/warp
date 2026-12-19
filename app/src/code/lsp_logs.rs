@@ -18,6 +18,7 @@ pub fn relative_log_path(server_type: LSPServerType, workspace_path: &Path) -> P
 /// Format: `{secure_state_dir}/lsp/{server_type}/{workspace_hash}.log`
 ///
 /// The workspace path is hashed to avoid filesystem issues with long or special character paths.
+#[allow(dead_code)]
 pub fn log_file_path(server_type: LSPServerType, workspace_path: &Path) -> PathBuf {
     resolve_log_path("lsp", relative_log_path(server_type, workspace_path))
 }

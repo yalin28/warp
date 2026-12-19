@@ -56,10 +56,12 @@ impl AgentViewConversationSelection {
             }
             AgentViewControllerEvent::ExitConfirmed { .. } => {}
         });
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |selection, _, event, ctx| selection.handle_history_event(event, ctx),
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |selection, _, event, ctx| selection.handle_history_event(event, ctx),
+            );
+        }
         Self {
             terminal_surface_id,
             agent_view_controller,
@@ -206,23 +208,9 @@ impl ConversationSelection for AgentViewConversationSelection {
         {
             return;
         }
-        match event {
-            BlocklistAIHistoryEvent::ClearedConversationsForTerminalSurface { .. } => {
-                self.agent_view_controller
-                    .update(ctx, |controller, ctx| controller.exit_agent_view(ctx));
-            }
-            BlocklistAIHistoryEvent::SplitConversation {
-                old_conversation_id,
-                new_conversation_id,
-                ..
-            } if self.selected_conversation_id(ctx) == Some(*old_conversation_id) => {
-                self.select_existing_conversation(
-                    *new_conversation_id,
-                    AgentViewEntryOrigin::AgentRequestedNewConversation,
-                    ctx,
-                );
-            }
-            _ => {}
+        if let BlocklistAIHistoryEvent::ClearedConversationsForTerminalSurface { .. } = event {
+            self.agent_view_controller
+                .update(ctx, |controller, ctx| controller.exit_agent_view(ctx));
         }
     }
 }

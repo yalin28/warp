@@ -1,5 +1,3 @@
-use std::cell::Cell;
-use std::rc::Rc;
 use std::time::Duration;
 
 use mockall::Sequence;
@@ -168,7 +166,7 @@ fn register_ai_usage_model(app: &mut App) {
         app.update(crate::settings::init_and_register_user_preferences);
     }
     app.add_singleton_model(|ctx| {
-        AIRequestUsageModel::new_for_test(ServerApiProvider::as_ref(ctx).get_ai_client(), ctx)
+        AIRequestUsageModel::new_for_test(ServerApiProvider::as_ref(ctx).get_ai_client())
     });
 }
 
@@ -1326,113 +1324,6 @@ fn remote_session_ai_permission_is_allowed_for_a_user_with_no_workspace_at_all()
             assert!(remote_session_ai_allowed_for_surface(&view, ctx));
             assert!(remote_session_patterns_for_surface(&view, ctx).is_empty());
         });
-    })
-}
-
-fn team_named(uid: i64, name: &str) -> Team {
-    let mut team = team_for_test();
-    team.uid = uid.into();
-    team.name = name.to_owned();
-    team
-}
-
-/// Two teams in workspace order, so a test can tell the default apart from a chosen team.
-fn platform_and_security() -> (Team, Team, Workspace) {
-    let platform = team_named(123, "Platform");
-    let security = team_named(456, "Security");
-    let mut workspace = workspace_for_test(&platform);
-    workspace.teams.push(security.clone());
-    (platform, security, workspace)
-}
-
-#[test]
-fn switching_a_window_to_a_team_overwrites_and_announces_it() {
-    let (platform, security, workspace) = platform_and_security();
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-
-        let window_id = WindowId::new();
-        let changes = Rc::new(Cell::new(0));
-        let changes_for_subscription = changes.clone();
-        app.update(|ctx| {
-            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), move |_, event, _| {
-                if matches!(event, UserWorkspacesEvent::WindowTeamChanged { .. }) {
-                    changes_for_subscription.set(changes_for_subscription.get() + 1);
-                }
-            });
-        });
-
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.register_window(window_id, Some(platform.uid), ctx);
-        });
-        let changes_after_register = changes.get();
-
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.switch_window_to_team(window_id, security.uid, ctx);
-        });
-
-        app.read(|ctx| {
-            assert_eq!(
-                UserWorkspaces::as_ref(ctx).team_uid_for_window(window_id),
-                Some(security.uid),
-                "switching must overwrite, unlike the insert-only registration paths"
-            );
-        });
-        assert_eq!(
-            changes.get(),
-            changes_after_register + 1,
-            "the switch must announce itself so scoped consumers resync"
-        );
-    })
-}
-
-#[test]
-fn switching_a_window_to_its_current_team_announces_nothing() {
-    let team = team_for_test();
-    let workspace = workspace_for_test(&team);
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-
-        let window_id = WindowId::new();
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.register_window(window_id, Some(team.uid), ctx);
-        });
-
-        let changes = Rc::new(Cell::new(0));
-        let changes_for_subscription = changes.clone();
-        app.update(|ctx| {
-            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), move |_, event, _| {
-                if matches!(event, UserWorkspacesEvent::WindowTeamChanged { .. }) {
-                    changes_for_subscription.set(changes_for_subscription.get() + 1);
-                }
-            });
-        });
-
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.switch_window_to_team(window_id, team.uid, ctx);
-        });
-
-        assert_eq!(changes.get(), 0);
-    })
-}
-
-/// The switcher's own visibility rule, which the TUI indicator reuses rather than
-/// reimplementing so the two front-ends cannot disagree about who counts as multi-team.
-#[test]
-fn can_switch_teams_only_with_more_than_one_team() {
-    let (_, _, two_team_workspace) = platform_and_security();
-    let one_team_workspace = workspace_for_test(&team_for_test());
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![one_team_workspace]);
-        app.read(|ctx| assert!(!UserWorkspaces::as_ref(ctx).can_switch_teams()));
-
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.update_workspaces(vec![two_team_workspace], ctx);
-        });
-        app.read(|ctx| assert!(UserWorkspaces::as_ref(ctx).can_switch_teams()));
     })
 }
 
@@ -2787,139 +2678,6 @@ fn test_joining_team_moves_objects() {
 }
 
 #[test]
-fn test_agent_attribution_default_with_no_workspace() {
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![]);
-
-        let window_id = WindowId::new();
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.register_window(window_id, None, ctx);
-        });
-
-        app.read(|ctx| {
-            let user_workspaces = UserWorkspaces::as_ref(ctx);
-            let scope = user_workspaces.team_context_for_window_for_test(window_id);
-            assert_eq!(
-                user_workspaces.get_agent_attribution_setting(&scope),
-                AdminEnablementSetting::RespectUserSetting,
-                "attribution should default to RespectUserSetting when there is no workspace"
-            );
-        });
-    })
-}
-
-/// Two windows on teams with opposing attribution policies each see their own team's.
-#[test]
-fn test_agent_attribution_resolves_each_windows_own_team() {
-    let (mut team_a, mut team_b) = two_teams();
-    team_a.settings.enable_warp_attribution = AdminEnablementSetting::Enable;
-    team_b.settings.enable_warp_attribution = AdminEnablementSetting::Disable;
-    let mut workspace = workspace_for_test(&team_a);
-    workspace.teams.push(team_b.clone());
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-
-        let (window_a, _view_a) = create_test_window(&mut app);
-        let (window_b, _view_b) = create_test_window(&mut app);
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.set_team_for_window(window_a, team_a.uid, ctx);
-            user_workspaces.set_team_for_window(window_b, team_b.uid, ctx);
-        });
-
-        app.read(|ctx| {
-            let user_workspaces = UserWorkspaces::as_ref(ctx);
-            let scope_a = user_workspaces.team_context_for_window_for_test(window_a);
-            let scope_b = user_workspaces.team_context_for_window_for_test(window_b);
-            assert_eq!(
-                user_workspaces.get_agent_attribution_setting(&scope_a),
-                AdminEnablementSetting::Enable,
-                "the window on team A should see team A's forced-on attribution"
-            );
-            assert_eq!(
-                user_workspaces.get_agent_attribution_setting(&scope_b),
-                AdminEnablementSetting::Disable,
-                "the window on team B should see team B's forced-off attribution"
-            );
-        });
-    })
-}
-
-/// Reconciliation can move a window onto a different team, and the policy read has to move
-/// with it rather than keep answering for the team the window was on before -- mirrors
-/// `member_byo_policy_follows_a_window_reconciled_onto_another_team`.
-#[test]
-fn test_agent_attribution_follows_a_window_reconciled_onto_another_team() {
-    let (mut team_a, mut team_b) = two_teams();
-    team_a.settings.enable_warp_attribution = AdminEnablementSetting::Disable;
-    team_b.settings.enable_warp_attribution = AdminEnablementSetting::Enable;
-    let mut workspace = workspace_for_test(&team_a);
-    workspace.teams.push(team_b.clone());
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-
-        let (window_id, _view) = create_test_window(&mut app);
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.set_team_for_window(window_id, team_a.uid, ctx);
-        });
-
-        app.read(|ctx| {
-            let user_workspaces = UserWorkspaces::as_ref(ctx);
-            assert_eq!(
-                user_workspaces.get_agent_attribution_setting(
-                    &user_workspaces.team_context_for_window_for_test(window_id)
-                ),
-                AdminEnablementSetting::Disable
-            );
-        });
-
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.update_workspaces(vec![workspace_for_test(&team_b)], ctx);
-        });
-
-        app.read(|ctx| {
-            let user_workspaces = UserWorkspaces::as_ref(ctx);
-            assert_eq!(
-                user_workspaces.get_agent_attribution_setting(
-                    &user_workspaces.team_context_for_window_for_test(window_id)
-                ),
-                AdminEnablementSetting::Enable,
-                "the window reconciled onto team B, so its policy applies now"
-            );
-        });
-    })
-}
-
-/// Workspace settings are only trustworthy for a user with no teams at all; that user still
-/// has to get the policy their server-side tier defaults produced.
-#[test]
-fn test_agent_attribution_reads_workspace_settings_for_a_teamless_user() {
-    let mut workspace = workspace_for_test(&team_for_test());
-    workspace.teams.clear();
-    workspace.settings.enable_warp_attribution = AdminEnablementSetting::Disable;
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-
-        let (window_id, _view) = create_test_window(&mut app);
-        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
-            user_workspaces.register_window(window_id, None, ctx);
-        });
-
-        app.read(|ctx| {
-            let user_workspaces = UserWorkspaces::as_ref(ctx);
-            let scope = user_workspaces.team_context_for_window_for_test(window_id);
-            assert_eq!(
-                user_workspaces.get_agent_attribution_setting(&scope),
-                AdminEnablementSetting::Disable,
-                "a genuinely teamless user reads the workspace's own setting"
-            );
-        });
-    })
-}
-
-#[test]
 fn test_default_host_slug_resolves_each_windows_own_team() {
     let (mut team_a, mut team_b) = two_teams();
     team_a.settings.default_host_slug = Some("host-a".to_string());
@@ -3013,58 +2771,6 @@ fn test_default_host_slug_reads_workspace_settings_for_a_teamless_user() {
                 user_workspaces.default_host_slug(&scope),
                 Some("workspace-host"),
                 "a genuinely teamless user reads the workspace's own default host"
-            );
-        });
-    })
-}
-
-#[test]
-fn test_team_switcher_hidden_with_zero_teams() {
-    // When the user is in no workspace / no teams, `can_switch_teams` must return
-    // false so the pill does not render.
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![]);
-        app.read(|ctx| {
-            assert!(
-                !UserWorkspaces::as_ref(ctx).can_switch_teams(),
-                "0 teams: switcher should be hidden"
-            );
-        });
-    })
-}
-
-#[test]
-fn test_team_switcher_hidden_with_single_team() {
-    // With exactly 1 team, `can_switch_teams` must return false.
-    let team = team_for_test();
-    let workspace = workspace_for_test(&team);
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-        app.read(|ctx| {
-            assert!(
-                !UserWorkspaces::as_ref(ctx).can_switch_teams(),
-                "1 team: switcher should be hidden"
-            );
-        });
-    })
-}
-
-#[test]
-fn test_team_switcher_visible_with_multiple_teams() {
-    // With 2+ teams, `can_switch_teams` must return true so the pill is shown.
-    let team1 = team_for_test();
-    let mut team2 = team_for_test();
-    team2.uid = 456.into();
-    team2.name = "Second Team".to_string();
-    let mut workspace = workspace_for_test(&team1);
-    workspace.teams.push(team2);
-
-    App::test((), |mut app| async move {
-        initialize_window_team_test_app(&mut app, vec![workspace]);
-        app.read(|ctx| {
-            assert!(
-                UserWorkspaces::as_ref(ctx).can_switch_teams(),
-                "2 teams: switcher should be visible"
             );
         });
     })
@@ -3757,10 +3463,6 @@ fn test_team_switcher_drops_teams_the_admin_is_not_a_member_of() {
         app.read(|ctx| {
             let user_workspaces = UserWorkspaces::as_ref(ctx);
             assert_eq!(current_team_names(user_workspaces), ["Member Team"]);
-            assert!(
-                !user_workspaces.can_switch_teams(),
-                "a single membership should hide the switcher"
-            );
         });
     })
 }
@@ -3785,10 +3487,6 @@ fn test_team_switcher_keeps_every_team_the_user_is_a_member_of() {
             assert_eq!(
                 current_team_names(user_workspaces),
                 ["First Team", "Second Team"]
-            );
-            assert!(
-                user_workspaces.can_switch_teams(),
-                "multiple memberships should keep the switcher visible"
             );
         });
     })

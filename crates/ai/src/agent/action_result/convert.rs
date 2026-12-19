@@ -473,6 +473,9 @@ impl TryFrom<ReadMCPResourceResult> for api::request::input::tool_call_result::R
                     api::ReadMcpResourceResult {
                         result: Some(api::read_mcp_resource_result::Result::Success(
                             api::read_mcp_resource_result::Success {
+                                #[cfg(not(feature = "mcp"))]
+                                contents: resource_contents,
+                                #[cfg(feature = "mcp")]
                                 contents: resource_contents
                                     .into_iter()
                                     .map(convert_mcp_resource_content)
@@ -504,7 +507,10 @@ impl TryFrom<CallMCPToolResult> for api::request::input::tool_call_result::Resul
             CallMCPToolResult::Success { result } => {
                 Ok(api::request::input::tool_call_result::Result::CallMcpTool(
                     api::CallMcpToolResult {
+                        #[cfg(feature = "mcp")]
                         result: Some(convert_mcp_tool_call_result(result)),
+                        #[cfg(not(feature = "mcp"))]
+                        result: Some(api::call_mcp_tool_result::Result::Success(result)),
                     },
                 ))
             }
@@ -921,6 +927,7 @@ impl From<DocumentContext> for Vec<api::DocumentContent> {
     }
 }
 
+#[cfg(feature = "mcp")]
 fn convert_mcp_resource_content(val: rmcp::model::ResourceContents) -> api::McpResourceContent {
     use api::mcp_resource_content::*;
     match val {
@@ -1112,6 +1119,7 @@ fn convert_platform(
     }
 }
 
+#[cfg(feature = "mcp")]
 fn convert_mcp_tool_call_result(
     val: rmcp::model::CallToolResult,
 ) -> api::call_mcp_tool_result::Result {
