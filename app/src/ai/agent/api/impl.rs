@@ -135,6 +135,9 @@ pub async fn generate_multi_agent_output(
             agent_name: params.agent_name.unwrap_or_default(),
         }),
         existing_suggestions: None,
+        #[cfg(not(feature = "mcp_server"))]
+        mcp_context: None,
+        #[cfg(feature = "mcp_server")]
         mcp_context: params.mcp_context.map(Into::into),
     };
 

@@ -29,6 +29,7 @@ fn request_params_with_ask_user_question_enabled(ask_user_question_enabled: bool
         is_memory_enabled: false,
         warp_drive_context_enabled: false,
         context_window_limit: None,
+        #[cfg(feature = "mcp_server")]
         mcp_context: None,
         planning_enabled: true,
         should_redact_secrets: false,

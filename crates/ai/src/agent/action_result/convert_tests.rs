@@ -62,3 +62,64 @@ fn ask_user_question_skipped_by_auto_approve_converts_to_skipped_answers() {
         Some(AskUserQuestionAnswer::Skipped(()))
     ));
 }
+
+#[test]
+fn mcp_history_displays_json_without_dropping_images() {
+    use api::call_mcp_tool_result::success::{self, result};
+
+    let success = api::call_mcp_tool_result::Success {
+        results: vec![
+            success::Result {
+                result: Some(result::Result::Text(result::Text {
+                    text: r#"{"ok":true}"#.into(),
+                })),
+            },
+            success::Result {
+                result: Some(result::Result::Image(result::Image {
+                    mime_type: "image/png".into(),
+                    data: b"YWJj".to_vec(),
+                })),
+            },
+        ],
+    };
+
+    let restored = CallMCPToolResult::from(&success);
+    let CallMCPToolResult::Success { result } = &restored else {
+        panic!("expected a successful tool result");
+    };
+    assert_eq!(
+        mcp::display_content(result),
+        serde_json::json!({"ok": true})
+    );
+    assert_eq!(
+        api::request::input::tool_call_result::Result::try_from(restored).unwrap(),
+        api::request::input::tool_call_result::Result::CallMcpTool(api::CallMcpToolResult {
+            result: Some(api::call_mcp_tool_result::Result::Success(success)),
+        })
+    );
+}
+
+#[test]
+fn mcp_history_preserves_binary_resource() {
+    let success = api::read_mcp_resource_result::Success {
+        contents: vec![api::McpResourceContent {
+            uri: "file:///archive.bin".into(),
+            content_type: Some(api::mcp_resource_content::ContentType::Binary(
+                api::mcp_resource_content::Binary {
+                    mime_type: "application/octet-stream".into(),
+                    data: b"AAEC".to_vec(),
+                },
+            )),
+        }],
+    };
+
+    let restored = ReadMCPResourceResult::from(&success);
+    assert_eq!(
+        api::request::input::tool_call_result::Result::try_from(restored).unwrap(),
+        api::request::input::tool_call_result::Result::ReadMcpResource(
+            api::ReadMcpResourceResult {
+                result: Some(api::read_mcp_resource_result::Result::Success(success)),
+            }
+        )
+    );
+}

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ai::agent::action_result::mcp;
 use lazy_static::lazy_static;
 use parking_lot::FairMutex;
 use pathfinder_geometry::vector::vec2f;
@@ -200,28 +201,7 @@ pub(crate) enum McpRenderable {
 /// text content as JSON; falls back to wrapping the raw text as a JSON string value.
 pub(crate) fn mcp_result_to_renderable(result: &CallMCPToolResult) -> McpRenderable {
     match result {
-        CallMCPToolResult::Success { result } => {
-            if let Some(v) = &result.structured_content {
-                return McpRenderable::Tree(v.clone());
-            }
-            let text = result
-                .content
-                .iter()
-                .filter_map(|c| {
-                    if let rmcp::model::RawContent::Text(t) = &c.raw {
-                        Some(t.text.as_str())
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                McpRenderable::Tree(v)
-            } else {
-                McpRenderable::Tree(serde_json::Value::String(text))
-            }
-        }
+        CallMCPToolResult::Success { result } => McpRenderable::Tree(mcp::display_content(result)),
         CallMCPToolResult::Error(e) => McpRenderable::Error(e.clone()),
         CallMCPToolResult::Cancelled => McpRenderable::Cancelled,
     }
@@ -1848,6 +1828,8 @@ impl View for RequestedCommandView {
                 {
                     let result_text = match result {
                         CallMCPToolResult::Success { result } => {
+                            #[cfg(not(feature = "mcp_server"))]
+                            let result = &mcp::display_content(result);
                             serde_json::to_string_pretty(result)
                                 .unwrap_or_else(|_| "Error formatting JSON".to_string())
                         }

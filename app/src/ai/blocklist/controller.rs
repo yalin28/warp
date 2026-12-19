@@ -2253,7 +2253,7 @@ impl BlocklistAIController {
         // authenticate. The connected Grok subscription's request-time OAuth
         // refresh is handled in the response stream's send path
         // (`ResponseStream::spawn_request`).
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(geap_credentials)]
         {
             use ::ai::api_keys::ApiKeyManager;
 

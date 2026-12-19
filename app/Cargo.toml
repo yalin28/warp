@@ -260,7 +260,7 @@ warp_multi_agent_api.workspace = true
 remote_server.workspace = true
 repo_metadata.workspace = true
 vim.workspace = true
-rmcp.workspace = true
+rmcp = { workspace = true, optional = true }
 warp_isolation_platform.workspace = true
 warp_ripgrep.workspace = true
 warp_managed_secrets.workspace = true
@@ -459,13 +459,21 @@ embed-resource = "3.0"
 
 # Note that we support channel-specific enables for these features
 [features]
-tui = ["mcp_server", "warp_terminal/tui", "warpui_core/tui"]
+tui = [
+    "ai/grok_subscription",
+    "warp_managed_secrets",
+    "mcp_server",
+    "warp_terminal/tui",
+    "warpui_core/tui",
+]
 ai_resume_button = []
 figma_detection = []
 bundled_skills = []
-supergrok = []
-gemini_enterprise = []
+supergrok = ["ai/grok_subscription"]
+gemini_enterprise = ["warp_managed_secrets"]
 agent_mode = [
+    "ai/grok_subscription",
+    "warp_managed_secrets",
     "dep:aws-config",
     "dep:aws-credential-types",
     "dep:aws-sdk-sts",
@@ -853,7 +861,7 @@ log_expensive_frames_in_sentry = []
 jupyter_notebook_rendering = []
 markdown_tables = []
 markdown_mermaid = []
-mcp_server = ["dep:mcp"]
+mcp_server = ["dep:mcp", "ai/mcp", "dep:rmcp"]
 mcp_oauth = []
 mcp_debugging_ids = []
 notebook_parameter = []
@@ -1019,7 +1027,7 @@ revert_to_checkpoints = []
 rewind_slash_command = []
 agent_view = []
 agent_view_block_context = ["agent_view"]
-warp_managed_secrets = []
+warp_managed_secrets = ["warp_managed_secrets/manager"]
 v4a_file_diffs = []
 agent_tips = []
 agent_toolbar_editor = ["agent_view"]
@@ -1030,6 +1038,7 @@ team_api_keys = []
 named_agents = []
 classic_completions = []
 cloud_mode = [
+    "warp_managed_secrets",
     "http_client/trace-link",
     "dep:opentelemetry",
     "dep:opentelemetry-http",

@@ -290,6 +290,7 @@ type = "{mode}"
             app.update(|ctx| {
                 assert!(!ctx.has_singleton_model::<crate::auth::auth_manager::AuthManager>());
                 assert!(!ctx.has_singleton_model::<::ai::api_keys::ApiKeyManager>());
+                #[cfg(feature = "warp_managed_secrets")]
                 assert!(!ctx.has_singleton_model::<warp_managed_secrets::ManagedSecretManager>());
                 assert!(!ctx.has_singleton_model::<warp_server_client::iap::IapManager>());
                 assert!(

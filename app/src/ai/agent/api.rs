@@ -28,9 +28,11 @@ use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 
+#[cfg(feature = "mcp_server")]
+use super::MCPContext;
 #[cfg(native_mcp)]
 use super::MCPServer;
-use super::{AIAgentInput, MCPContext, RequestMetadata, ServerOutputId};
+use super::{AIAgentInput, RequestMetadata, ServerOutputId};
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestInput, SessionContext};
@@ -144,6 +146,7 @@ pub struct RequestParams {
     pub is_memory_enabled: bool,
     pub warp_drive_context_enabled: bool,
     pub context_window_limit: Option<u32>,
+    #[cfg(feature = "mcp_server")]
     pub mcp_context: Option<MCPContext>,
     pub planning_enabled: bool,
     #[cfg(feature = "agent_mode")]
@@ -226,6 +229,7 @@ impl RequestParams {
             is_memory_enabled: false,
             warp_drive_context_enabled: false,
             context_window_limit: None,
+            #[cfg(feature = "mcp_server")]
             mcp_context: None,
             planning_enabled: false,
             #[cfg(feature = "agent_mode")]
@@ -261,7 +265,7 @@ impl RequestParams {
         let is_memory_enabled = ai_settings.is_memory_enabled(app);
         let warp_drive_context_enabled = ai_settings.is_warp_drive_context_enabled(app);
 
-        #[cfg(not(native_mcp))]
+        #[cfg(all(feature = "mcp_server", not(native_mcp)))]
         let mcp_context = None;
         #[cfg(native_mcp)]
         // Build MCP context - either grouped by server or flat lists based on feature flag
@@ -343,9 +347,9 @@ impl RequestParams {
         let member_byo_credentials_allowed = user_workspaces.are_member_byo_keys_allowed(scope);
         let is_byo_enabled =
             user_workspaces.is_byo_api_key_enabled(app) && member_byo_credentials_allowed;
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(geap_credentials)]
         let geap_binding = crate::ai::geap_credentials::current_geap_policy(app).mint_binding();
-        #[cfg(target_family = "wasm")]
+        #[cfg(not(geap_credentials))]
         let geap_binding: Option<::ai::api_keys::GeapMintBinding> = None;
         let api_keys = api_key_manager.api_keys_for_request(
             is_byo_enabled,
@@ -426,6 +430,7 @@ impl RequestParams {
             computer_use_model: request_input.computer_use_model_id.clone(),
             is_memory_enabled,
             warp_drive_context_enabled,
+            #[cfg(feature = "mcp_server")]
             mcp_context,
             planning_enabled: true,
             #[cfg(feature = "agent_mode")]

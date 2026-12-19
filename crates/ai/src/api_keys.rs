@@ -245,7 +245,7 @@ pub struct ApiKeyManager {
     /// Whether background refresh of `grok_tokens` is currently allowed.
     /// Mirrors the BYO API key policy, which lives in the app layer; wired in
     /// via `ApiKeyManager::set_grok_refresh_allowed` (`crate::grok_subscription`).
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
     pub(crate) grok_refresh_allowed: bool,
     /// Coordinates Grok token refreshes so only one runs at a time (shared by
     /// the proactive refresh timer and the request-time blocking refresh in
@@ -253,7 +253,7 @@ pub struct ApiKeyManager {
     /// vector holds the completion senders for any requests waiting on it (it
     /// may be empty for a proactive refresh with no waiters). `None` means no
     /// refresh is running. Always cleared when the refresh finishes.
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
     pub(crate) grok_refresh_waiters: Option<Vec<oneshot::Sender<GrokRefreshOutcome>>>,
     /// Coordinates request-time GEAP refreshes. Installed by the mint kickoff
     /// itself (see `install_geap_refresh_waiter`) immediately before the state
@@ -328,9 +328,9 @@ impl ApiKeyManager {
         Self {
             keys,
             grok_tokens,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
             grok_refresh_allowed: false,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
             grok_refresh_waiters: None,
             #[cfg(not(target_family = "wasm"))]
             geap_refresh_waiters: None,

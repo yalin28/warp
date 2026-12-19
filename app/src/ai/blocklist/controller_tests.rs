@@ -1,13 +1,16 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+#[cfg(geap_credentials)]
 use std::time::SystemTime;
 
+#[cfg(geap_credentials)]
 use ai::api_keys::{
     ApiKeyManager, AwsCredentials, AwsCredentialsState, CustomEndpointParams, GeapCredentials,
     GeapCredentialsState,
 };
 use chrono::Local;
 use uuid::Uuid;
+#[cfg(geap_credentials)]
 use warp_core::features::FeatureFlag;
 use warp_multi_agent_api::response_event;
 use warpui::{App, SingletonEntity, ViewHandle};
@@ -24,8 +27,11 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIHistoryModel, PendingAttachment, PendingFile, RequestInput,
     ResponseStream, ResponseStreamId,
 };
+#[cfg(geap_credentials)]
 use crate::ai::geap_credentials::{GeapPolicy, current_geap_policy};
-use crate::ai::llms::{LLMId, LLMModelHost, LLMProvider};
+use crate::ai::llms::LLMId;
+#[cfg(geap_credentials)]
+use crate::ai::llms::{LLMModelHost, LLMProvider};
 use crate::server::ids::ServerId;
 use crate::terminal::TerminalView;
 use crate::test_util::terminal::{
@@ -33,14 +39,18 @@ use crate::test_util::terminal::{
 };
 use crate::workspaces::team::{Team, TeamVisibility};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
+use crate::workspaces::workspace::Workspace;
+#[cfg(geap_credentials)]
 use crate::workspaces::workspace::{
     ByoApiKeyPolicy, ByoEndpointPolicy, HostEnablementSetting, LlmHostSettings,
-    ManagedByokByoePolicy, TeamByoSettings, Workspace,
+    ManagedByokByoePolicy, TeamByoSettings,
 };
 
 /// A workload identity provider resource name shaped like a real one, used only to satisfy
 /// [`current_geap_policy`]'s non-empty-audience check.
+#[cfg(geap_credentials)]
 const GEAP_TEST_AUDIENCE: &str = "//iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/warp-pool/providers/warp-provider";
+#[cfg(geap_credentials)]
 const GEAP_TEST_SA_EMAIL: &str = "warp-geap@test-project.iam.gserviceaccount.com";
 
 fn new_ambient_agent_task_id() -> AmbientAgentTaskId {
@@ -639,6 +649,7 @@ fn team_context_has_no_team_when_the_window_has_none() {
 /// (`byo_api_key_policy`/`byo_endpoint_policy`/`managed_byok_byoe_policy`) is workspace-owned,
 /// not team-owned (see [`UserWorkspaces::is_managed_byok_byoe_enabled`]), so it is set on the
 /// workspace by the caller instead of here.
+#[cfg(geap_credentials)]
 fn two_teams_of_opposing_byo_policy() -> (Team, Team) {
     let mut team_a = team_for_test(123, "team-a");
     team_a.settings.team_byo = Some(TeamByoSettings {
@@ -665,6 +676,7 @@ fn two_teams_of_opposing_byo_policy() -> (Team, Team) {
 /// endpoints are included or stripped by the requesting window's own team, while org-level
 /// (AWS Bedrock, GEAP) credentials survive either team's policy.
 #[test]
+#[cfg(geap_credentials)]
 fn passive_suggestions_request_params_scope_member_byo_credentials_by_the_windows_team() {
     App::test((), |mut app| async move {
         let _geap_flag = FeatureFlag::GeminiEnterprise.override_enabled(true);

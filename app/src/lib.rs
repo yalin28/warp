@@ -173,7 +173,7 @@ use watcher::HomeDirectoryWatcher;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 #[cfg(all(feature = "agent_mode", not(target_family = "wasm")))]
 use crate::ai::aws_credentials::AwsCredentialRefresher as _;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(geap_credentials)]
 use crate::ai::geap_credentials::GeapCredentialRefresher as _;
 use crate::ai::mcp::{FileBasedMCPManager, FileMCPWatcher};
 use crate::uri::web_intent_parser::maybe_rewrite_web_url_to_intent;
@@ -218,6 +218,7 @@ use warp_errors::{report_error, report_if_error};
 #[cfg(feature = "local_fs")]
 use warp_files::FileModel;
 use warp_logging::{LogDestination, LogFrontend};
+#[cfg(feature = "warp_managed_secrets")]
 use warp_managed_secrets::ManagedSecretManager;
 use warp_server_client::iap::{IapManager, IapManagerEvent, IapState, ManagedIapMint};
 use warp_server_client::network_logging::NetworkLogModel;
@@ -1666,7 +1667,7 @@ pub(crate) fn initialize_app(
             manager.subscribe_to_settings_changes(ctx);
             // Gemini Enterprise (GEAP) credential refresh triggers: workspace
             // settings saves / team changes and the member's enablement toggle.
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(geap_credentials)]
             if FeatureFlag::GeminiEnterprise.is_enabled() {
                 manager.subscribe_to_geap_settings_changes(ctx);
             }
@@ -1675,7 +1676,10 @@ pub(crate) fn initialize_app(
             // here. The initial value resumes proactive refresh of any tokens
             // restored from secure storage; TeamsChanged keeps the policy aligned
             // as team data loads or the workspace changes.
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(
+                not(target_family = "wasm"),
+                any(feature = "agent_mode", feature = "tui", feature = "supergrok")
+            ))]
             if FeatureFlag::SuperGrok.is_enabled() {
                 use crate::workspaces::user_workspaces::UserWorkspacesEvent;
                 ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |manager, _, event, ctx| {
@@ -1746,6 +1750,7 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| RecordingController::new());
     ctx.add_singleton_model(|_| NetworkLogPaneManager::default());
     ctx.add_singleton_model(|_| pricing::PricingInfoModel::new());
+    #[cfg(feature = "warp_managed_secrets")]
     if !warp_lite::is_active() {
         ctx.add_singleton_model(|ctx| {
             // Not using the *Provider types isn't ideal, but it's worth it for the ability to move managed secrets to a separate crate.

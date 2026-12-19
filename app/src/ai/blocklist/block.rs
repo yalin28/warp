@@ -3671,7 +3671,7 @@ impl AIBlock {
         let view = ctx.add_typed_action_view(GeminiEnterpriseCredentialsErrorView::new);
         ctx.subscribe_to_view(&view, |_me, _view, event, ctx| match event {
             GeminiEnterpriseCredentialsErrorEvent::RefreshCredentials => {
-                #[cfg(not(target_family = "wasm"))]
+                #[cfg(geap_credentials)]
                 {
                     use ai::api_keys::ApiKeyManager;
 
@@ -3681,7 +3681,7 @@ impl AIBlock {
                 }
             }
             GeminiEnterpriseCredentialsErrorEvent::OpenSettings => {
-                #[cfg(target_family = "wasm")]
+                #[cfg(not(geap_credentials))]
                 let _ = ctx;
             }
         });

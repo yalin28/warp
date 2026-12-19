@@ -7,8 +7,10 @@ use warp_cli::agent::Harness;
 use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warp_errors::report_error;
+#[cfg(feature = "warp_managed_secrets")]
+use warp_managed_secrets::ManagedSecretManager;
+use warp_managed_secrets::ManagedSecretValue;
 use warp_managed_secrets::client::SecretOwner;
-use warp_managed_secrets::{ManagedSecretManager, ManagedSecretValue};
 use warpui::{Entity, ModelContext, RequestState, SingletonEntity};
 
 use crate::ai::harness_display;
@@ -267,8 +269,18 @@ impl HarnessAvailabilityModel {
         owner: SecretOwner,
         ctx: &mut ModelContext<Self>,
     ) {
-        let manager = ManagedSecretManager::handle(ctx);
-        let create_future = manager.as_ref(ctx).create_secret(owner, name, value, None);
+        #[cfg(feature = "warp_managed_secrets")]
+        let create_future = {
+            let manager = ManagedSecretManager::handle(ctx);
+            manager.as_ref(ctx).create_secret(owner, name, value, None)
+        };
+        #[cfg(not(feature = "warp_managed_secrets"))]
+        let create_future = {
+            drop((name, value, owner));
+            std::future::ready(Err::<warp_graphql::managed_secrets::ManagedSecret, _>(
+                anyhow::anyhow!("Managed secrets are unavailable in this build"),
+            ))
+        };
         ctx.spawn(create_future, move |me, result, ctx| match result {
             Ok(secret) => {
                 let entry = AuthSecretEntry {
@@ -304,10 +316,17 @@ impl HarnessAvailabilityModel {
         owner: SecretOwner,
         ctx: &mut ModelContext<Self>,
     ) {
-        let manager = ManagedSecretManager::handle(ctx);
-        let delete_future = manager
-            .as_ref(ctx)
-            .delete_secret(owner.clone(), name.clone());
+        #[cfg(feature = "warp_managed_secrets")]
+        let delete_future = {
+            let manager = ManagedSecretManager::handle(ctx);
+            manager
+                .as_ref(ctx)
+                .delete_secret(owner.clone(), name.clone())
+        };
+        #[cfg(not(feature = "warp_managed_secrets"))]
+        let delete_future = std::future::ready(Err(anyhow::anyhow!(
+            "Managed secrets are unavailable in this build"
+        )));
         ctx.spawn(delete_future, move |me, result, ctx| match result {
             Ok(()) => {
                 if let Some(AuthSecretFetchState::Loaded(entries)) =

@@ -4,7 +4,14 @@
 
 目标是打开应用就能在本地工作。窗口布局参考 Rex 的 Mac 客户端，输入、补全、命令块和历史沿用 Warp。断网、没有账户、只有本机 Shell 时，这些功能都要完整可用。
 
-**当前进度（2026-12-19）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。P5.3 已移除 Lite 的 Drive 同步与共享会话服务。P5.4 已停用 Lite 的认证、团队服务和生产服务配置。P6 已清理首批编辑器残留、macOS 分类器特性和技能资源。P6.2 已拆出多 Agent 请求、AWS 凭据、云端追踪和 MCP 运行库，后续继续拆分共享模块。P2.4 的参考图复核和人工验收项保留在下方。
+**当前进度（2026-12-19）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。P5.3 已移除 Lite 的 Drive 同步与共享会话服务。P5.4 已停用 Lite 的认证、团队服务和生产服务配置。P6 已清理首批编辑器残留、macOS 分类器特性和技能资源。P6.2 已拆出多 Agent 请求、AWS 凭据、云端追踪和 MCP 运行库，并将旧消息读取与 MCP SDK、托管密钥管理器及部分凭据刷新逻辑分离。P2.4 的参考图复核和人工验收项保留在下方。
+
+### 第二十二轮 · 历史消息与服务实现分离
+
+- **依赖对比**　沿用第二十一轮的 macOS Apple Silicon 统计口径，Lite 从 894 降至 848 个包，增加 `release_bundle,extern_plist` 后仍为 848。完整版 GUI 保持 946 个包。[依赖检查](script/test_warp_lite_dependencies)增加了对 `rmcp`、Grok OAuth、托管密钥管理器、Tink 和 HPKE 的检查。
+- **MCP 历史**　[共享结果类型](crates/ai/src/agent/action_result/mcp.rs)在 Lite 直接保留协议中的工具输出与资源内容。[回归测试](crates/ai/src/agent/action_result/convert_tests.rs)验证 JSON 展示、图片和二进制资源往返。仅启用 `agent_mode` 不再引入 `rmcp`，`mcp_server` 负责启用 SDK 和服务。
+- **AI 和云端凭据**　Lite 不编译 Grok OAuth、Gemini Enterprise 凭据刷新、托管密钥上传及 GCP 凭据准备。[托管密钥共享层](crates/managed_secrets/src/lib.rs)保留客户端接口、密钥值和身份接口，管理器由 `manager` 特性引入。完整版、TUI 和密钥 WASM 包显式保留所需能力。
+- **仍需拆分**　`ai` 与 `warp_multi_agent_api` 仍用于输入、历史和持久化。云对象、本地存储和共享窗口仍引用 `cloud_object_*`、`warp_server_auth`、`warp_server_client`，认证和表单仍引用 `warp_managed_secrets` 的接口及数据类型。包数量不代表应用包体积或启动耗时。
 
 ### 第二十一轮 · Lite 编译依赖
 
@@ -306,7 +313,7 @@ WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS=1 WARP_INTEGRATION_TEST_ARTIFACTS_D
 ## P6　清到源码、依赖树和应用包
 
 - [ ] **P6.1 源码。** 使用 `rg` 从已删功能的 action、事件、类型名、设置键和 URI 反查。清理无调用模块、空实现、只剩测试的桩、遗留翻译、过期注释和为绕过检查添加的 lint 豁免。检查 [notebooks](app/src/notebooks/) 和 [code](app/src/code/) 中仍被输入、富文本、项目树使用的部分，先拆出共享逻辑再删专用代码。
-- [ ] **P6.2 依赖。** [app/Cargo.toml](app/Cargo.toml) 已定义 Lite 本地特性，首批依赖对比见第二十一轮。继续按消费者拆分 `ai`、`cloud_object_*`、`warp_server_*` 和托管密钥，核对工作区成员、构建脚本及 Cargo.lock。保留本地补全签名、Shell 集成和运行时 Metal 回退。
+- [ ] **P6.2 依赖。** [app/Cargo.toml](app/Cargo.toml) 已定义 Lite 本地特性，依赖对比见第二十一、二十二轮。继续按消费者拆分 `ai`、`cloud_object_*`、`warp_server_*` 和托管密钥，核对工作区成员、构建脚本及 Cargo.lock。保留本地补全签名、Shell 集成和运行时 Metal 回退。
 - [ ] **P6.3 资源。** 已有 Debug 包的 `Contents/Resources/bundled` 内可见 `skills/claude-api`、`skills/oz-platform`、`skills/add-mcp-server` 和 `mcp_skills/figma`。从 [资源准备脚本](script/prepare_bundled_resources) 和嵌入清单去掉来源，核查引导素材、模型权重、旧图标、模板、框架及 CLI 包装脚本。用新输出目录重新打包，不能只手动清理旧包。
 - [ ] **P6.4 共享目标。** 核对 `crates/warp_tui`、集成测试和其他二进制的依赖。仓库内确有其他目标使用的代码应归属使用方并退出 Lite 构建图；全仓无消费者的实现、crate、测试夹具和资源直接删除。旧数据解码仅保留必要字段及兼容测试，不能为读取旧字段保留整套服务。
 - [ ] **P6.5 对账。** 每个删除项记录“名称｜原消费者｜剩余引用及原因｜依赖路径｜包内文件｜运行证据”。完成时无未解释引用，无 Lite 专属死分支，无已移除服务的可执行实现、专属依赖和资源。旧迁移、迁移测试、共享协议及历史文档的合法命中逐项注明，不用全仓关键词数量代替验收。

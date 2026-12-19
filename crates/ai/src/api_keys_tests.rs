@@ -115,9 +115,9 @@ fn make_manager_with_grok(keys: ApiKeys, grok_tokens: Option<GrokTokens>) -> Api
     ApiKeyManager {
         keys,
         grok_tokens,
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
         grok_refresh_allowed: false,
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
         grok_refresh_waiters: None,
         #[cfg(not(target_family = "wasm"))]
         geap_refresh_waiters: None,
@@ -909,7 +909,7 @@ fn geap_mint_failure_cooldown_suppresses_the_blocking_wait() {
 
 // ── grok expiry + blocking-refresh eligibility ──────────────────
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 fn expired_grok_tokens() -> GrokTokens {
     // Already past hard expiry, with a refresh token available.
     GrokTokens {
@@ -936,7 +936,7 @@ fn grok_is_expired_semantics() {
     assert!(!grok_tokens("tok", None).is_expired());
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 #[test]
 fn grok_expired_refresh_token_returns_token_when_expired() {
     let mgr = make_manager_with_grok(ApiKeys::default(), Some(expired_grok_tokens()));
@@ -946,14 +946,14 @@ fn grok_expired_refresh_token_returns_token_when_expired() {
     );
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 #[test]
 fn grok_expired_refresh_token_none_when_byo_disabled() {
     let mgr = make_manager_with_grok(ApiKeys::default(), Some(expired_grok_tokens()));
     assert_eq!(mgr.grok_expired_refresh_token(false), None);
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 #[test]
 fn grok_expired_refresh_token_none_when_near_expiry_but_valid() {
     // Within the proactive lead window but not yet expired: the background timer
@@ -962,14 +962,14 @@ fn grok_expired_refresh_token_none_when_near_expiry_but_valid() {
     assert_eq!(mgr.grok_expired_refresh_token(true), None);
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 #[test]
 fn grok_expired_refresh_token_none_when_no_tokens() {
     let mgr = make_manager_with_grok(ApiKeys::default(), None);
     assert_eq!(mgr.grok_expired_refresh_token(true), None);
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 #[test]
 fn grok_expired_refresh_token_none_when_no_refresh_token() {
     let mut tokens = expired_grok_tokens();
@@ -978,7 +978,7 @@ fn grok_expired_refresh_token_none_when_no_refresh_token() {
     assert_eq!(mgr.grok_expired_refresh_token(true), None);
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 #[test]
 fn grok_expired_refresh_token_none_when_no_expiry() {
     // A token with no known expiry is never considered expired.
@@ -986,7 +986,7 @@ fn grok_expired_refresh_token_none_when_no_expiry() {
     assert_eq!(mgr.grok_expired_refresh_token(true), None);
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "grok_subscription", not(target_family = "wasm")))]
 #[test]
 fn grok_expired_refresh_token_ignores_in_flight_refresh() {
     // Eligibility is independent of whether a refresh is already running: a

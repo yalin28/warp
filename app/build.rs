@@ -21,6 +21,7 @@ fn main() -> Result<()> {
     cfg_aliases! {
         linux_or_windows: { any(target_os = "linux", windows) },
         enable_crash_recovery: { linux_or_windows },
+        geap_credentials: { all(not(target_family = "wasm"), feature = "warp_managed_secrets") },
         native_mcp: { all(not(target_family = "wasm"), feature = "mcp_server") },
         cloud_tracing: { all(not(target_family = "wasm"), feature = "cloud_mode") },
     }
