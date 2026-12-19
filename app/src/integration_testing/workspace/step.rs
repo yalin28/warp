@@ -191,12 +191,22 @@ pub fn check_lite_local_entries() -> TestStep {
     };
     use crate::ai::restored_conversations::RestoredAgentConversations;
     use crate::channel::ChannelState;
+    use crate::cloud_object::model::actions::ObjectActions;
+    use crate::cloud_object::model::persistence::CloudModel;
+    use crate::env_vars::manager::EnvVarCollectionManager;
+    use crate::notebooks::manager::NotebookManager;
     use crate::palette::PaletteMode;
+    use crate::server::cloud_objects::listener::Listener;
+    use crate::server::cloud_objects::update_manager::UpdateManager;
     use crate::server::experiments::ServerExperiments;
+    use crate::server::sync_queue::SyncQueue;
     use crate::server::telemetry::{PaletteSource, TelemetryCollector};
     use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
+    use crate::terminal::shared_session::manager::Manager as SharedSessionManager;
+    use crate::terminal::shared_session::permissions_manager::SessionPermissionsManager;
     use crate::terminal::view::inline_banner::ByoLlmAuthBannerSessionState;
     use crate::user_config::{load_launch_configs, load_tab_configs};
+    use crate::workflows::manager::WorkflowManager;
     use crate::workspace::WorkspaceAction;
 
     TestStep::new("Reject nonlocal links, bindings and mixed layouts").with_action(
@@ -278,9 +288,39 @@ type = "{mode}"
             assert_eq!(tabs[0].name, "terminal");
 
             app.update(|ctx| {
+                assert!(!ctx.has_singleton_model::<crate::auth::auth_manager::AuthManager>());
+                assert!(!ctx.has_singleton_model::<::ai::api_keys::ApiKeyManager>());
+                assert!(!ctx.has_singleton_model::<warp_managed_secrets::ManagedSecretManager>());
+                assert!(!ctx.has_singleton_model::<warp_server_client::iap::IapManager>());
+                assert!(
+                    !ctx.has_singleton_model::<crate::workspaces::team_tester::TeamTesterStatus>()
+                );
+                assert!(
+                    !ctx.has_singleton_model::<crate::workspaces::user_profiles::UserProfiles>()
+                );
+                assert!(!ctx.has_singleton_model::<http_server::HttpServer>());
+                let state = crate::auth::AuthStateProvider::as_ref(ctx).get();
+                assert!(!state.is_logged_in() && state.credentials().is_none());
+                let workspaces = crate::workspaces::user_workspaces::UserWorkspaces::as_ref(ctx);
+                assert!(workspaces.current_workspace().is_none() && !workspaces.has_teams());
+                assert!(
+                    !crate::server::server_api::ServerApiProvider::as_ref(ctx)
+                        .get()
+                        .has_transport()
+                );
                 assert!(!ctx.has_singleton_model::<TelemetryCollector>());
                 assert!(!ctx.has_singleton_model::<TelemetryContextModel>());
                 assert!(!ctx.has_singleton_model::<ServerExperiments>());
+                assert!(!ctx.has_singleton_model::<CloudModel>());
+                assert!(!ctx.has_singleton_model::<ObjectActions>());
+                assert!(!ctx.has_singleton_model::<SyncQueue>());
+                assert!(!ctx.has_singleton_model::<UpdateManager>());
+                assert!(!ctx.has_singleton_model::<Listener>());
+                assert!(!ctx.has_singleton_model::<NotebookManager>());
+                assert!(!ctx.has_singleton_model::<WorkflowManager>());
+                assert!(!ctx.has_singleton_model::<EnvVarCollectionManager>());
+                assert!(!ctx.has_singleton_model::<SharedSessionManager>());
+                assert!(!ctx.has_singleton_model::<SessionPermissionsManager>());
                 assert!(!ctx.has_singleton_model::<AgentConversationsModel>());
                 assert!(!ctx.has_singleton_model::<ActiveAgentViewsModel>());
                 assert!(!ctx.has_singleton_model::<AIDocumentModel>());
@@ -347,6 +387,8 @@ type = "{mode}"
                     }
                     workspace.handle_action(&WorkspaceAction::ToggleConversationListView, ctx);
                     workspace.handle_action(&WorkspaceAction::ToggleWarpDrive, ctx);
+                    workspace.handle_action(&WorkspaceAction::ExportAllWarpDriveObjects, ctx);
+                    workspace.handle_action(&WorkspaceAction::OpenShareSessionModal(0), ctx);
                     assert_eq!(workspace.is_left_panel_open(ctx), was_open);
                 });
             });

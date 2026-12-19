@@ -31,7 +31,6 @@ use crate::ai::mcp::file_based_manager::FileBasedMCPManagerEvent;
 use crate::ai::mcp::parsing::resolve_json;
 use crate::ai::mcp::templatable::CloudTemplatableMCPServer;
 use crate::ai::mcp::templatable_installation::VariableValue;
-use crate::ai::mcp::templatable_manager::FigmaMcpStatus;
 use crate::ai::mcp::{
     CloudMCPServer, FileBasedMCPManager, MCPGalleryManager, MCPServer, MCPServerExt,
     ParsedTemplatableMCPServerResult, StaticEnvVar, TemplatableMCPServer,
@@ -106,20 +105,7 @@ enum LegacyToTemplatableMCPConversionError {
     InstallationFailed,
 }
 
-/// An MCP server integration that Warp ships with bundled skills for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum McpIntegration {
-    Figma,
-}
-
 impl TemplatableMCPServerManager {
-    /// Returns `true` if the given MCP integration is currently running.
-    pub fn is_mcp_server_running(&self, integration: McpIntegration) -> bool {
-        match integration {
-            McpIntegration::Figma => self.get_figma_mcp_status() == FigmaMcpStatus::Running,
-        }
-    }
-
     /// Handles an incoming OAuth callback URL.
     ///
     /// Routes the callback to the correct in-flight OAuth flow using the `state` query

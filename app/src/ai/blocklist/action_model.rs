@@ -25,6 +25,8 @@ use std::sync::Arc;
 
 use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
 use chrono::Local;
+#[cfg(native_mcp)]
+pub(crate) use execute::coerce_integer_args;
 pub use execute::{
     EditAcceptAndContinueClickedEvent, EditAcceptClickedEvent, EditResolvedEvent, EditStats,
     NewConversationDecision, PromptSuggestionExecutor, ReadFileContextResult,
@@ -32,9 +34,7 @@ pub use execute::{
     ShellCommandExecutor, ShellCommandExecutorEvent, StartAgentExecutor, StartAgentExecutorEvent,
     StartAgentOutcome, StartAgentRequest, StartAgentRequestId, read_local_file_context,
 };
-pub(crate) use execute::{
-    FileReadResult, MalformedFinalLineProxyEvent, apply_edits, coerce_integer_args,
-};
+pub(crate) use execute::{FileReadResult, MalformedFinalLineProxyEvent, apply_edits};
 use futures::future::{BoxFuture, join_all};
 use itertools::Itertools;
 use parking_lot::FairMutex;

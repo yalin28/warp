@@ -259,7 +259,7 @@ pub fn init(app: &mut AppContext) {
     );
     app.add_action("root_view:toggle_fullscreen", RootView::toggle_fullscreen);
 
-    if FeatureFlag::ViewingSharedSessions.is_enabled() {
+    if !crate::warp_lite::is_active() && FeatureFlag::ViewingSharedSessions.is_enabled() {
         app.add_global_action(
             "root_view:join_shared_session",
             open_shared_session_as_viewer,
@@ -337,14 +337,16 @@ pub fn init(app: &mut AppContext) {
         RootView::open_mcp_settings_in_existing_window,
     );
 
-    app.add_global_action(
-        "root_view:open_codex_in_new_window",
-        open_codex_in_new_window,
-    );
-    app.add_action(
-        "root_view:open_codex_in_existing_window",
-        RootView::open_codex_in_existing_window,
-    );
+    if !crate::warp_lite::is_active() {
+        app.add_global_action(
+            "root_view:open_codex_in_new_window",
+            open_codex_in_new_window,
+        );
+        app.add_action(
+            "root_view:open_codex_in_existing_window",
+            RootView::open_codex_in_existing_window,
+        );
+    }
 
     app.add_global_action(
         "root_view:open_linear_issue_work_in_new_window",
@@ -1846,6 +1848,9 @@ impl RootView {
     /// Shows the user the settings view of their newly joined team
     /// within the app.
     pub fn handle_team_intent_link_action(&mut self, _: &(), ctx: &mut ViewContext<Self>) -> bool {
+        if crate::warp_lite::is_active() {
+            return false;
+        }
         // Force-open warp drive.
         let window_id = ctx.window_id();
         {

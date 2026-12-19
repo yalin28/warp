@@ -114,6 +114,7 @@ impl MCPGalleryManager {
         gallery_manager
     }
 
+    #[cfg(native_mcp)]
     pub fn get_gallery(&self) -> Vec<GalleryMCPServer> {
         self.gallery_items.values().cloned().collect()
     }

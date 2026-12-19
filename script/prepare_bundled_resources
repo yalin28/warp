@@ -16,6 +16,8 @@
 #                           stable). Used to include channel-gated skills.
 #
 # Environment variables:
+#   SKIP_BUNDLED_SKILLS: Set to "1" for the Lite desktop app. Other OSS
+#                        binaries still use bundled Agent and MCP skills.
 #   SKIP_SETTINGS_SCHEMA: Set to "1" to skip generating the JSON settings
 #                         schema. By default the schema is always generated
 #                         so that production bundles never accidentally omit it.
@@ -53,7 +55,17 @@ mkdir -p "$DEST_DIR"
 if [ -d "$RESOURCES_SRC/bundled" ]; then
   echo "Copying bundled resources to $DEST_DIR/bundled"
   rm -rf "$DEST_DIR/bundled"
-  cp -R "$RESOURCES_SRC/bundled" "$DEST_DIR/bundled"
+  if [[ "${SKIP_BUNDLED_SKILLS:-}" == 1 ]]; then
+    mkdir -p "$DEST_DIR/bundled"
+    for resource in "$RESOURCES_SRC/bundled/"*; do
+      case "${resource##*/}" in
+        skills|mcp_skills) continue ;;
+      esac
+      cp -R "$resource" "$DEST_DIR/bundled/"
+    done
+  else
+    cp -R "$RESOURCES_SRC/bundled" "$DEST_DIR/bundled"
+  fi
 else
   echo "Warning: No bundled directory found at $RESOURCES_SRC/bundled" >&2
 fi
@@ -71,7 +83,7 @@ fi
 GATED_SRC="$REPO_ROOT/resources/channel-gated-skills"
 DEST_SKILLS="$DEST_DIR/bundled/skills"
 
-if [ -n "$CHANNEL" ] && [ -d "$GATED_SRC" ]; then
+if [[ "${SKIP_BUNDLED_SKILLS:-}" != 1 && -n "$CHANNEL" && -d "$GATED_SRC" ]]; then
   echo "Copying channel-gated skills for channel '$CHANNEL'..."
   "$SCRIPT_DIR/copy_conditional_skills" \
     "$CHANNEL" \
@@ -90,11 +102,13 @@ ADDITIONAL_LICENSES=(
     "Hack Font|MIT|app/assets/bundled/fonts/hack/LICENSE.md"
     "Roboto Font|SIL Open Font License|app/assets/bundled/fonts/roboto/LICENSE.txt"
     "bash-preexec|MIT|app/assets/bundled/bootstrap/bash-preexec-LICENSE.md"
-    "Claude API Skill|Apache-2.0|resources/bundled/skills/claude-api/LICENSE.txt"
     "rudder-sdk-rust|MIT|app/src/server/telemetry/LICENSE-RUDDER-SDK-RUST.txt"
     "Windows Terminal|MIT|app/assets/windows/LICENSE-WINDOWS-TERMINAL"
     "GitHub Desktop|MIT|app/src/code_review/GITHUB-DESKTOP-LICENSE"
 )
+if [[ "${SKIP_BUNDLED_SKILLS:-}" != 1 ]]; then
+  ADDITIONAL_LICENSES+=("Claude API Skill|Apache-2.0|resources/bundled/skills/claude-api/LICENSE.txt")
+fi
 
 # Build the third-party licenses file unless the NO_LICENSES envvar is set.
 if [ -z "$NO_LICENSES" ]; then

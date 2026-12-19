@@ -13,8 +13,17 @@ fn main() -> Result<()> {
         ChannelConfig {
             app_id: AppId::new("dev", "warp", "WarpOss"),
             logfile_name: "warp-oss.log".into(),
-            server_config: WarpServerConfig::production(),
-            oz_config: OzConfig::production(),
+            server_config: WarpServerConfig {
+                server_root_url: "warp-local://disabled".into(),
+                rtc_server_url: "warp-local://disabled".into(),
+                session_sharing_server_url: None,
+                firebase_auth_api_key: "".into(),
+                iap_config: None,
+            },
+            oz_config: OzConfig {
+                oz_root_url: "warp-local://disabled".into(),
+                workload_audience_url: None,
+            },
             telemetry_config: None,
             crash_reporting_config: None,
             autoupdate_config: None,

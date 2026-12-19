@@ -440,7 +440,8 @@ pub fn test_history_command_is_linked_to_local_workflow() -> Builder {
         )
         .with_step(
             new_step_with_default_assertions("Loads history from sqlite")
-                .with_keystrokes(&["up", "enter"])
+                .with_event_fn(next_history_result)
+                .with_keystrokes(&["enter"])
                 .add_named_assertion(
                     "Input contains selected history command",
                     assert_input_editor_contents(0, r#"[[ -n "foo" ]]"#),

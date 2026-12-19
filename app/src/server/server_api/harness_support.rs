@@ -67,7 +67,7 @@ impl ServerApi {
 
         let url = format!("{}/api/v1/{}", crate::ChannelState::server_root_url(), path);
 
-        let mut request = self.base_client.http_client().post(&url).json(body);
+        let mut request = self.http_client().post(&url).json(body);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }

@@ -8,6 +8,8 @@ fn lite_startup_skips_both_persisted_and_pending_credentials() {
             args: Default::default(),
             api_key,
         };
+        assert!(!app.should_start_local_http_server());
+        assert!(!app.supports_indexing());
         assert!(matches!(
             app.auth_initialization(),
             AuthInitialization::Local

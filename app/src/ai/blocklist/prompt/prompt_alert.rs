@@ -84,7 +84,6 @@ impl PromptAlertView {
         let request_usage_model = AIRequestUsageModel::handle(ctx);
         let user_workspaces = UserWorkspaces::handle(ctx);
         let network_status = NetworkStatus::handle(ctx);
-        let api_key_manager = ApiKeyManager::handle(ctx);
 
         ctx.subscribe_to_model(&request_usage_model, |me, _, _, ctx| {
             me.state = Self::determine_state(ctx);
@@ -101,10 +100,12 @@ impl PromptAlertView {
             ctx.notify();
         });
 
-        ctx.subscribe_to_model(&api_key_manager, |me, _, _, ctx| {
-            me.state = Self::determine_state(ctx);
-            ctx.notify();
-        });
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |me, _, _, ctx| {
+                me.state = Self::determine_state(ctx);
+                ctx.notify();
+            });
+        }
 
         Self {
             view_handle: ctx.handle(),

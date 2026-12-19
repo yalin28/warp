@@ -1,8 +1,11 @@
 pub(crate) mod convert_conversation;
 mod convert_from;
+#[cfg(feature = "agent_mode")]
 mod convert_to;
+#[cfg(feature = "agent_mode")]
 mod r#impl;
 
+#[cfg(native_mcp)]
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -14,7 +17,9 @@ pub use convert_from::{
     MessageToAIAgentOutputMessageError, user_inputs_from_messages,
 };
 use futures_lite::Stream;
+#[cfg(feature = "agent_mode")]
 pub use r#impl::generate_multi_agent_output;
+#[cfg(native_mcp)]
 use mcp::TemplatableMCPServerInfo;
 use serde::Serialize;
 use warp_core::channel::{Channel, ChannelState};
@@ -23,16 +28,20 @@ use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 
-use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, ServerOutputId};
+#[cfg(native_mcp)]
+use super::MCPServer;
+use super::{AIAgentInput, MCPContext, RequestMetadata, ServerOutputId};
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestInput, SessionContext};
 use crate::ai::execution_profiles::AIExecutionProfileAppExt;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::LLMId;
+#[cfg(native_mcp)]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::server::server_api::AIApiError;
 use crate::settings::AISettings;
+#[cfg(feature = "agent_mode")]
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
@@ -137,6 +146,7 @@ pub struct RequestParams {
     pub context_window_limit: Option<u32>,
     pub mcp_context: Option<MCPContext>,
     pub planning_enabled: bool,
+    #[cfg(feature = "agent_mode")]
     should_redact_secrets: bool,
 
     /// Whether `scope`'s team allows members to use their own provider credentials.
@@ -179,6 +189,16 @@ pub type ResponseStream = Pin<Box<dyn Stream<Item = Event> + Send + 'static>>;
 #[cfg(target_family = "wasm")]
 pub type ResponseStream = Pin<Box<dyn Stream<Item = Event>>>;
 
+#[cfg(not(feature = "agent_mode"))]
+pub async fn generate_multi_agent_output(
+    _: Arc<crate::server::server_api::ServerApi>,
+    _: RequestParams,
+    _: crate::server::team_scope::RequestTeamScope,
+    _: futures::channel::oneshot::Receiver<()>,
+) -> Result<ResponseStream, ConvertToAPITypeError> {
+    Err(ConvertToAPITypeError::Unimplemented("Agent Mode".into()))
+}
+
 #[derive(Debug, Clone)]
 pub struct ConversationData {
     pub id: AIConversationId,
@@ -208,6 +228,7 @@ impl RequestParams {
             context_window_limit: None,
             mcp_context: None,
             planning_enabled: false,
+            #[cfg(feature = "agent_mode")]
             should_redact_secrets: false,
             member_byo_credentials_allowed: false,
             api_keys: None,
@@ -240,6 +261,9 @@ impl RequestParams {
         let is_memory_enabled = ai_settings.is_memory_enabled(app);
         let warp_drive_context_enabled = ai_settings.is_warp_drive_context_enabled(app);
 
+        #[cfg(not(native_mcp))]
+        let mcp_context = None;
+        #[cfg(native_mcp)]
         // Build MCP context - either grouped by server or flat lists based on feature flag
         let mcp_context = if FeatureFlag::MCPGroupedServerContext.is_enabled() {
             // Group MCP tools and resources by server
@@ -309,6 +333,7 @@ impl RequestParams {
             })
         };
 
+        #[cfg(feature = "agent_mode")]
         let should_redact_secrets = get_secret_obfuscation_mode(app).should_redact_secret();
 
         let user_workspaces = UserWorkspaces::as_ref(app);
@@ -403,6 +428,7 @@ impl RequestParams {
             warp_drive_context_enabled,
             mcp_context,
             planning_enabled: true,
+            #[cfg(feature = "agent_mode")]
             should_redact_secrets,
             member_byo_credentials_allowed,
             api_keys,

@@ -922,7 +922,7 @@ pub struct Workspace {
     ctrl_tab_palette: ViewHandle<CommandPalette>,
     mouse_states: WorkspaceMouseStates,
     settings_pane: ViewHandle<SettingsView>,
-    import_modal: ViewHandle<ImportModal>,
+    import_modal: Option<ViewHandle<ImportModal>>,
     theme_chooser_view: ViewHandle<ThemeChooser>,
     previous_theme: Option<ThemeKind>,
     pub(crate) current_workspace_state: WorkspaceState,
@@ -943,7 +943,7 @@ pub struct Workspace {
     command_search_view: ViewHandle<CommandSearchView>,
     settings_file_error: Option<crate::settings::SettingsFileError>,
     settings_error_banner_dismissed: bool,
-    workflow_modal: ViewHandle<WorkflowModal>,
+    workflow_modal: Option<ViewHandle<WorkflowModal>>,
     prompt_editor_modal: ViewHandle<PromptEditorModal>,
     agent_toolbar_editor_modal: ViewHandle<AgentToolbarEditorModal>,
     header_toolbar_editor_modal: ViewHandle<HeaderToolbarEditorModal>,
@@ -2337,8 +2337,10 @@ impl Workspace {
             me.handle_palette_event(event, ctx);
         });
 
-        let auth_manager = AuthManager::handle(ctx);
-        ctx.subscribe_to_model(&auth_manager, Self::handle_auth_manager_event);
+        if !crate::warp_lite::is_active() {
+            let auth_manager = AuthManager::handle(ctx);
+            ctx.subscribe_to_model(&auth_manager, Self::handle_auth_manager_event);
+        }
 
         // Handle theme updates when there is a cloud update to themes while the picker is open.
         ctx.subscribe_to_model(&ThemeSettings::handle(ctx), |me, _, _, ctx| {
@@ -2405,7 +2407,8 @@ impl Workspace {
             },
         );
 
-        let workflow_modal = Self::build_workflow_modal(ctx);
+        let workflow_modal =
+            (!crate::warp_lite::is_active()).then(|| Self::build_workflow_modal(ctx));
 
         let theme_creator_modal = Self::build_theme_creator_modal(ctx);
 
@@ -2515,13 +2518,6 @@ impl Workspace {
             }
         });
 
-        ctx.subscribe_to_model(&WarpDriveSettings::handle(ctx), |me, _, event, ctx| {
-            if let WarpDriveSettingsChangedEvent::EnableWarpDrive { .. } = event {
-                me.update_left_panel_available_views(ctx);
-                ctx.notify();
-            }
-        });
-
         let toast_stack =
             ctx.add_typed_action_view(|_| DismissibleToastStack::new(Duration::from_secs(4)));
 
@@ -2537,10 +2533,20 @@ impl Workspace {
         #[cfg(target_family = "wasm")]
         let view_cloud_runs_button = Self::build_view_cloud_runs_button(ctx);
 
-        let update_manager = UpdateManager::handle(ctx);
-        ctx.subscribe_to_model(&update_manager, |me, _handle, event, ctx| {
-            me.handle_update_manager_event(event, ctx);
-        });
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&WarpDriveSettings::handle(ctx), |me, _, event, ctx| {
+                if let WarpDriveSettingsChangedEvent::EnableWarpDrive { .. } = event {
+                    me.update_left_panel_available_views(ctx);
+                    ctx.notify();
+                }
+            });
+
+            Self::subscribe_to_shared_session_manager(ctx);
+            let update_manager = UpdateManager::handle(ctx);
+            ctx.subscribe_to_model(&update_manager, |me, _handle, event, ctx| {
+                me.handle_update_manager_event(event, ctx);
+            });
+        }
 
         let cached_keybindings = KEYBINDINGS_TO_CACHE
             .iter()
@@ -2555,14 +2561,15 @@ impl Workspace {
         let prompt_editor_modal = Self::build_prompt_editor_modal(ctx);
         let agent_toolbar_editor_modal = Self::build_agent_toolbar_editor_modal(ctx);
 
-        let import_modal = Self::build_import_modal(ctx);
+        let import_modal = (!crate::warp_lite::is_active()).then(|| Self::build_import_modal(ctx));
 
-        Self::observe_server_api(ctx);
+        if !crate::warp_lite::is_active() {
+            Self::observe_server_api(ctx);
+        }
 
         Self::subscribe_to_workspace_toast_stack(toast_stack.clone(), ctx);
         Self::subscribe_to_tab_config_errors(toast_stack.clone(), ctx);
         Self::subscribe_to_settings_errors(ctx);
-        Self::subscribe_to_shared_session_manager(ctx);
 
         let user_menu = ctx.add_typed_action_view(|_| {
             Menu::new()
@@ -3390,6 +3397,9 @@ impl Workspace {
         is_ambient_agent: bool,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let new_pane_group = ctx.add_typed_action_view(|ctx| {
             PaneGroup::new_for_shared_session_viewer(
                 session_id,
@@ -5062,6 +5072,9 @@ impl Workspace {
     }
 
     fn export_all_warp_drive_objects(&mut self, ctx: &mut ViewContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let window_id = ctx.window_id();
         let cloud_model = CloudModel::as_ref(ctx);
         let exportable_objects = cloud_model.get_all_exportable_object_ids();
@@ -6355,6 +6368,9 @@ impl Workspace {
         settings: &OpenWarpDriveObjectSettings,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         // If running workflows is supported, do so. Otherwise, or if the workflow isn't in memory,
         // fall back to the workflow pane.
         // We don't want to run the workflow if the invitee email is set, as we want to open the share dialog instead with the
@@ -6383,6 +6399,9 @@ impl Workspace {
         mode: WorkflowViewMode,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let workflow_manager = WorkflowManager::handle(ctx);
 
         if let Some((window_id, locator)) = workflow_manager.as_ref(ctx).find_pane(source) {
@@ -6420,6 +6439,9 @@ impl Workspace {
         reload: bool,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let env_var_collection_manager = EnvVarCollectionManager::handle(ctx);
 
         if let Some((window_id, locator)) = env_var_collection_manager.as_ref(ctx).find_pane(source)
@@ -6763,9 +6785,12 @@ impl Workspace {
         initial_folder_id: &Option<SyncId>,
         ctx: &mut ViewContext<Self>,
     ) {
+        let Some(import_modal) = &self.import_modal else {
+            return;
+        };
         // TODO: This should take either an owner OR a folder.
         self.current_workspace_state.is_import_modal_open = true;
-        self.import_modal.update(ctx, |import_modal, ctx| {
+        import_modal.update(ctx, |import_modal, ctx| {
             import_modal.open_with_target(owner, *initial_folder_id, ctx);
         });
         ctx.notify();
@@ -13503,6 +13528,9 @@ impl Workspace {
         fallback_behavior: TerminalSessionFallbackBehavior,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() && matches!(workflow, WorkflowType::Cloud(_)) {
+            return;
+        }
         // View-only sessions should not be able to run workflows
         if self.is_readonly_shared_session_active(ctx) {
             return;
@@ -18311,6 +18339,19 @@ impl TypedActionView for Workspace {
         use WorkspaceAction::*;
         let window_id = ctx.window_id();
 
+        if crate::warp_lite::is_active()
+            && matches!(
+                action,
+                OpenShareSessionModal(_)
+                    | StopSharingSessionFromTabMenu { .. }
+                    | StopSharingAllSessionsInTab { .. }
+                    | CopySharedSessionLinkFromTab { .. }
+                    | OpenSharedSessionQrCode { .. }
+            )
+        {
+            return;
+        }
+
         if self.auth_state.is_anonymous_or_logged_out() && action.blocked_for_anonymous_user() {
             return;
         }
@@ -21106,8 +21147,10 @@ impl View for Workspace {
             stack.add_child(ChildView::new(&self.theme_creator_modal).finish());
         }
 
-        if self.current_workspace_state.is_import_modal_open {
-            stack.add_child(ChildView::new(&self.import_modal).finish());
+        if self.current_workspace_state.is_import_modal_open
+            && let Some(modal) = &self.import_modal
+        {
+            stack.add_child(ChildView::new(modal).finish());
         }
 
         if self.current_workspace_state.is_theme_deletion_modal_open {
@@ -21173,8 +21216,10 @@ impl View for Workspace {
             stack.add_child(self.new_worktree_modal.render());
         }
 
-        if self.workflow_modal.as_ref(app).is_open() {
-            stack.add_child(ChildView::new(&self.workflow_modal).finish());
+        if let Some(modal) = &self.workflow_modal
+            && modal.as_ref(app).is_open()
+        {
+            stack.add_child(ChildView::new(modal).finish());
         }
 
         if self.current_workspace_state.is_prompt_editor_open {

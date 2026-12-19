@@ -240,10 +240,6 @@ impl NotebooksEditorModel {
         &self.render_state
     }
 
-    pub fn markdown_table_count(&self, ctx: &impl ModelAsRef) -> usize {
-        self.render_state.as_ref(ctx).markdown_table_count()
-    }
-
     pub fn set_interaction_state(
         &mut self,
         new_state: InteractionState,
@@ -1561,14 +1557,6 @@ impl NotebooksEditorModel {
         had_command_selection
     }
 
-    /// Returns true if any of the subviews store on any of the NotebookCommand models are focused
-    /// (such as the dropdown view for picking different block types)
-    pub fn any_notebook_command_submodel_focused(&self, ctx: &AppContext) -> bool {
-        self.child_models
-            .models::<NotebookCommand>(ctx)
-            .any(|command| command.is_dropdown_focused(ctx))
-    }
-
     /// The currently-selected command blocks and their starting offsets.
     fn selected_commands<'a>(
         &'a self,
@@ -2106,7 +2094,6 @@ pub trait ChildModelHandle {
     fn clone_boxed(&self) -> Box<dyn ChildModelHandle>;
 }
 
-#[allow(dead_code)]
 impl ChildModels {
     pub fn new() -> Self {
         Self {
@@ -2141,14 +2128,6 @@ impl ChildModels {
                 .downcast_ref::<ModelHandle<T>>()?
                 .clone(),
         )
-    }
-
-    /// Iterate over all child models of the given type.
-    pub fn models<'a, T: Entity>(
-        &'a self,
-        ctx: &'a AppContext,
-    ) -> impl Iterator<Item = &'a T> + 'a {
-        self.model_handles().map(|handle| handle.as_ref(ctx))
     }
 
     /// Iterates over all child model handles of the given type.

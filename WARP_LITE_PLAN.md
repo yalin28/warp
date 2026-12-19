@@ -4,7 +4,36 @@
 
 目标是打开应用就能在本地工作。窗口布局参考 Rex 的 Mac 客户端，输入、补全、命令块和历史沿用 Warp。断网、没有账户、只有本机 Shell 时，这些功能都要完整可用。
 
-**当前进度（2026-12-14）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。下一步进入 P5.3，清理 Drive 与共享。P2.4 的参考图复核和人工验收项保留在下方。
+**当前进度（2026-12-19）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。P5.3 已移除 Lite 的 Drive 同步与共享会话服务。P5.4 已停用 Lite 的认证、团队服务和生产服务配置。P6 已清理首批编辑器残留、macOS 分类器特性和技能资源。P6.2 已拆出多 Agent 请求、AWS 凭据、云端追踪和 MCP 运行库，后续继续拆分共享模块。P2.4 的参考图复核和人工验收项保留在下方。
+
+### 第二十一轮 · Lite 编译依赖
+
+- **构建入口**　单独编译 Lite 请用 `cargo build -p warp --bin warp-oss --no-default-features --features gui,warp_lite`。Cargo 特性会叠加，省略 `--no-default-features` 或与完整应用、TUI 一起构建会重新引入服务。开发脚本和 OSS GUI 打包入口已选用精简特性。其他渠道保留默认特性。
+- **依赖对比**　macOS Apple Silicon 下用 `cargo tree -p warp -e normal,build` 比较改动前后的 GUI，按包名与版本去重并计入根包，从 946 降至 894。增加 `release_bundle,extern_plist` 后仍为 894。完整版 GUI 保留原有 946 个包。[回归检查](script/test_warp_lite_dependencies)验证 Lite 特性和实际依赖，不以锁文件中是否有包名为准。
+- **AI 与云服务**　`agent_mode` 控制多 Agent 请求转换、`warp_multi_agent_client` 和 AWS SDK。关闭时共享调用入口直接返回不可用错误。`cloud_mode` 控制 OpenTelemetry 导出、凭据刷新及 HTTP 追踪头。Lite 调试构建不再自动注入 Agent 调试特性。
+- **MCP**　`mcp_server` 控制原生服务、OAuth、重连、配置监听和工具执行。Lite 不编译 `mcp`，`rmcp` 仅启用 `base64`，用于共享请求与历史消息的内容类型。保留配置路径识别，供文件写入权限检查使用。
+- **仍需拆分**　输入、历史与持久化仍使用 `ai`、`warp_multi_agent_api` 和云对象类型。共享启动和窗口模型仍引用 `warp_server_auth`、`warp_server_client`、`cloud_object_client` 与 `warp_managed_secrets`。运行时跳过注册的服务不计为已移出依赖树。
+
+### 第二十轮 · 编辑器残留与 macOS Lite 打包
+
+- **源码**　移除旧 Markdown 视图切换使用的滚动比例入口、未使用的焦点滚轮模式、重复的评论模型构造函数，以及笔记命令下拉框焦点查询和表格计数转发。保留差异查看器的滚轮开关、富文本编辑器和底层视口测试。
+- **依赖**　[macOS 打包脚本](script/macos/bundle) 的 OSS GUI 使用 `release_bundle,extern_plist,gui,warp_lite`。Lite 不注册输入分类模型，打包时不再启用 V3 模型和 V2 启发式特性。核对正常与构建依赖树后，仍有输入类型等引用的 `input_classifier`，无 Candle 和 tokenizers。其他 GUI 渠道沿用原特性。
+- **资源**　[开发运行](script/macos/run)和正式包均跳过 Agent、MCP 及按渠道分发的技能。其他 OSS 二进制仍可打包技能。在新临时目录对比，关闭许可证和设置生成后，技能资源减少 134 个文件，共 1,869,742 字节。[脚本测试](script/test_prepare_bundled_resources)覆盖复用旧目录、版本元数据和设置 schema。完整应用包大小、启动和交互仍待实测。
+
+### 第十九轮 · 认证、团队与服务端
+
+- Lite 使用无账户状态和不可用的安全存储，不加载登录凭据或环境变量中的 Warp API 密钥，不启动认证、密钥刷新、托管密钥、团队轮询和用户资料服务。跳过旧库中的团队、成员、策略和选中组织，保留原表供回退。
+- [OSS 入口](app/src/bin/oss.rs) 不再配置生产地址或 Firebase 密钥。共享窗口模型仍依赖 `ServerApi` 类型，启动仅保留空句柄。若共享代码要求发送请求，[离线客户端](crates/http_client/src/lib.rs) 在建立连接前拒绝 HTTP 请求，并关闭事件流入口。P6 继续追踪编译依赖。
+- 停用本地 HTTP 服务，保留终端 PTY、进程间通信和本地控制命令入口。控制服务仍受 `WarpControlCli` 和用户设置双重限制，OSS 默认不开启。
+- 32 项定向测试和 12 项窗口测试通过。覆盖跳过凭据、阻止普通请求和预构造请求连接本机、模拟断网重连、终端补全与窗口恢复。重连后未注册认证、密钥、团队轮询和本地 HTTP 服务，服务端传输层未创建。
+- 在 macOS 临时目录两次启动 `warp-oss`，第二次带模拟 API 密钥和旧团队、组织、待同步工作流数据。终端标识和目录恢复，旧表与重试次数不变，SQLite 完整性快检通过。每次对主进程及两个子进程采样三次，均未观察到 IP 套接字。抽样不覆盖短时请求，完整 DNS、HTTP、WebSocket、空闲 10 分钟及睡眠唤醒验收仍待执行。
+
+### 第十八轮 · Drive 与共享
+
+- [启动流程](app/src/lib.rs)在 Lite 跳过云对象、操作记录、同步队列、更新管理器、监听器、笔记与云工作流管理器、共享会话和权限管理器。[本地终端](app/src/terminal/local_tty/terminal_view_adaptor.rs)不注册共享广播及重连回调。命令面板、窗格标题和输入框不创建 Drive 搜索、分享弹窗或云提示菜单。
+- [命令历史](app/src/terminal/history.rs)忽略旧云工作流 ID，保留本地命令模板。项目工作流仍从本地文件加载，回填参数时跳过云枚举和环境变量。退出时仍检查本地运行中的命令和未保存的代码，等待本地数据库写入结束。
+- 31 项定向单测与 10 项窗口用例通过，覆盖本地项目工作流、历史搜索与回填、补全、分屏、标签关闭、上下文菜单和旧窗口恢复。[重连回归](crates/integration/src/test/workspace.rs)通过应用网络状态模型模拟离线再上线，检查 10 个 Drive、同步及共享服务均未注册，并触发旧导出和共享动作。隔离配置开启退出警告，首次正常退出后插入待同步工作流、重试计数和操作记录。再次启动并退出后，三个表的记录、终端 UUID 和目录保持一致，SQLite 快速检查通过。
+- 保留旧数据和其他构建使用的共用实现。认证、团队和服务端客户端归 P5.4，编译依赖与包体清理归 P6。
 
 ### 第十七轮 · Agent 和 MCP
 
@@ -264,20 +293,20 @@ WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS=1 WARP_INTEGRATION_TEST_ARTIFACTS_D
   - 验收时确认不请求公告、推荐、实验、更新或遥测。退出不等待上传。
 - [x] **P5.2 Agent 与 MCP。** 从输入、窗格标题、标签、搜索、恢复和项目树解除会话依赖，再拆 [AI 模块](app/src/ai/) 的对话、文档、编排、云环境、MCP 文件监听、模板迁移和进程管理。
   - 验收时确认没有 Agent 占位模型、MCP 配置扫描或自动拉起的工具进程。直接运行 CLI 仍正常。
-- [ ] **P5.3 Drive 与共享。** 检查 [Drive](app/src/drive/)、[云对象更新](app/src/server/cloud_objects/update_manager.rs)、[同步队列](app/src/server/sync_queue.rs) 和共享会话。先拆工作流别名、历史、退出保护对云对象的依赖，再移除队列、事件监听、持久化写入和重试。
+- [x] **P5.3 Drive 与共享。** 检查 [Drive](app/src/drive/)、[云对象更新](app/src/server/cloud_objects/update_manager.rs)、[同步队列](app/src/server/sync_queue.rs) 和共享会话。先拆工作流别名、历史、退出保护对云对象的依赖，再移除队列、事件监听、持久化写入和重试。
   - 验收时确认关窗、退出、断网重连均不恢复同步，不因虚构的未同步对象阻塞退出。
-- [ ] **P5.4 认证、团队、服务端。** [lib.rs](app/src/lib.rs) 仍创建 Auth、Server API 及多种客户端。最后移除账户状态、团队策略、凭据刷新、生产服务配置和只服务这些路径的 RPC。核查本地 HTTP、IPC 和命令行控制端的真实调用方。
+- [x] **P5.4 认证、团队、服务端。** [启动路径](app/src/lib.rs) 已停用认证、团队策略、凭据刷新和生产服务，保留本地通信。共享类型和构建依赖归 P6。
   - 验收时确认新机无登录引导，旧机不读凭据。无多余监听端口，保留必要本地通信。
 
 重点复查 `CloudEnvironmentCatalog`、`AIDocumentModel`、`AgentConversationsModel`、`CloudModel`、`UpdateManager` 和 `SyncQueue`。区分 `app/src/server/sync_queue.rs` 与 `warp_core::sync_queue::SyncQueue<SyncTask>`，它们有不同注册条件。不要用批量删除 `add_singleton_model` 的方式试错。
 
-**网络验收分两轮。** 先断网验证可用性，再在联网且无用户联网命令的环境核对请求。OSS 入口中遥测、崩溃、更新配置为 `None`，但仍有生产服务配置和采集代码，仅凭配置无法判定是否外连。用受控 Shell 排除启动脚本干扰，分别记录应用、自动启动的子进程和用户主动运行的程序。覆盖首次启动、恢复、补全、设置、空闲 10 分钟、睡眠唤醒、重连和退出。检查 DNS、HTTP、WebSocket、失败重试及定时任务，对超过观察期的任务用测试触发。应用及其自动任务的非本地请求和尝试均须为零。
+**网络验收分两轮。** 先断网验证可用性，再在联网且无用户联网命令的环境核对请求。OSS 已移除生产服务配置，仍需核对共享代码及子进程的实际行为。用受控 Shell 排除启动脚本干扰，分别记录应用、自动启动的子进程和用户主动运行的程序。覆盖首次启动、恢复、补全、设置、空闲 10 分钟、睡眠唤醒、重连和退出。检查 DNS、HTTP、WebSocket、失败重试及定时任务，对超过观察期的任务用测试触发。应用及其自动任务的非本地请求和尝试均须为零。
 
 <a id="p6"></a>
 ## P6　清到源码、依赖树和应用包
 
 - [ ] **P6.1 源码。** 使用 `rg` 从已删功能的 action、事件、类型名、设置键和 URI 反查。清理无调用模块、空实现、只剩测试的桩、遗留翻译、过期注释和为绕过检查添加的 lint 豁免。检查 [notebooks](app/src/notebooks/) 和 [code](app/src/code/) 中仍被输入、富文本、项目树使用的部分，先拆出共享逻辑再删专用代码。
-- [ ] **P6.2 依赖。** [app/Cargo.toml](app/Cargo.toml) 的默认特性仍含 Agent、云端会话等，`warp_lite` 本身为空特性。逐批对照正常依赖和构建依赖，追到 `ai`、`cloud_object_*`、`warp_server_*`、`warp_multi_agent_client` 等直接或间接来源。同步处理 [build.rs](app/build.rs) 注入的调试特性、工作区成员、构建脚本及 Cargo.lock。保留本地补全签名、Shell 集成和运行时 Metal 回退。
+- [ ] **P6.2 依赖。** [app/Cargo.toml](app/Cargo.toml) 已定义 Lite 本地特性，首批依赖对比见第二十一轮。继续按消费者拆分 `ai`、`cloud_object_*`、`warp_server_*` 和托管密钥，核对工作区成员、构建脚本及 Cargo.lock。保留本地补全签名、Shell 集成和运行时 Metal 回退。
 - [ ] **P6.3 资源。** 已有 Debug 包的 `Contents/Resources/bundled` 内可见 `skills/claude-api`、`skills/oz-platform`、`skills/add-mcp-server` 和 `mcp_skills/figma`。从 [资源准备脚本](script/prepare_bundled_resources) 和嵌入清单去掉来源，核查引导素材、模型权重、旧图标、模板、框架及 CLI 包装脚本。用新输出目录重新打包，不能只手动清理旧包。
 - [ ] **P6.4 共享目标。** 核对 `crates/warp_tui`、集成测试和其他二进制的依赖。仓库内确有其他目标使用的代码应归属使用方并退出 Lite 构建图；全仓无消费者的实现、crate、测试夹具和资源直接删除。旧数据解码仅保留必要字段及兼容测试，不能为读取旧字段保留整套服务。
 - [ ] **P6.5 对账。** 每个删除项记录“名称｜原消费者｜剩余引用及原因｜依赖路径｜包内文件｜运行证据”。完成时无未解释引用，无 Lite 专属死分支，无已移除服务的可执行实现、专属依赖和资源。旧迁移、迁移测试、共享协议及历史文档的合法命中逐项注明，不用全仓关键词数量代替验收。
@@ -285,7 +314,7 @@ WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS=1 WARP_INTEGRATION_TEST_ARTIFACTS_D
 <a id="p7"></a>
 ## P7　完成自用安装与维护
 
-- [ ] **P7.1 修正打包差异。** [script/macos/bundle](script/macos/bundle) 的 OSS 分支把特性重置为 `release_bundle,extern_plist`，后续 GUI 添加 `gui` 和分类器，未见必需的 `warp_lite`。先修正最终参数并核对分类器是否仍有消费者。检查 TUI 打包中残留的 `voice_input`。区分优化构建 `--release` 和正式包特性 `release_bundle`，两者分别验证。
+- [ ] **P7.1 修正打包差异。** [script/macos/bundle](script/macos/bundle) 已修正 OSS GUI 的 Lite 和分类器特性。检查 TUI 打包中残留的 `voice_input`。区分优化构建 `--release` 和正式包特性 `release_bundle`，两者分别验证。
 - [ ] **P7.2 统一应用身份。** 延续 README 的自用名 Warp Lite。当前仍为 `WarpOss`、`dev.warp.WarpOss`、`warposs`。先确定独立标识和旧数据导入规则，再同步 OSS 入口、Cargo bundle、内嵌及外部 plist、脚本、日志目录、偏好域、数据库路径、URL scheme 和单实例标识。不得覆盖官方 Warp 或已有 OSS 数据。
 - [ ] **P7.3 实测最终产物。** 本机签名后检查 `.app`，从最终签名且资源齐全的应用制作 DMG。挂载后再核对应用标识、签名和资源清单，从安装副本启动，验证与其他 Warp 版本并存、升级和回退。自用阶段不上传、不公证、不公开发布。
 - [ ] **P7.4 同步维护说明。** 更新 README 中过时的分支、构建和功能状态，标注上游基线、当前提交、已知限制和恢复方法。以后合入上游改动时重点检查默认特性、菜单、后台任务和打包资源是否重新引入已删功能。
@@ -309,19 +338,20 @@ WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS=1 WARP_INTEGRATION_TEST_ARTIFACTS_D
 
 ```bash
 # P0 / P1 · Lite 应用与本地编辑、补全
-cargo check -p warp --bin warp-oss --features gui,warp_lite
-cargo nextest run -p warp --lib --features gui,warp_lite \
+cargo check -p warp --bin warp-oss --no-default-features --features gui,warp_lite
+cargo nextest run -p warp --lib --no-default-features --features gui,warp_lite \
   -E 'test(test_tab_completion) | test(test_history_up) | test(test_find_autosuggestion) | test(test_undo_redo)'
 cargo nextest run -p warp_editor -p warp_completer
 
 # P3 / P4 · 设置、恢复和数据迁移
-cargo nextest run -p warp --lib --features gui,warp_lite \
+cargo nextest run -p warp --lib --no-default-features --features gui,warp_lite \
   -E 'test(settings_view) | test(restoration)'
 cargo nextest run -p persistence
 
 # P5 / P6 · 搜索只是起点，还需追踪每个命中的消费者
 rg -n 'AISearch|SearchDrive|OpenMCPServerCollection|AgentConversationsModel|CloudEnvironmentCatalog' app/src
-cargo tree -p warp --features gui,warp_lite -e normal,build
+./script/test_warp_lite_dependencies
+cargo tree -p warp --no-default-features --features gui,warp_lite -e normal,build
 cargo check --workspace --all-targets
 git diff --check
 

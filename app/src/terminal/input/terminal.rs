@@ -174,7 +174,9 @@ impl Input {
         } else if mode.is_slash_commands() {
             Some(ChildView::new(&self.inline_slash_commands_view).finish())
         } else if mode.is_prompts_menu() {
-            Some(ChildView::new(&self.inline_prompts_menu_view).finish())
+            self.inline_prompts_menu_view
+                .as_ref()
+                .map(|menu| ChildView::new(menu).finish())
         } else if mode.is_conversation_menu() {
             Some(ChildView::new(&self.inline_conversation_menu_view).finish())
         } else if FeatureFlag::ListSkills.is_enabled() && mode.is_skill_menu() {

@@ -1132,8 +1132,8 @@ impl AIClient for ServerApi {
 
         let response = operation
             .send_request(
-                self.base_client.owned_http_client(),
-                self.base_client
+                self.owned_http_client(),
+                self.base_client()
                     .graphql_request_options_with_token(auth_token),
             )
             .await?

@@ -69,94 +69,100 @@ pub struct OneTimeModalModel {
 
 impl OneTimeModalModel {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
-        // Subscribe to UserWorkspaces to detect when sunsetted_to_build_ts changes
-        ctx.subscribe_to_model(
-            &crate::workspaces::user_workspaces::UserWorkspaces::handle(ctx),
-            |me, _, event, ctx| {
-                use crate::workspaces::user_workspaces::UserWorkspacesEvent;
-                match event {
-                    UserWorkspacesEvent::SunsettedToBuildDataUpdated => {
-                        // When sunsetted_to_build_ts is updated, check if we should show the modal
-                        me.check_and_trigger_build_plan_migration_modal(ctx);
-                    }
-                    UserWorkspacesEvent::TeamsChanged => {
-                        me.has_fetched_workspaces = true;
-                        me.maybe_recheck_free_ai_removal_modal(ctx);
-                    }
-                    _ => {}
-                }
-            },
-        );
-
-        // The base-credit allowance that gates the free-AI-removal notice loads
-        // asynchronously, so re-evaluate the notice whenever request usage updates.
-        ctx.subscribe_to_model(&AIRequestUsageModel::handle(ctx), |me, _, event, ctx| {
-            if let AIRequestUsageModelEvent::RequestUsageUpdated = event {
-                me.maybe_recheck_free_ai_removal_modal(ctx);
-            }
-        });
-
-        // Subscribe to auth manager events to automatically trigger modal when user becomes onboarded
-        ctx.subscribe_to_model(&AuthManager::handle(ctx), |_, _, event, ctx| {
-            let AuthManagerEvent::AuthComplete = event else {
-                return;
-            };
-
-            let auth_state = crate::auth::AuthStateProvider::as_ref(ctx).get().clone();
-            let is_existing_user = auth_state.is_onboarded().unwrap_or_default();
-            if is_existing_user {
-                // Settings modals settings are synced to the cloud, not respecting the user's sync setting, so they
-                // must all await initial load to be triggered, else we risk reading a stale triggered value.
-                ctx.subscribe_to_model(
-                    &CloudPreferencesSyncer::handle(ctx),
-                    move |me, _, event, ctx| {
-                        if let CloudPreferencesSyncerEvent::InitialLoadCompleted = event {
-                            ctx.unsubscribe_from_model(&CloudPreferencesSyncer::handle(ctx));
-                            me.has_completed_initial_modal_checks = true;
-                            me.check_and_trigger_all_modals(ctx);
-                            maybe_ensure_handoff_chip_in_toolbar(ctx);
+        if !crate::warp_lite::is_active() {
+            // Subscribe to UserWorkspaces to detect when sunsetted_to_build_ts changes
+            ctx.subscribe_to_model(
+                &crate::workspaces::user_workspaces::UserWorkspaces::handle(ctx),
+                |me, _, event, ctx| {
+                    use crate::workspaces::user_workspaces::UserWorkspacesEvent;
+                    match event {
+                        UserWorkspacesEvent::SunsettedToBuildDataUpdated => {
+                            // When sunsetted_to_build_ts is updated, check if we should show the modal
+                            me.check_and_trigger_build_plan_migration_modal(ctx);
                         }
-                    },
-                );
-            } else {
-                AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                    if let Err(e) = settings
-                        .did_check_to_trigger_oz_launch_modal
-                        .set_value(true, ctx)
-                    {
-                        log::warn!("Failed to mark Oz launch modal as dismissed: {e}");
+                        UserWorkspacesEvent::TeamsChanged => {
+                            me.has_fetched_workspaces = true;
+                            me.maybe_recheck_free_ai_removal_modal(ctx);
+                        }
+                        _ => {}
                     }
-                    if let Err(e) = settings
-                        .did_check_to_trigger_orchestration_launch_modal
-                        .set_value(true, ctx)
-                    {
-                        log::warn!("Failed to mark orchestration launch modal as dismissed: {e}");
-                    }
-                    if let Err(e) = settings
-                        .did_check_to_trigger_agent_cli_launch_modal
-                        .set_value(true, ctx)
-                    {
-                        log::warn!("Failed to mark Warp Agent CLI launch modal as dismissed: {e}");
-                    }
-                    // New signups shouldn't see feature-intro popovers on their second
-                    // startup, so pre-mark every registered feature intro as seen.
-                    for intro in FEATURE_INTROS {
-                        settings.mark_feature_intro_seen(intro.id.as_key(), ctx);
-                    }
-                });
-                // Accounts created after the removal of free AI go through the new
-                // onboarding and are treated as already-noticed (no modal).
-                mark_free_ai_removal_notice_seen(ctx);
-                GeneralSettings::handle(ctx).update(ctx, |settings, ctx| {
-                    if let Err(e) = settings
-                        .did_check_to_trigger_openwarp_launch_modal
-                        .set_value(true, ctx)
-                    {
-                        log::warn!("Failed to mark OpenWarp launch modal as dismissed: {e}");
-                    }
-                });
-            }
-        });
+                },
+            );
+
+            // The base-credit allowance that gates the free-AI-removal notice loads
+            // asynchronously, so re-evaluate the notice whenever request usage updates.
+            ctx.subscribe_to_model(&AIRequestUsageModel::handle(ctx), |me, _, event, ctx| {
+                if let AIRequestUsageModelEvent::RequestUsageUpdated = event {
+                    me.maybe_recheck_free_ai_removal_modal(ctx);
+                }
+            });
+
+            // Subscribe to auth manager events to automatically trigger modal when user becomes onboarded
+            ctx.subscribe_to_model(&AuthManager::handle(ctx), |_, _, event, ctx| {
+                let AuthManagerEvent::AuthComplete = event else {
+                    return;
+                };
+
+                let auth_state = crate::auth::AuthStateProvider::as_ref(ctx).get().clone();
+                let is_existing_user = auth_state.is_onboarded().unwrap_or_default();
+                if is_existing_user {
+                    // Settings modals settings are synced to the cloud, not respecting the user's sync setting, so they
+                    // must all await initial load to be triggered, else we risk reading a stale triggered value.
+                    ctx.subscribe_to_model(
+                        &CloudPreferencesSyncer::handle(ctx),
+                        move |me, _, event, ctx| {
+                            if let CloudPreferencesSyncerEvent::InitialLoadCompleted = event {
+                                ctx.unsubscribe_from_model(&CloudPreferencesSyncer::handle(ctx));
+                                me.has_completed_initial_modal_checks = true;
+                                me.check_and_trigger_all_modals(ctx);
+                                maybe_ensure_handoff_chip_in_toolbar(ctx);
+                            }
+                        },
+                    );
+                } else {
+                    AISettings::handle(ctx).update(ctx, |settings, ctx| {
+                        if let Err(e) = settings
+                            .did_check_to_trigger_oz_launch_modal
+                            .set_value(true, ctx)
+                        {
+                            log::warn!("Failed to mark Oz launch modal as dismissed: {e}");
+                        }
+                        if let Err(e) = settings
+                            .did_check_to_trigger_orchestration_launch_modal
+                            .set_value(true, ctx)
+                        {
+                            log::warn!(
+                                "Failed to mark orchestration launch modal as dismissed: {e}"
+                            );
+                        }
+                        if let Err(e) = settings
+                            .did_check_to_trigger_agent_cli_launch_modal
+                            .set_value(true, ctx)
+                        {
+                            log::warn!(
+                                "Failed to mark Warp Agent CLI launch modal as dismissed: {e}"
+                            );
+                        }
+                        // New signups shouldn't see feature-intro popovers on their second
+                        // startup, so pre-mark every registered feature intro as seen.
+                        for intro in FEATURE_INTROS {
+                            settings.mark_feature_intro_seen(intro.id.as_key(), ctx);
+                        }
+                    });
+                    // Accounts created after the removal of free AI go through the new
+                    // onboarding and are treated as already-noticed (no modal).
+                    mark_free_ai_removal_notice_seen(ctx);
+                    GeneralSettings::handle(ctx).update(ctx, |settings, ctx| {
+                        if let Err(e) = settings
+                            .did_check_to_trigger_openwarp_launch_modal
+                            .set_value(true, ctx)
+                        {
+                            log::warn!("Failed to mark OpenWarp launch modal as dismissed: {e}");
+                        }
+                    });
+                }
+            });
+        }
 
         // The auto-handoff sleep modal starts closed, so its close condition
         // starts satisfied.

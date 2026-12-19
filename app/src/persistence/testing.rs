@@ -2,7 +2,7 @@
 
 use diesel::{ExpressionMethods, QueryDsl, RunQueryDsl};
 
-use super::sqlite::init_db;
+use super::sqlite::{database_file_path_for_scope, setup_database};
 use super::{PersistenceScope, schema};
 
 /// Updates the 'user' and 'host' columns for stored blocks to the given values.
@@ -10,8 +10,8 @@ use super::{PersistenceScope, schema};
 /// This is used at runtime to update the user and host values to real values based on the running
 /// machine in integration tests that rely on accuracy of these values.
 pub fn set_user_and_hostname_for_blocks(user: String, hostname: String) {
-    let mut conn =
-        init_db(&PersistenceScope::App).expect("Should be able to establish sqlite connection.");
+    let mut conn = setup_database(&database_file_path_for_scope(&PersistenceScope::App))
+        .expect("Should be able to establish sqlite connection.");
 
     // Update the 'user' and 'host' columns to their real values (based on the machine on which this test is running)
     // for blocks that were stored with the placeholder 'local:user' and 'local:host' values.
@@ -28,8 +28,8 @@ pub fn set_user_and_hostname_for_blocks(user: String, hostname: String) {
 }
 
 pub fn set_user_and_hostname_for_commands(user: String, hostname: String) {
-    let mut conn =
-        init_db(&PersistenceScope::App).expect("Should be able to establish sqlite connection.");
+    let mut conn = setup_database(&database_file_path_for_scope(&PersistenceScope::App))
+        .expect("Should be able to establish sqlite connection.");
 
     // Update the 'user' and 'host' columns to their real values (based on the machine on which
     // this test is running) for commands that were stored with the placeholder 'local:user' and

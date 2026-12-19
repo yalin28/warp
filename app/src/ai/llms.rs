@@ -725,49 +725,59 @@ pub struct LLMPreferences {
 
 impl LLMPreferences {
     pub fn new(ctx: &mut ModelContext<Self>) -> Self {
-        let models_by_feature = get_cached_models(ctx).unwrap_or_default();
+        let models_by_feature = if crate::warp_lite::is_active() {
+            Default::default()
+        } else {
+            get_cached_models(ctx).unwrap_or_default()
+        };
 
-        ctx.subscribe_to_model(&NetworkStatus::handle(ctx), |me, _, event, ctx| {
-            if let NetworkStatusEvent::NetworkStatusChanged {
-                new_status: NetworkStatusKind::Online,
-            } = event
-            {
-                me.refresh_authed_models(ctx);
-            }
-        });
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&NetworkStatus::handle(ctx), |me, _, event, ctx| {
+                if let NetworkStatusEvent::NetworkStatusChanged {
+                    new_status: NetworkStatusKind::Online,
+                } = event
+                {
+                    me.refresh_authed_models(ctx);
+                }
+            });
 
-        // TODO: Instead of querying this ad-hoc upon a successful log in, we should add the
-        // available LLMs query to the general workspace metadata query which is polled
-        // and hooked up to workspace changes. For that to work, each user would need to
-        // have a personal workspace. This is a stop-gap.
-        ctx.subscribe_to_model(&AuthManager::handle(ctx), |me, _, event, ctx| {
-            if let AuthManagerEvent::AuthComplete = event {
-                me.refresh_authed_models(ctx);
-            }
-        });
+            // TODO: Instead of querying this ad-hoc upon a successful log in, we should add the
+            // available LLMs query to the general workspace metadata query which is polled
+            // and hooked up to workspace changes. For that to work, each user would need to
+            // have a personal workspace. This is a stop-gap.
+            ctx.subscribe_to_model(&AuthManager::handle(ctx), |me, _, event, ctx| {
+                if let AuthManagerEvent::AuthComplete = event {
+                    me.refresh_authed_models(ctx);
+                }
+            });
 
-        ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _, event, ctx| {
-            if let UserWorkspacesEvent::TeamsChanged = event {
-                me.sanitize_disabled_custom_model_preferences(ctx);
-                me.refresh_authed_models(ctx);
-            }
-        });
+            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _, event, ctx| {
+                if let UserWorkspacesEvent::TeamsChanged = event {
+                    me.sanitize_disabled_custom_model_preferences(ctx);
+                    me.refresh_authed_models(ctx);
+                }
+            });
 
-        // Re-reconcile disabled model preferences when BYOK keys change, since
-        // RequiresUpgrade models may become usable or unusable.
-        // Also rebuild `custom_llms` so adds/edits/removals to the user's custom endpoints
-        // immediately flow through to the model picker.
-        ctx.subscribe_to_model(
-            &ApiKeyManager::handle(ctx),
-            |me, _, _event: &ApiKeyManagerEvent, ctx| {
-                me.rebuild_custom_llms(ctx);
-                me.reconcile_disabled_model_preferences(ctx);
-                ctx.emit(LLMPreferencesEvent::UpdatedAvailableLLMs);
-            },
-        );
+            // Re-reconcile disabled model preferences when BYOK keys change, since
+            // RequiresUpgrade models may become usable or unusable.
+            // Also rebuild `custom_llms` so adds/edits/removals to the user's custom endpoints
+            // immediately flow through to the model picker.
+            ctx.subscribe_to_model(
+                &ApiKeyManager::handle(ctx),
+                |me, _, _event: &ApiKeyManagerEvent, ctx| {
+                    me.rebuild_custom_llms(ctx);
+                    me.reconcile_disabled_model_preferences(ctx);
+                    ctx.emit(LLMPreferencesEvent::UpdatedAvailableLLMs);
+                },
+            );
+        }
 
         let base_llm_for_terminal_view = HashMap::new();
-        let custom_llms = build_custom_llm_infos(ApiKeyManager::as_ref(ctx).keys());
+        let custom_llms = if crate::warp_lite::is_active() {
+            Vec::new()
+        } else {
+            build_custom_llm_infos(ApiKeyManager::as_ref(ctx).keys())
+        };
 
         let me = Self {
             models_by_feature,

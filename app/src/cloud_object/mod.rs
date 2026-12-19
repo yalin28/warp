@@ -16,6 +16,7 @@ use warpui::{AppContext, SingletonEntity};
 
 use self::breadcrumbs::ContainingObject;
 use self::model::actions::ObjectActions;
+#[cfg(native_mcp)]
 use self::model::generic_string_model::{
     GenericStringModel, GenericStringObjectId, Serializer, StringModel,
 };
@@ -558,15 +559,18 @@ where
 }
 
 /// Marks string model payloads that can be looked up by UUID.
+#[cfg(native_mcp)]
 pub trait CloudObjectUuid {
     fn uuid(&self) -> uuid::Uuid;
 }
 
 /// Provides app-local UUID lookups for cloud objects whose payload exposes a UUID.
+#[cfg(native_mcp)]
 pub trait CloudObjectUuidLookup: Sized {
     fn get_by_uuid<'a>(uuid: &'a uuid::Uuid, app: &'a AppContext) -> Option<&'a Self>;
 }
 
+#[cfg(native_mcp)]
 impl<T, S> CloudObjectUuidLookup
     for GenericCloudObject<GenericStringObjectId, GenericStringModel<T, S>>
 where

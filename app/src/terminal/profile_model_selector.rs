@@ -486,14 +486,16 @@ impl ProfileModelSelector {
             me.handle_appearance_change(ctx);
         });
 
-        // Refresh model menu when BYO API keys update so the key icons reflect the latest state.
-        ctx.subscribe_to_model(
-            &ApiKeyManager::handle(ctx),
-            |me, _model, _event: &ApiKeyManagerEvent, ctx| {
-                me.refresh_model_menu(ctx);
-                ctx.notify();
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            // Refresh model menu when BYO API keys update so the key icons reflect the latest state.
+            ctx.subscribe_to_model(
+                &ApiKeyManager::handle(ctx),
+                |me, _model, _event: &ApiKeyManagerEvent, ctx| {
+                    me.refresh_model_menu(ctx);
+                    ctx.notify();
+                },
+            );
+        }
 
         ctx.subscribe_to_model(
             &AIExecutionProfilesModel::handle(ctx),

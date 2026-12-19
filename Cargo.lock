@@ -14924,7 +14924,6 @@ dependencies = [
  "aws-config",
  "aws-credential-types",
  "aws-sdk-sts",
- "aws-types",
  "axum",
  "base64 0.22.1",
  "bimap",

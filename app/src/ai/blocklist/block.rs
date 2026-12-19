@@ -2004,6 +2004,9 @@ impl AIBlock {
                     // `f64` values because `structpb.NumberValue` erases the
                     // integer/float distinction; see `coerce_integer_args` for
                     // the full rationale.
+                    #[cfg(not(native_mcp))]
+                    let display_input = input.clone();
+                    #[cfg(native_mcp)]
                     let display_input = match input {
                         serde_json::Value::Object(map) => {
                             let mut map = map.clone();

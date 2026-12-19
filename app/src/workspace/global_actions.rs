@@ -93,10 +93,13 @@ pub fn init_global_actions(app: &mut AppContext) {
         "workspace:toggle_debug_network_status",
         toggle_debug_network_status,
     );
-    app.add_global_action(
-        "workspace:debug_create_anonymous_user",
-        create_anonymous_user,
-    );
+    if !crate::warp_lite::is_active() {
+        app.add_global_action(
+            "workspace:debug_create_anonymous_user",
+            create_anonymous_user,
+        );
+    }
+
     app.add_global_action("workspace:open_repository", open_repository);
     app.add_global_action("app:undo_close", undo_close);
 }

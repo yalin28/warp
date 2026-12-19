@@ -171,13 +171,6 @@ impl WordBlockEditorView {
         ctx.notify();
     }
 
-    pub fn set_editor_buffer_text(&mut self, word: &str, ctx: &mut ViewContext<Self>) {
-        self.editor_view.update(ctx, |editor, ctx| {
-            editor.set_buffer_text(word, ctx);
-        });
-        ctx.notify();
-    }
-
     fn delete_word(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
         self.list_of_words.remove(index);
         ctx.emit(WordBlockEditorViewEvent::WordListValidityChanged);

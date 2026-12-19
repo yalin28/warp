@@ -56,32 +56,43 @@ impl<P: BackingView> PaneHeader<P> {
         shareable_object: Option<ShareableObject>,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.sharing_dialog().update(ctx, |dialog, ctx| {
-            dialog.set_target(shareable_object, ctx);
-        })
+        if let Some(content) = &self.shared_content {
+            content
+                .sharing_dialog
+                .update(ctx, |dialog, ctx| dialog.set_target(shareable_object, ctx));
+        }
     }
 
-    pub fn sharing_dialog(&self) -> &ViewHandle<SharingDialog> {
-        &self.shared_content.sharing_dialog
-    }
-
+    #[cfg(test)]
     pub fn has_shareable_object<C: warpui::ViewAsRef>(&self, ctx: &C) -> bool {
-        self.sharing_dialog().as_ref(ctx).has_target()
+        self.shared_content
+            .as_ref()
+            .is_some_and(|content| content.sharing_dialog.as_ref(ctx).has_target())
     }
 
     pub fn has_shareable_shared_session<C: warpui::ViewAsRef>(&self, ctx: &C) -> bool {
-        self.sharing_dialog()
-            .as_ref(ctx)
-            .has_shared_session_target()
+        self.shared_content.as_ref().is_some_and(|content| {
+            content
+                .sharing_dialog
+                .as_ref(ctx)
+                .has_shared_session_target()
+        })
+    }
+
+    pub(super) fn enabled_sharing_dialog<C: warpui::ViewAsRef>(
+        &self,
+        ctx: &C,
+    ) -> Option<&ViewHandle<SharingDialog>> {
+        let dialog = &self.shared_content.as_ref()?.sharing_dialog;
+        let target = dialog.as_ref(ctx);
+        (target.has_target()
+            && (!target.has_shared_session_target()
+                || FeatureFlag::SessionSharingAcls.is_enabled()))
+        .then_some(dialog)
     }
 
     pub fn is_sharing_dialog_enabled<C: warpui::ViewAsRef>(&self, ctx: &C) -> bool {
-        let sharing_enabled = self.has_shareable_object(ctx);
-        if self.has_shareable_shared_session(ctx) {
-            sharing_enabled && FeatureFlag::SessionSharingAcls.is_enabled()
-        } else {
-            sharing_enabled
-        }
+        self.enabled_sharing_dialog(ctx).is_some()
     }
 
     /// Share the panes' contents.
@@ -93,18 +104,11 @@ impl<P: BackingView> PaneHeader<P> {
         source: SharingDialogSource,
         ctx: &mut ViewContext<Self>,
     ) {
-        if !self.is_sharing_dialog_enabled(ctx) {
+        let Some(dialog) = self.enabled_sharing_dialog(ctx).cloned() else {
             return;
-        }
-
-        if !self
-            .sharing_dialog()
-            .as_ref(ctx)
-            .editability(ctx)
-            .can_edit()
-        {
-            self.sharing_dialog()
-                .update(ctx, |dialog, ctx| dialog.copy_link(ctx));
+        };
+        if !dialog.as_ref(ctx).editability(ctx).can_edit() {
+            dialog.update(ctx, |dialog, ctx| dialog.copy_link(ctx));
             return;
         }
 
@@ -112,7 +116,7 @@ impl<P: BackingView> PaneHeader<P> {
             OpenOverlay::OverflowMenu => {
                 self.open_overlay = OpenOverlay::SharingDialog;
                 ctx.emit(Event::PaneHeaderOverflowMenuToggled(false));
-                ctx.focus(&self.shared_content.sharing_dialog);
+                ctx.focus(&dialog);
                 true
             }
             OpenOverlay::SharingDialog => {
@@ -121,14 +125,13 @@ impl<P: BackingView> PaneHeader<P> {
             }
             OpenOverlay::None => {
                 self.open_overlay = OpenOverlay::SharingDialog;
-                ctx.focus(&self.shared_content.sharing_dialog);
+                ctx.focus(&dialog);
                 true
             }
         };
 
         if dialog_opened {
-            self.sharing_dialog()
-                .update(ctx, |dialog, ctx| dialog.report_open(source, ctx));
+            dialog.update(ctx, |dialog, ctx| dialog.report_open(source, ctx));
         }
 
         ctx.notify();
@@ -139,12 +142,10 @@ impl<P: BackingView> PaneHeader<P> {
         source: SharingDialogSource,
         ctx: &mut ViewContext<Self>,
     ) {
-        if !self.is_sharing_dialog_enabled(ctx)
-            || !self
-                .sharing_dialog()
-                .as_ref(ctx)
-                .has_shared_session_link(ctx)
-        {
+        let Some(dialog) = self.enabled_sharing_dialog(ctx).cloned() else {
+            return;
+        };
+        if !dialog.as_ref(ctx).has_shared_session_link(ctx) {
             return;
         }
 
@@ -153,8 +154,8 @@ impl<P: BackingView> PaneHeader<P> {
             ctx.emit(Event::PaneHeaderOverflowMenuToggled(false));
         }
         self.open_overlay = OpenOverlay::SharingDialog;
-        ctx.focus(&self.shared_content.sharing_dialog);
-        self.sharing_dialog().update(ctx, |dialog, ctx| {
+        ctx.focus(&dialog);
+        dialog.update(ctx, |dialog, ctx| {
             dialog.show_qr_code(ctx);
             if dialog_was_closed {
                 dialog.report_open(source, ctx);
@@ -164,9 +165,11 @@ impl<P: BackingView> PaneHeader<P> {
     }
 
     pub fn refresh_shared_session_link(&mut self, ctx: &mut ViewContext<Self>) {
-        self.sharing_dialog().update(ctx, |dialog, ctx| {
-            dialog.refresh_shared_session_link(ctx);
-        });
+        if let Some(content) = &self.shared_content {
+            content
+                .sharing_dialog
+                .update(ctx, |dialog, ctx| dialog.refresh_shared_session_link(ctx));
+        }
     }
 
     fn handle_sharing_dialog_event(
@@ -191,15 +194,14 @@ impl<P: BackingView> PaneHeader<P> {
         button_size_override: Option<f32>,
         app: &AppContext,
     ) {
-        if !self.is_sharing_dialog_enabled(app) {
+        let Some(content) = &self.shared_content else {
             return;
-        }
-
-        let is_unsharable_conversation = self
-            .sharing_dialog()
-            .as_ref(app)
-            .is_unsharable_conversation(app);
-        let editability = self.sharing_dialog().as_ref(app).editability(app);
+        };
+        let Some(dialog) = self.enabled_sharing_dialog(app) else {
+            return;
+        };
+        let is_unsharable_conversation = dialog.as_ref(app).is_unsharable_conversation(app);
+        let editability = dialog.as_ref(app).editability(app);
 
         let (primary_button_icon, primary_button_active, primary_tooltip_text) =
             if is_unsharable_conversation {
@@ -233,7 +235,7 @@ impl<P: BackingView> PaneHeader<P> {
             appearance,
             primary_button_icon,
             primary_button_active,
-            self.shared_content.primary_button_handle.clone(),
+            content.primary_button_handle.clone(),
             icon_color,
         )
         .with_tooltip(move || {
@@ -280,7 +282,7 @@ impl<P: BackingView> PaneHeader<P> {
                     appearance,
                     Icon::Eye,
                     false,
-                    self.shared_content.view_only_icon_handle.clone(),
+                    content.view_only_icon_handle.clone(),
                     icon_color,
                 )
             } else {
@@ -288,7 +290,7 @@ impl<P: BackingView> PaneHeader<P> {
                     appearance,
                     Icon::Eye,
                     false,
-                    self.shared_content.view_only_icon_handle.clone(),
+                    content.view_only_icon_handle.clone(),
                 )
             }
             .with_tooltip(move || ui_builder.tool_tip(tooltip_text).build().finish())

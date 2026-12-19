@@ -21,6 +21,8 @@ fn main() -> Result<()> {
     cfg_aliases! {
         linux_or_windows: { any(target_os = "linux", windows) },
         enable_crash_recovery: { linux_or_windows },
+        native_mcp: { all(not(target_family = "wasm"), feature = "mcp_server") },
+        cloud_tracing: { all(not(target_family = "wasm"), feature = "cloud_mode") },
     }
 
     println!("cargo:rerun-if-changed=build.rs");
@@ -238,7 +240,9 @@ fn add_features(target_family: &str, target_os: &str) {
         println!("cargo:rustc-cfg=feature=\"iterm_images\"");
     }
 
-    if env::var("PROFILE").ok().is_some_and(|val| val == "debug") {
+    if env::var_os("CARGO_FEATURE_AGENT_MODE").is_some()
+        && env::var("PROFILE").ok().is_some_and(|val| val == "debug")
+    {
         println!("cargo:rustc-cfg=feature=\"agent_mode_debug\"");
     }
 }

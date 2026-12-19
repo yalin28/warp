@@ -171,7 +171,7 @@ pub use util::bindings::cmd_or_ctrl_shift;
 use watcher::HomeDirectoryWatcher;
 
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(feature = "agent_mode", not(target_family = "wasm")))]
 use crate::ai::aws_credentials::AwsCredentialRefresher as _;
 #[cfg(not(target_family = "wasm"))]
 use crate::ai::geap_credentials::GeapCredentialRefresher as _;
@@ -323,7 +323,7 @@ fn determine_agent_source(
 ) -> Option<crate::ai::ambient_agents::AgentSource> {
     match launch_mode {
         LaunchMode::App { .. } | LaunchMode::Test { .. } => {
-            Some(crate::ai::ambient_agents::AgentSource::CloudMode)
+            (!warp_lite::is_active()).then_some(crate::ai::ambient_agents::AgentSource::CloudMode)
         }
         // RemoteServerProxy and RemoteServerDaemon are headless server
         // processes that don't use the agent subsystem.
@@ -534,7 +534,7 @@ impl LaunchMode {
     /// processes (daemon, CLI, proxy, TUI) would otherwise contend for the fixed port.
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     fn should_start_local_http_server(&self) -> bool {
-        !self.is_headless()
+        !warp_lite::is_active() && !self.is_headless()
     }
 
     /// Returns `true` if this process can build and sync codebase indices.
@@ -543,7 +543,7 @@ impl LaunchMode {
             LaunchMode::RemoteServerDaemon { .. } => {
                 FeatureFlag::RemoteCodebaseIndexing.is_enabled()
             }
-            LaunchMode::App { .. } | LaunchMode::Test { .. } => true,
+            LaunchMode::App { .. } | LaunchMode::Test { .. } => !warp_lite::is_active(),
             LaunchMode::RemoteServerProxy => false,
             // Codebase indexing stays off for the TUI until it has deferred
             // persisted-index restore and multi-process-safe snapshot writes
@@ -581,9 +581,8 @@ impl LaunchMode {
     /// Whether profiling and tracing should be initialized.
     pub(crate) fn needs_profiling(&self) -> bool {
         match self {
-            LaunchMode::App { .. }
-            | LaunchMode::Test { .. }
-            | LaunchMode::RemoteServerDaemon { .. }
+            LaunchMode::App { .. } | LaunchMode::Test { .. } => !warp_lite::is_active(),
+            LaunchMode::RemoteServerDaemon { .. }
             | LaunchMode::RemoteServerProxy
             | LaunchMode::Tui { .. } => true,
         }
@@ -744,7 +743,11 @@ pub fn run() -> Result<()> {
         return Ok(());
     }
 
-    let api_key = args.api_key().cloned();
+    let api_key = if warp_lite::is_active() {
+        None
+    } else {
+        args.api_key().cloned()
+    };
     run_internal(LaunchMode::App {
         args: args.into_app_args(),
         api_key,
@@ -895,13 +898,13 @@ fn run_internal(mut launch_mode: LaunchMode) -> Result<()> {
     #[cfg(windows)]
     dynamic_libraries::configure_library_loading();
 
-    if launch_mode.needs_profiling() {
-        profiling::init();
-    }
-
     // The `run` function already initializes feature flags, but ensure they're initialized here
     // for other entrypoints.
     features::init_feature_flags();
+
+    if launch_mode.needs_profiling() {
+        profiling::init();
+    }
 
     #[cfg(feature = "crash_reporting")]
     if !warp_lite::is_active() && launch_mode.needs_crash_reporting() {
@@ -1375,7 +1378,7 @@ pub(crate) fn initialize_app(
     // Daemon auth arrives through the client handshake, so avoid platform keychains that may
     // require an interactive unlock prompt. Other headless modes still use secure storage for
     // persisted login and BYO provider credentials.
-    if matches!(launch_mode, LaunchMode::RemoteServerDaemon { .. }) {
+    if warp_lite::is_active() || matches!(launch_mode, LaunchMode::RemoteServerDaemon { .. }) {
         warpui_extras::secure_storage::register_unavailable(ctx);
     } else {
         // Register an implementation of the secure storage service.
@@ -1427,7 +1430,9 @@ pub(crate) fn initialize_app(
     // NetworkLogModel must be registered before ServerApiProvider so that
     // `NetworkLogModel::install_on_clients` can reach it when forwarding items
     // captured by the HTTP client hooks.
-    ctx.add_singleton_model(|_ctx| NetworkLogModel::default());
+    if !warp_lite::is_active() {
+        ctx.add_singleton_model(|_ctx| NetworkLogModel::default());
+    }
 
     // Create a shared IAP state for staging builds. The same `Arc<IapState>`
     // is handed to both `ServerApi` (for sync reads on the request path) and
@@ -1448,19 +1453,25 @@ pub(crate) fn initialize_app(
     // treated as absent everywhere: it identifies no task and must not enable the
     // runner-context IAP WIF mint below.
     #[cfg(not(target_family = "wasm"))]
-    let ambient_agent_task_id: Option<AmbientAgentTaskId> = std::env::var(warp_cli::OZ_RUN_ID_ENV)
-        .ok()
-        .and_then(|run_id| match run_id.parse() {
-            Ok(task_id) => Some(task_id),
-            Err(err) => {
-                log::warn!("Ignoring invalid {}: {err}", warp_cli::OZ_RUN_ID_ENV);
-                None
-            }
-        });
+    let ambient_agent_task_id: Option<AmbientAgentTaskId> = if warp_lite::is_active() {
+        None
+    } else {
+        std::env::var(warp_cli::OZ_RUN_ID_ENV)
+            .ok()
+            .and_then(|run_id| match run_id.parse() {
+                Ok(task_id) => Some(task_id),
+                Err(err) => {
+                    log::warn!("Ignoring invalid {}: {err}", warp_cli::OZ_RUN_ID_ENV);
+                    None
+                }
+            })
+    };
     #[cfg(not(target_family = "wasm"))]
-    server_api.set_ambient_agent_task_id(ambient_agent_task_id);
+    if !warp_lite::is_active() {
+        server_api.set_ambient_agent_task_id(ambient_agent_task_id);
+    }
     let ai_client = server_api_provider.as_ref(ctx).get_ai_client();
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(cloud_tracing)]
     if !FeatureFlag::WarpLite.is_enabled() {
         // Refresh starts only after the authenticated server client exists; tracing initialization
         // remains responsible for deciding whether this process opted in to cloud-agent export.
@@ -1474,15 +1485,14 @@ pub(crate) fn initialize_app(
 
     if !warp_lite::is_active() {
         ctx.add_singleton_model(AppTelemetryContextProvider::new_context_provider);
+        ctx.add_singleton_model(|ctx| {
+            AuthManager::new(
+                server_api.clone(),
+                server_api_provider.as_ref(ctx).get_auth_client(),
+                ctx,
+            )
+        });
     }
-
-    ctx.add_singleton_model(|ctx| {
-        AuthManager::new(
-            server_api.clone(),
-            server_api_provider.as_ref(ctx).get_auth_client(),
-            ctx,
-        )
-    });
 
     ctx.add_singleton_model(|_ctx| GPUState::new());
 
@@ -1643,63 +1653,65 @@ pub(crate) fn initialize_app(
         )
     });
 
-    // Initialize ApiKeyManager after UserWorkspaces so it can subscribe to workspace/settings changes
-    ctx.add_singleton_model(|ctx| {
-        #[cfg_attr(target_family = "wasm", allow(unused_mut))]
-        let mut manager = ::ai::api_keys::ApiKeyManager::new(ctx);
-        #[cfg(not(target_family = "wasm"))]
-        if matches!(launch_mode, LaunchMode::Tui { .. }) {
-            manager.subscribe_to_tui_api_key_changes(ctx);
-        }
-        #[cfg(not(target_family = "wasm"))]
-        manager.subscribe_to_settings_changes(ctx);
-        // Gemini Enterprise (GEAP) credential refresh triggers: workspace
-        // settings saves / team changes and the member's enablement toggle.
-        #[cfg(not(target_family = "wasm"))]
-        if FeatureFlag::GeminiEnterprise.is_enabled() {
-            manager.subscribe_to_geap_settings_changes(ctx);
-        }
-        // The Grok subscription refresher (`ai::grok_subscription`) has no
-        // visibility into workspace policy, so wire the BYO API key policy in
-        // here. The initial value resumes proactive refresh of any tokens
-        // restored from secure storage; TeamsChanged keeps the policy aligned
-        // as team data loads or the workspace changes.
-        #[cfg(not(target_family = "wasm"))]
-        if FeatureFlag::SuperGrok.is_enabled() {
-            use crate::workspaces::user_workspaces::UserWorkspacesEvent;
-            ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |manager, _, event, ctx| {
-                if matches!(event, UserWorkspacesEvent::TeamsChanged) {
-                    let allowed = UserWorkspaces::as_ref(ctx).is_byo_api_key_enabled(ctx);
-                    manager.set_grok_refresh_allowed(allowed, ctx);
-                }
-            });
-            let allowed = UserWorkspaces::as_ref(ctx).is_byo_api_key_enabled(ctx);
-            manager.set_grok_refresh_allowed(allowed, ctx);
-        }
-        manager
-    });
+    if !warp_lite::is_active() {
+        // Initialize ApiKeyManager after UserWorkspaces so it can subscribe to workspace/settings changes
+        ctx.add_singleton_model(|ctx| {
+            #[cfg_attr(target_family = "wasm", allow(unused_mut))]
+            let mut manager = ::ai::api_keys::ApiKeyManager::new(ctx);
+            #[cfg(not(target_family = "wasm"))]
+            if matches!(launch_mode, LaunchMode::Tui { .. }) {
+                manager.subscribe_to_tui_api_key_changes(ctx);
+            }
+            #[cfg(all(feature = "agent_mode", not(target_family = "wasm")))]
+            manager.subscribe_to_settings_changes(ctx);
+            // Gemini Enterprise (GEAP) credential refresh triggers: workspace
+            // settings saves / team changes and the member's enablement toggle.
+            #[cfg(not(target_family = "wasm"))]
+            if FeatureFlag::GeminiEnterprise.is_enabled() {
+                manager.subscribe_to_geap_settings_changes(ctx);
+            }
+            // The Grok subscription refresher (`ai::grok_subscription`) has no
+            // visibility into workspace policy, so wire the BYO API key policy in
+            // here. The initial value resumes proactive refresh of any tokens
+            // restored from secure storage; TeamsChanged keeps the policy aligned
+            // as team data loads or the workspace changes.
+            #[cfg(not(target_family = "wasm"))]
+            if FeatureFlag::SuperGrok.is_enabled() {
+                use crate::workspaces::user_workspaces::UserWorkspacesEvent;
+                ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |manager, _, event, ctx| {
+                    if matches!(event, UserWorkspacesEvent::TeamsChanged) {
+                        let allowed = UserWorkspaces::as_ref(ctx).is_byo_api_key_enabled(ctx);
+                        manager.set_grok_refresh_allowed(allowed, ctx);
+                    }
+                });
+                let allowed = UserWorkspaces::as_ref(ctx).is_byo_api_key_enabled(ctx);
+                manager.set_grok_refresh_allowed(allowed, ctx);
+            }
+            manager
+        });
 
-    ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |_, event, ctx| {
-        if matches!(
-            event,
-            UserWorkspacesEvent::CurrentWorkspaceChanged
-                | UserWorkspacesEvent::AiOveragesUpdated
-                | UserWorkspacesEvent::PurchaseAddonCreditsSuccess
-        ) {
-            AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                usage_model.request_availability_refresh(ctx);
-            });
-        }
-    });
-    ctx.subscribe_to_model(
-        &::ai::api_keys::ApiKeyManager::handle(ctx),
-        |_, event, ctx| {
-            let ::ai::api_keys::ApiKeyManagerEvent::KeysUpdated = event;
-            AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
-                usage_model.request_availability_refresh(ctx);
-            });
-        },
-    );
+        ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |_, event, ctx| {
+            if matches!(
+                event,
+                UserWorkspacesEvent::CurrentWorkspaceChanged
+                    | UserWorkspacesEvent::AiOveragesUpdated
+                    | UserWorkspacesEvent::PurchaseAddonCreditsSuccess
+            ) {
+                AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
+                    usage_model.request_availability_refresh(ctx);
+                });
+            }
+        });
+        ctx.subscribe_to_model(
+            &::ai::api_keys::ApiKeyManager::handle(ctx),
+            |_, event, ctx| {
+                let ::ai::api_keys::ApiKeyManagerEvent::KeysUpdated = event;
+                AIRequestUsageModel::handle(ctx).update(ctx, |usage_model, ctx| {
+                    usage_model.request_availability_refresh(ctx);
+                });
+            },
+        );
+    }
 
     ctx.add_singleton_model(AntivirusInfo::new);
 
@@ -1734,13 +1746,15 @@ pub(crate) fn initialize_app(
     ctx.add_singleton_model(|_| RecordingController::new());
     ctx.add_singleton_model(|_| NetworkLogPaneManager::default());
     ctx.add_singleton_model(|_| pricing::PricingInfoModel::new());
-    ctx.add_singleton_model(|ctx| {
-        // Not using the *Provider types isn't ideal, but it's worth it for the ability to move managed secrets to a separate crate.
-        ManagedSecretManager::new(
-            server_api_provider.as_ref(ctx).get_managed_secrets_client(),
-            auth_state.clone(),
-        )
-    });
+    if !warp_lite::is_active() {
+        ctx.add_singleton_model(|ctx| {
+            // Not using the *Provider types isn't ideal, but it's worth it for the ability to move managed secrets to a separate crate.
+            ManagedSecretManager::new(
+                server_api_provider.as_ref(ctx).get_managed_secrets_client(),
+                auth_state.clone(),
+            )
+        });
+    }
 
     #[cfg(target_os = "macos")]
     if !launch_mode.is_headless() {
@@ -1768,7 +1782,9 @@ pub(crate) fn initialize_app(
     #[cfg(not(target_family = "wasm"))]
     ctx.add_singleton_model(remote_server::codebase_index_model::RemoteCodebaseIndexModel::new);
     #[cfg(not(target_family = "wasm"))]
-    remote_server::wire_auth_token_rotation(ctx);
+    if !warp_lite::is_active() {
+        remote_server::wire_auth_token_rotation(ctx);
+    }
 
     log::info!(
         "Starting warp with channel state {} and version {:?}",
@@ -2017,60 +2033,62 @@ pub(crate) fn initialize_app(
     #[cfg(feature = "local_fs")]
     ctx.add_singleton_model(|_| LanguageServerShutdownManager::new());
 
-    let notebooks = cloud_objects
-        .iter()
-        .filter_map(|object| {
-            let notebook: Option<&CloudNotebook> = object.into();
-            notebook
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-
-    let mut all_queue_items = Vec::new();
-    let objects_with_pending_changes = cloud_objects
-        .iter()
-        .filter(|object| object.metadata().has_pending_content_changes())
-        .cloned()
-        .collect::<Vec<_>>();
-    all_queue_items.extend(QueueItem::from_cached_objects(
-        objects_with_pending_changes.into_iter(),
-    ));
-
-    let cloud_model = ctx.add_singleton_model(|_ctx| {
-        CloudModel::new(
-            persistence_writer.sender(),
-            cloud_objects,
-            time_of_next_force_object_refresh,
-        )
-    });
-    if !warp_lite::is_active() {
-        ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
-    }
-
-    let unsynced_actions: Vec<(CloudObjectTypeAndId, ObjectAction)> = object_actions
-        .iter()
-        .filter(|action| action.is_pending())
-        .filter_map(|action| {
-            cloud_model.read(ctx, |model, _| {
-                let object = model.get_by_uid(&action.uid);
-                object.map(|o| (o.cloud_object_type_and_id(), action.clone()))
+    let notebooks = if warp_lite::is_active() {
+        None
+    } else {
+        let notebooks = cloud_objects
+            .iter()
+            .filter_map(|object| {
+                let notebook: Option<&CloudNotebook> = object.into();
+                notebook
             })
-        })
-        .collect::<Vec<_>>();
+            .cloned()
+            .collect::<Vec<_>>();
 
-    all_queue_items.extend(QueueItem::from_unsynced_actions(
-        unsynced_actions.into_iter(),
-    ));
+        let mut all_queue_items = Vec::new();
+        let objects_with_pending_changes = cloud_objects
+            .iter()
+            .filter(|object| object.metadata().has_pending_content_changes())
+            .cloned()
+            .collect::<Vec<_>>();
+        all_queue_items.extend(QueueItem::from_cached_objects(
+            objects_with_pending_changes.into_iter(),
+        ));
 
-    // UpdateManager subscribes to this queue during startup. Dequeue stays
-    // disabled while Warp Lite is active, so pending cloud writes are not sent.
-    ctx.add_singleton_model(|ctx| {
-        SyncQueue::new(
-            all_queue_items,
-            server_api_provider.as_ref(ctx).get_cloud_objects_client(),
-            ctx,
-        )
-    });
+        let cloud_model = ctx.add_singleton_model(|_ctx| {
+            CloudModel::new(
+                persistence_writer.sender(),
+                cloud_objects,
+                time_of_next_force_object_refresh,
+            )
+        });
+        ctx.add_singleton_model(ai::cloud_environments::CloudEnvironmentCatalog::new);
+
+        let unsynced_actions: Vec<(CloudObjectTypeAndId, ObjectAction)> = object_actions
+            .iter()
+            .filter(|action| action.is_pending())
+            .filter_map(|action| {
+                cloud_model.read(ctx, |model, _| {
+                    let object = model.get_by_uid(&action.uid);
+                    object.map(|o| (o.cloud_object_type_and_id(), action.clone()))
+                })
+            })
+            .collect::<Vec<_>>();
+
+        all_queue_items.extend(QueueItem::from_unsynced_actions(
+            unsynced_actions.into_iter(),
+        ));
+
+        ctx.add_singleton_model(|ctx| {
+            SyncQueue::new(
+                all_queue_items,
+                server_api_provider.as_ref(ctx).get_cloud_objects_client(),
+                ctx,
+            )
+        });
+
+        Some(notebooks)
+    };
 
     if !warp_lite::is_active() {
         let conversations = &multi_agent_conversations;
@@ -2121,17 +2139,17 @@ pub(crate) fn initialize_app(
         });
     }
 
-    ctx.add_singleton_model(|_| UserProfiles::new(restored_user_profiles));
-
-    ctx.add_singleton_model(|_| ObjectActions::new(object_actions));
+    if !warp_lite::is_active() {
+        ctx.add_singleton_model(|_| UserProfiles::new(restored_user_profiles));
+        ctx.add_singleton_model(|_| ObjectActions::new(object_actions));
+    }
 
     ctx.add_singleton_model(|_| AudibleBell::new());
 
-    // This model has to be registered after the user workspaces model because it relies on it,
-    // and before the UpdateManager models because they rely on the TeamTester model.
-    ctx.add_singleton_model(TeamTesterStatus::new);
-
-    if !FeatureFlag::WarpLite.is_enabled() {
+    if !warp_lite::is_active() {
+        // This model has to be registered after the user workspaces model because it relies on it,
+        // and before the UpdateManager models because they rely on the TeamTester model.
+        ctx.add_singleton_model(TeamTesterStatus::new);
         ctx.add_singleton_model(|ctx| {
             TeamUpdateManager::new(
                 server_api_provider.as_ref(ctx).get_team_client(),
@@ -2139,17 +2157,15 @@ pub(crate) fn initialize_app(
                 ctx,
             )
         });
-    }
 
-    ctx.add_singleton_model(|ctx| {
-        UpdateManager::new(
-            persistence_writer.sender(),
-            server_api_provider.as_ref(ctx).get_cloud_objects_client(),
-            ctx,
-        )
-    });
+        ctx.add_singleton_model(|ctx| {
+            UpdateManager::new(
+                persistence_writer.sender(),
+                server_api_provider.as_ref(ctx).get_cloud_objects_client(),
+                ctx,
+            )
+        });
 
-    if !FeatureFlag::WarpLite.is_enabled() {
         let toml_file_path = settings::user_preferences_toml_file_path();
         ctx.add_singleton_model(move |ctx| {
             initialize_cloud_preferences_syncer(
@@ -2202,10 +2218,10 @@ pub(crate) fn initialize_app(
         ctx.add_singleton_model(ExportManager::new);
         ctx.add_singleton_model(|_| OpenedFilesModel::new());
     }
-    // Quit flushes open notebooks through this model. Construction only parses
-    // locally cached notebook text.
-    ctx.add_singleton_model(|ctx| NotebookManager::new(notebooks, ctx));
-    ctx.add_singleton_model(NotebookKeybindings::new);
+    if let Some(notebooks) = notebooks {
+        ctx.add_singleton_model(|ctx| NotebookManager::new(notebooks, ctx));
+        ctx.add_singleton_model(NotebookKeybindings::new);
+    }
     ctx.add_singleton_model(TerminalKeybindings::new);
     ctx.add_singleton_model(|_| ActiveSession::default());
     if !FeatureFlag::WarpLite.is_enabled() {
@@ -2223,78 +2239,81 @@ pub(crate) fn initialize_app(
         ctx.add_singleton_model(system::SystemInfo::new);
     }
 
-    // In a sandboxed Oz runner, mint IAP tokens by self-minting via Workload
-    // Identity Federation (impersonating the IAP access service account). Gated
-    // on a valid ambient-agent task id so local staging clients — and any runner
-    // with a stray or malformed OZ_RUN_ID — keep using the gcloud path.
-    #[cfg(not(target_family = "wasm"))]
-    let managed_iap_mint = ambient_agent_task_id.is_some().then(|| {
-        let client = server_api_provider.as_ref(ctx).get_managed_secrets_client();
-        ManagedIapMint::new(Arc::new(ManagedSecretsIapMinter::new(client)))
-    });
-    #[cfg(target_family = "wasm")]
-    let managed_iap_mint: Option<ManagedIapMint> = None;
-
-    // `IapManager` drives IAP token refresh for staging builds.
-    // Register it after `LocalShellState`: the Manager needs to know where the gcloud
-    // cli lives & thus needs PATH config set by ~/.zshrc et al.
-    //
-    // Registered on all targets (including wasm) so consumers such as the
-    // shared-session viewer network — which compiles and runs on wasm — can
-    // read the singleton without panicking. On wasm `iap_state` is always
-    // `None`, making this an inert no-op: `IapManager::new` early-returns from
-    // its refresh loop and `iap_state()` yields no proxy-auth header.
-    ctx.add_singleton_model(move |ctx| {
-        let path_resolver = Box::new(|_ctx: &mut AppContext| {
-            #[cfg(feature = "local_tty")]
-            let path_future = LocalShellState::handle(_ctx).update(_ctx, |shell_state, ctx| {
-                shell_state.get_interactive_path_env_var(ctx)
-            });
-
-            #[cfg(not(feature = "local_tty"))]
-            let path_future =
-                futures::FutureExt::boxed_local(futures::future::ready(None::<String>));
-
-            path_future
+    if !warp_lite::is_active() {
+        // In a sandboxed Oz runner, mint IAP tokens by self-minting via Workload
+        // Identity Federation (impersonating the IAP access service account). Gated
+        // on a valid ambient-agent task id so local staging clients — and any runner
+        // with a stray or malformed OZ_RUN_ID — keep using the gcloud path.
+        #[cfg(not(target_family = "wasm"))]
+        let managed_iap_mint = ambient_agent_task_id.is_some().then(|| {
+            let client = server_api_provider.as_ref(ctx).get_managed_secrets_client();
+            ManagedIapMint::new(Arc::new(ManagedSecretsIapMinter::new(client)))
         });
-        IapManager::new(iap_state, path_resolver, managed_iap_mint, ctx)
-    });
-    // Subscribe to IAP manager events to show toasts when refresh fails.
-    ctx.subscribe_to_model(&IapManager::handle(ctx), |_, e, ctx| {
-        match e {
-            IapManagerEvent::RefreshFailed {
-                message,
-                is_first_failure_of_streak,
-            } if *is_first_failure_of_streak => {
-                let window_id = ctx
-                    .windows()
-                    .active_window()
-                    .or_else(|| ctx.windows().ordered_window_ids().first().copied());
-                let Some(window_id) = window_id else {
-                    return;
-                };
-                let toast: DismissibleToast<WorkspaceAction> =
-                    DismissibleToast::error(format!("IAP credential refresh failed: {message}"));
-                ToastStack::handle(ctx).update(ctx, |stack, ctx| {
-                    stack.add_ephemeral_toast(toast, window_id, ctx);
-                });
-            }
-            _ => {}
-        };
-    });
+        #[cfg(target_family = "wasm")]
+        let managed_iap_mint: Option<ManagedIapMint> = None;
 
-    // Interactive clients gate startup user authentication on IAP here, since the request
-    // itself calls the IAP-gated warp-server — except the TUI, which authenticates
-    // immediately and resolves IAP out of band (see `startup_auth_is_non_blocking`).
-    let startup_authentication = pending_api_key
-        .map(StartupUserAuthentication::ApiKey)
-        .or_else(|| user_is_logged_in.then_some(StartupUserAuthentication::RefreshUser));
-    if let Some(authentication) = startup_authentication {
-        authenticate_user_after_iap_access(
-            authentication,
-            startup_auth_is_non_blocking(launch_mode),
-            ctx,
-        );
+        // `IapManager` drives IAP token refresh for staging builds.
+        // Register it after `LocalShellState`: the Manager needs to know where the gcloud
+        // cli lives & thus needs PATH config set by ~/.zshrc et al.
+        //
+        // Registered on all targets (including wasm) so consumers such as the
+        // shared-session viewer network — which compiles and runs on wasm — can
+        // read the singleton without panicking. On wasm `iap_state` is always
+        // `None`, making this an inert no-op: `IapManager::new` early-returns from
+        // its refresh loop and `iap_state()` yields no proxy-auth header.
+        ctx.add_singleton_model(move |ctx| {
+            let path_resolver = Box::new(|_ctx: &mut AppContext| {
+                #[cfg(feature = "local_tty")]
+                let path_future = LocalShellState::handle(_ctx).update(_ctx, |shell_state, ctx| {
+                    shell_state.get_interactive_path_env_var(ctx)
+                });
+
+                #[cfg(not(feature = "local_tty"))]
+                let path_future =
+                    futures::FutureExt::boxed_local(futures::future::ready(None::<String>));
+
+                path_future
+            });
+            IapManager::new(iap_state, path_resolver, managed_iap_mint, ctx)
+        });
+        // Subscribe to IAP manager events to show toasts when refresh fails.
+        ctx.subscribe_to_model(&IapManager::handle(ctx), |_, e, ctx| {
+            match e {
+                IapManagerEvent::RefreshFailed {
+                    message,
+                    is_first_failure_of_streak,
+                } if *is_first_failure_of_streak => {
+                    let window_id = ctx
+                        .windows()
+                        .active_window()
+                        .or_else(|| ctx.windows().ordered_window_ids().first().copied());
+                    let Some(window_id) = window_id else {
+                        return;
+                    };
+                    let toast: DismissibleToast<WorkspaceAction> = DismissibleToast::error(
+                        format!("IAP credential refresh failed: {message}"),
+                    );
+                    ToastStack::handle(ctx).update(ctx, |stack, ctx| {
+                        stack.add_ephemeral_toast(toast, window_id, ctx);
+                    });
+                }
+                _ => {}
+            };
+        });
+
+        // Interactive clients gate startup user authentication on IAP here, since the request
+        // itself calls the IAP-gated warp-server — except the TUI, which authenticates
+        // immediately and resolves IAP out of band (see `startup_auth_is_non_blocking`).
+        let startup_authentication = pending_api_key
+            .map(StartupUserAuthentication::ApiKey)
+            .or_else(|| user_is_logged_in.then_some(StartupUserAuthentication::RefreshUser));
+        if let Some(authentication) = startup_authentication {
+            authenticate_user_after_iap_access(
+                authentication,
+                startup_auth_is_non_blocking(launch_mode),
+                ctx,
+            );
+        }
     }
 
     // Add a singleton model that holds the current prompt configuration.
@@ -2303,15 +2322,17 @@ pub(crate) fn initialize_app(
     // Add a singleton model for resizable modals whose size should be persisted through restarts.
     ctx.add_singleton_model(|_| ResizableData::default());
 
-    // Add a singleton model to maintain state of shared session across all windows.
-    ctx.add_singleton_model(terminal::shared_session::manager::Manager::new);
+    if !warp_lite::is_active() {
+        // Add a singleton model to maintain state of shared session across all windows.
+        ctx.add_singleton_model(terminal::shared_session::manager::Manager::new);
 
-    ctx.add_singleton_model(
-        terminal::shared_session::permissions_manager::SessionPermissionsManager::new,
-    );
+        ctx.add_singleton_model(
+            terminal::shared_session::permissions_manager::SessionPermissionsManager::new,
+        );
 
-    ctx.add_singleton_model(EnvVarCollectionManager::new);
-    ctx.add_singleton_model(WorkflowManager::new);
+        ctx.add_singleton_model(EnvVarCollectionManager::new);
+        ctx.add_singleton_model(WorkflowManager::new);
+    }
 
     if !warp_lite::is_active() && FeatureFlag::ScheduledAmbientAgents.is_enabled() {
         ctx.add_singleton_model(ScheduledAgentManager::new);
@@ -2399,11 +2420,13 @@ pub(crate) fn initialize_app(
 
     ctx.add_singleton_model(move |_| IgnoredSuggestionsModel::new(persisted_ignored_suggestions));
 
-    // Subscribe WorkflowAliases to the UpdateManager so that it can be notified when objects are
-    // trashed.
-    WorkflowAliases::handle(ctx).update(ctx, |aliases, ctx| {
-        aliases.connect(ctx);
-    });
+    if !warp_lite::is_active() {
+        // Subscribe WorkflowAliases to the UpdateManager so that it can be notified when objects are
+        // trashed.
+        WorkflowAliases::handle(ctx).update(ctx, |aliases, ctx| {
+            aliases.connect(ctx);
+        });
+    }
 
     #[cfg(not(target_family = "wasm"))]
     if launch_mode.should_start_local_http_server() {
@@ -2488,11 +2511,13 @@ pub(crate) fn app_callbacks(
             }
         })),
         on_will_terminate: Some(Box::new(move |ctx| {
-            NotebookManager::handle(ctx).update(ctx, |manager, ctx| {
-                // Notebooks are only saved periodically, so ensure that any pending changes have
-                // been sent to the writer thread before terminating.
-                manager.close_notebooks(ctx);
-            });
+            if !warp_lite::is_active() {
+                NotebookManager::handle(ctx).update(ctx, |manager, ctx| {
+                    // Notebooks are only saved periodically, so ensure that any pending changes have
+                    // been sent to the writer thread before terminating.
+                    manager.close_notebooks(ctx);
+                });
+            }
 
             PersistenceWriter::handle(ctx).update(ctx, |writer, _ctx| {
                 writer.terminate();

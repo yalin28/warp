@@ -11429,38 +11429,40 @@ impl TerminalView {
                         self.update_agent_view_pane_header(ctx);
                     }
 
-                    let exit_code_data =
-                        &json!({"exit_code": serialized_block.exit_code}).to_string();
+                    if !crate::warp_lite::is_active() {
+                        let exit_code_data =
+                            &json!({"exit_code": serialized_block.exit_code}).to_string();
 
-                    // If the block was a cloud workflow, record the workflow execution as an object action.
-                    if let Some(cloud_workflow_id) = cloud_workflow_id {
-                        let id_and_type = CloudObjectTypeAndId::Workflow(*cloud_workflow_id);
-                        UpdateManager::handle(ctx).update(ctx, move |update_manager, ctx| {
-                            update_manager.record_object_action(
-                                id_and_type,
-                                ObjectActionType::Execute,
-                                Some(exit_code_data.clone()),
-                                ctx,
-                            )
-                        });
-                    }
+                        // If the block was a cloud workflow, record the workflow execution as an object action.
+                        if let Some(cloud_workflow_id) = cloud_workflow_id {
+                            let id_and_type = CloudObjectTypeAndId::Workflow(*cloud_workflow_id);
+                            UpdateManager::handle(ctx).update(ctx, move |update_manager, ctx| {
+                                update_manager.record_object_action(
+                                    id_and_type,
+                                    ObjectActionType::Execute,
+                                    Some(exit_code_data.clone()),
+                                    ctx,
+                                )
+                            });
+                        }
 
-                    if let Some(cloud_env_var_collection_id) = cloud_env_var_collection_id {
-                        let id_and_type = CloudObjectTypeAndId::GenericStringObject {
-                            object_type: GenericStringObjectFormat::Json(
-                                JsonObjectType::EnvVarCollection,
-                            ),
+                        if let Some(cloud_env_var_collection_id) = cloud_env_var_collection_id {
+                            let id_and_type = CloudObjectTypeAndId::GenericStringObject {
+                                object_type: GenericStringObjectFormat::Json(
+                                    JsonObjectType::EnvVarCollection,
+                                ),
 
-                            id: *cloud_env_var_collection_id,
-                        };
-                        UpdateManager::handle(ctx).update(ctx, move |update_manager, ctx| {
-                            update_manager.record_object_action(
-                                id_and_type,
-                                ObjectActionType::Execute,
-                                Some(exit_code_data.clone()),
-                                ctx,
-                            )
-                        });
+                                id: *cloud_env_var_collection_id,
+                            };
+                            UpdateManager::handle(ctx).update(ctx, move |update_manager, ctx| {
+                                update_manager.record_object_action(
+                                    id_and_type,
+                                    ObjectActionType::Execute,
+                                    Some(exit_code_data.clone()),
+                                    ctx,
+                                )
+                            });
+                        }
                     }
 
                     if let (

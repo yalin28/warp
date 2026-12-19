@@ -85,7 +85,7 @@ impl Deref for ServerApi {
     type Target = BaseClient;
 
     fn deref(&self) -> &Self::Target {
-        &self.base_client
+        self.base_client()
     }
 }
 
@@ -270,6 +270,7 @@ impl AIApiError {
 
     /// Format a stream error into a human-readable error message. This will read the response
     /// body if there is one.
+    #[cfg(feature = "agent_mode")]
     pub(crate) async fn from_stream_error(
         stream_type: &'static str,
         err: reqwest_eventsource::Error,
@@ -356,13 +357,34 @@ register_error!(AIApiError);
 /// client trait objects, or create your own. This helps keep `ServerApi` from being overloaded
 /// with disparate types of calls, and allows you to mock methods in tests.
 pub struct ServerApi {
-    base_client: Arc<BaseClient>,
+    base_client: std::sync::OnceLock<Arc<BaseClient>>,
     // TODO(jeff): Make `TelemetryApi` another type of client, and move it off `ServerApi`.
     telemetry_api: Option<TelemetryApi>,
     last_server_time: Arc<Mutex<Option<ServerTime>>>,
 }
 
 impl ServerApi {
+    fn base_client(&self) -> &Arc<BaseClient> {
+        self.base_client.get_or_init(|| {
+            // Shared GUI models retain a ServerApi handle. Lite has no account or auth event loop.
+            let (sender, _) = async_channel::bounded(1);
+            Arc::new(BaseClient::new(
+                Arc::new(http_client::Client::offline()),
+                Arc::new(AuthState::new_local()),
+                sender,
+                None,
+                GraphqlRoutingConfig { path_prefix: None },
+                AuthenticatedGraphqlConfig::default(),
+                None,
+            ))
+        })
+    }
+
+    #[cfg(feature = "integration_tests")]
+    pub(crate) fn has_transport(&self) -> bool {
+        self.base_client.get().is_some()
+    }
+
     fn new(
         auth_state: Arc<AuthState>,
         event_sender: async_channel::Sender<AuthEvent>,
@@ -421,7 +443,7 @@ impl ServerApi {
         ));
 
         Self {
-            base_client,
+            base_client: base_client.into(),
             telemetry_api,
             last_server_time: Arc::new(Mutex::new(None)),
         }
@@ -464,7 +486,7 @@ impl ServerApi {
 
     /// Sets the ambient agent task ID to be sent with all subsequent requests.
     pub fn set_ambient_agent_task_id(&self, task_id: Option<AmbientAgentTaskId>) {
-        self.base_client
+        self.base_client()
             .set_ambient_agent_task_id(task_id.map(|task_id| task_id.to_string()));
     }
 
@@ -491,7 +513,7 @@ impl ServerApi {
         QF: 'a,
     {
         warp_server_client::graphql_helpers::send_graphql_request(
-            &self.base_client,
+            self.base_client(),
             operation,
             timeout,
         )
@@ -527,7 +549,7 @@ impl ServerApi {
             ChannelState::rtc_http_url()
         );
 
-        let mut request = self.base_client.http_client().get(&url);
+        let mut request = self.http_client().get(&url);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -566,7 +588,7 @@ impl ServerApi {
             urlencoding::encode(ancestor_run_id),
         );
 
-        let mut request = self.base_client.http_client().get(&url);
+        let mut request = self.http_client().get(&url);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -600,7 +622,7 @@ impl ServerApi {
             ChannelState::rtc_http_url()
         );
 
-        let mut request = self.base_client.http_client().get(&url);
+        let mut request = self.http_client().get(&url);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -628,7 +650,7 @@ impl ServerApi {
 
         let url = format!("{}/api/v1/{}", ChannelState::server_root_url(), path);
 
-        let mut request = self.base_client.http_client().post(&url).json(body);
+        let mut request = self.http_client().post(&url).json(body);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -738,7 +760,7 @@ impl ServerApi {
 
         let url = format!("{}/api/v1/{}", ChannelState::server_root_url(), path);
 
-        let mut request = self.base_client.http_client().patch(&url).json(body);
+        let mut request = self.http_client().patch(&url).json(body);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -765,7 +787,7 @@ impl ServerApi {
         match self.get_or_refresh_access_token().await {
             Ok(auth_token) => {
                 let url = format!("{}/client/login", ChannelState::server_root_url());
-                let mut request = self.base_client.http_client().post(&url);
+                let mut request = self.http_client().post(&url);
                 if let Some(token) = auth_token.as_bearer_token() {
                     request = request.bearer_auth(token);
                 }
@@ -862,7 +884,7 @@ impl ServerApi {
     ) -> Result<GetRelevantFilesResponse, AIApiError> {
         let auth_token = self.get_or_refresh_access_token().await?;
 
-        let mut request_builder = self.base_client.http_client().post(format!(
+        let mut request_builder = self.http_client().post(format!(
             "{}/ai/relevant_files",
             ChannelState::server_root_url()
         ));
@@ -901,12 +923,7 @@ impl ServerApi {
 
         let time_endpoint = format!("{}/current_time", ChannelState::server_root_url());
         log::info!("Sending server time request to {}", &time_endpoint);
-        let res = self
-            .base_client
-            .http_client()
-            .get(&time_endpoint)
-            .send()
-            .await?;
+        let res = self.http_client().get(&time_endpoint).send().await?;
 
         if !res.status().is_success() {
             self.observe_iap_challenge(&res);
@@ -940,7 +957,6 @@ impl ServerApi {
 /// or any of its implemented trait objects.
 pub struct ServerApiProvider {
     server_api: Arc<ServerApi>,
-    auth_client: Arc<dyn AuthClient>,
 }
 
 impl ServerApiProvider {
@@ -952,6 +968,15 @@ impl ServerApiProvider {
         iap_state: Option<Arc<IapState>>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
+        if crate::warp_lite::is_active() {
+            return Self {
+                server_api: Arc::new(ServerApi {
+                    base_client: Default::default(),
+                    telemetry_api: None,
+                    last_server_time: Default::default(),
+                }),
+            };
+        }
         let (event_sender, event_receiver) = async_channel::bounded(10);
 
         let server_api = ServerApi::new(
@@ -988,11 +1013,7 @@ impl ServerApiProvider {
             |_, _| {},
         );
         let server_api = Arc::new(server_api);
-        let auth_client = Arc::new(AuthClientImpl::new(server_api.base_client.clone()));
-        Self {
-            server_api,
-            auth_client,
-        }
+        Self { server_api }
     }
 
     /// Handles fetching server-side experiments by updating the appropriate app state.
@@ -1013,11 +1034,7 @@ impl ServerApiProvider {
     #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
     pub fn new_for_test() -> Self {
         let server_api = Arc::new(ServerApi::new_for_test());
-        let auth_client = Arc::new(AuthClientImpl::new(server_api.base_client.clone()));
-        Self {
-            server_api,
-            auth_client,
-        }
+        Self { server_api }
     }
 
     /// Returns a handle to the underlying [`ServerApi`] object.
@@ -1027,7 +1044,7 @@ impl ServerApiProvider {
     }
 
     pub fn get_auth_client(&self) -> Arc<dyn AuthClient> {
-        self.auth_client.clone()
+        Arc::new(AuthClientImpl::new(self.server_api.base_client().clone()))
     }
 
     pub fn get_workspace_client(&self) -> Arc<dyn WorkspaceClient> {

@@ -12,7 +12,7 @@ use std::str::FromStr;
 use anyhow::{Result, anyhow, ensure};
 use session_sharing_protocol::common::SessionId;
 use url::Url;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use warp_errors::report_error;
 use warp_util::path::LineAndColumnArg;
 use warpui::notification::UserNotification;
@@ -481,7 +481,7 @@ impl UriHost {
                 ctx.dispatch_global_action("root_view::open_new", &());
             }
             UriHost::Mcp => {
-                #[cfg(not(target_family = "wasm"))]
+                #[cfg(native_mcp)]
                 {
                     let result = crate::ai::mcp::TemplatableMCPServerManager::handle(ctx)
                         .update(ctx, |manager, _ctx| manager.handle_oauth_callback(url));

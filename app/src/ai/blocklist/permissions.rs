@@ -18,7 +18,7 @@ use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{
     ActionPermission, AskUserQuestionPermission, ExecutionProfileId, WriteToPtyPermission,
 };
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::mcp::mcp_provider_from_file_path;
 use crate::settings::{
@@ -450,6 +450,7 @@ impl BlocklistAIPermissions {
         self.get_write_to_pty_setting(terminal_view_id, scope, ctx)
     }
 
+    #[cfg(any(native_mcp, test))]
     pub fn get_mcp_permissions_setting_for_profile(
         &self,
         ctx: &AppContext,
@@ -465,6 +466,7 @@ impl BlocklistAIPermissions {
             .mcp_permissions
     }
 
+    #[cfg(any(native_mcp, test))]
     pub fn get_mcp_permissions_setting(
         &self,
         ctx: &AppContext,
@@ -475,6 +477,7 @@ impl BlocklistAIPermissions {
         self.get_mcp_permissions_setting_for_profile(ctx, active_profile.id())
     }
 
+    #[cfg(any(native_mcp, test))]
     pub fn get_mcp_allowlist_for_profile(
         &self,
         ctx: &AppContext,
@@ -491,6 +494,7 @@ impl BlocklistAIPermissions {
             .clone()
     }
 
+    #[cfg(any(native_mcp, test))]
     pub fn get_mcp_allowlist(
         &self,
         ctx: &AppContext,
@@ -501,6 +505,7 @@ impl BlocklistAIPermissions {
         self.get_mcp_allowlist_for_profile(ctx, active_profile.id())
     }
 
+    #[cfg(any(native_mcp, test))]
     pub fn get_mcp_denylist_for_profile(
         &self,
         ctx: &AppContext,
@@ -517,6 +522,7 @@ impl BlocklistAIPermissions {
             .clone()
     }
 
+    #[cfg(any(native_mcp, test))]
     pub fn get_mcp_denylist(
         &self,
         ctx: &AppContext,
@@ -723,7 +729,7 @@ impl BlocklistAIPermissions {
         self.determine_write_permissions_from_active_profile(terminal_view_id, scope, ctx)
     }
 
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(native_mcp)]
     pub fn can_call_mcp_tool(
         &self,
         server_id: Option<&uuid::Uuid>,
@@ -755,7 +761,7 @@ impl BlocklistAIPermissions {
     }
 
     /// Returns whether or not Agent Mode can automatically read the given MCP resource.
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(native_mcp)]
     pub fn can_read_mcp_resource(
         &self,
         server_id: Option<&uuid::Uuid>,
@@ -789,7 +795,7 @@ impl BlocklistAIPermissions {
 
     /// Checks whether the given MCP server (identified by its template UUID) is permitted
     /// to be used based on the current MCP permission setting and allowlist/denylist.
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(any(native_mcp, test))]
     fn can_use_mcp_server(
         &self,
         conversation_id: &AIConversationId,

@@ -159,19 +159,20 @@ impl WorkflowsMoreInfoView {
             ..
         } = compute_workflow_display_data(workflow.as_workflow());
 
-        let environment_variables_dropdown = (!workflow.as_workflow().is_agent_mode_workflow())
-            .then(|| {
-                let dropdown = ctx.add_typed_action_view(|ctx| {
-                    let mut dropdown = EnvVarSelector::new(ctx);
-                    dropdown.set_orientation(FilterableDropdownOrientation::Up, ctx);
-                    dropdown.set_width(ENV_VAR_DROPDOWN_WIDTH, ctx);
-                    dropdown
-                });
-                ctx.subscribe_to_view(&dropdown, |me, _, event, ctx| {
-                    me.handle_env_var_selector_event(event, ctx);
-                });
+        let environment_variables_dropdown = (!crate::warp_lite::is_active()
+            && !workflow.as_workflow().is_agent_mode_workflow())
+        .then(|| {
+            let dropdown = ctx.add_typed_action_view(|ctx| {
+                let mut dropdown = EnvVarSelector::new(ctx);
+                dropdown.set_orientation(FilterableDropdownOrientation::Up, ctx);
+                dropdown.set_width(ENV_VAR_DROPDOWN_WIDTH, ctx);
                 dropdown
             });
+            ctx.subscribe_to_view(&dropdown, |me, _, event, ctx| {
+                me.handle_env_var_selector_event(event, ctx);
+            });
+            dropdown
+        });
 
         Self {
             workflow,

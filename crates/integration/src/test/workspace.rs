@@ -1887,6 +1887,8 @@ pub fn test_lite_local_entries() -> Builder {
             ExpectedExitStatus::Success,
             (),
         ))
+        .with_step(warp::integration_testing::assertions::go_offline())
+        .with_step(warp::integration_testing::assertions::go_online())
         .with_step(warp::integration_testing::workspace::check_lite_local_entries())
         .with_step(
             TestStep::new("Local commands remain available")

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Inspect the application graph separately so workspace feature unification cannot mask regressions.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+cargo tree --locked -p warp --no-default-features --features gui,warp_lite \
+  --edges normal,build --prefix none --format '{p}|{f}' | awk -F'|' '
+  {
+    split($1, package, " ")
+    name = package[1]
+    if (name == "warp") {
+      found = 1
+      if ($2 !~ /(^|,)warp_lite(,|$)/ || $2 ~ /(^|,)(default|agent_mode|cloud_mode|mcp_server)(,|$)/) {
+        print "Unexpected Lite features: " $2
+        failed = 1
+      }
+    }
+    if (name ~ /^(aws-config|aws-sdk-.*|warp_multi_agent_client|mcp|opentelemetry|opentelemetry-otlp)$/ ||
+        (name == "rmcp" && $2 ~ /(^|,)(client|server|auth|transport-[^,]+)(,|$)/)) {
+      print "Unexpected Lite dependency: " $0
+      failed = 1
+    }
+  }
+  END { exit (!found || failed) }
+'

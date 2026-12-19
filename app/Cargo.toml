@@ -146,7 +146,6 @@ warp_logging.workspace = true
 sentry = { workspace = true, optional = true }
 lz4_flex = "0.11"
 markdown_parser.workspace = true
-mcp.workspace = true
 memchr.workspace = true
 memo-map.workspace = true
 mermaid_to_svg.workspace = true
@@ -265,7 +264,7 @@ rmcp.workspace = true
 warp_isolation_platform.workspace = true
 warp_ripgrep.workspace = true
 warp_managed_secrets.workspace = true
-warp_multi_agent_client.workspace = true
+warp_multi_agent_client = { workspace = true, optional = true }
 local_control.workspace = true
 hashbrown.workspace = true
 rustc-hash.workspace = true
@@ -301,6 +300,7 @@ winit = { workspace = true }
 wgpu.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+mcp = { workspace = true, optional = true }
 app-installation-detection.workspace = true
 async-io.workspace = true
 axum.workspace = true
@@ -318,21 +318,20 @@ http_server.workspace = true
 hyper.workspace = true
 libsqlite3-sys = { version = "0.33.0", features = ["bundled"] }
 mio = { version = "1.1.1", features = ["os-poll", "os-ext"] }
-opentelemetry.workspace = true
-opentelemetry-http.workspace = true
-opentelemetry-otlp.workspace = true
-opentelemetry_sdk.workspace = true
+opentelemetry = { workspace = true, optional = true }
+opentelemetry-http = { workspace = true, optional = true }
+opentelemetry-otlp = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
 tokio.workspace = true
 tokio-util.workspace = true
-tracing-opentelemetry.workspace = true
-tracing-subscriber.workspace = true
+tracing-opentelemetry = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
 warp_errors = { workspace = true, features = ["tokio-errors", "websocket-errors"] }
 
 # AWS SDK (loading credentials for BYO LLM)
-aws-config = { version = "1.8.16", features = ["credentials-login"] }
-aws-credential-types = "1"
-aws-sdk-sts = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
-aws-types = "1"
+aws-config = { optional = true, version = "1.8.16", features = ["credentials-login"] }
+aws-credential-types = { version = "1", optional = true }
+aws-sdk-sts = { optional = true, version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 
 notify-debouncer-full.workspace = true
 rquickjs = { workspace = true, optional = true }
@@ -460,13 +459,18 @@ embed-resource = "3.0"
 
 # Note that we support channel-specific enables for these features
 [features]
-tui = ["warp_terminal/tui", "warpui_core/tui"]
+tui = ["mcp_server", "warp_terminal/tui", "warpui_core/tui"]
 ai_resume_button = []
 figma_detection = []
 bundled_skills = []
 supergrok = []
 gemini_enterprise = []
-agent_mode = []
+agent_mode = [
+    "dep:aws-config",
+    "dep:aws-credential-types",
+    "dep:aws-sdk-sts",
+    "dep:warp_multi_agent_client",
+]
 agent_mode_computer_use = []
 background_computer_use = []
 agent_mode_debug = []
@@ -503,7 +507,48 @@ cross_repo_context = []
 codebase_index_persistence = ["full_source_code_embedding"]
 well_known_mcp_ids = []
 factory_mcp = []
-warp_lite = []
+warp_lite = [
+    "osc_hyperlinks",
+    "render_continuous_block_selections_with_single_border",
+    "shell_selector",
+    "minimalist_ui",
+    "full_screen_zen_mode",
+    "workflow_aliases",
+    "ligatures",
+    "rect_selection",
+    "default_waterfall_mode",
+    "kitty_images",
+    "validate_autosuggestions",
+    "clear_autosuggestion_on_escape",
+    "command_palette_file_search",
+    "tab_close_button_on_left",
+    "allow_opening_file_links_using_editor_env",
+    "undo_closed_panes",
+    "file_tree",
+    "allow_ignoring_input_suggestions",
+    "ui_zoom",
+    "async_find",
+    "classic_completions",
+    "force_classic_completions",
+    "pluggable_notifications",
+    "global_search",
+    "new_tab_styling",
+    "richtext_multiselect",
+    "incremental_auto_reload",
+    "kitty_keyboard_protocol",
+    "inline_menu_headers",
+    "warpify_footer",
+    "configurable_toolbar",
+    "vertical_tabs",
+    "tab_configs",
+    "grouped_tabs",
+    "pinned_tabs",
+    "trim_trailing_blank_lines",
+    "settings_file",
+    "directory_tab_colors",
+    "terminal_lifecycle_recovery",
+    "ime_marked_text",
+]
 default = [
     "agent_mode",
     "osc_hyperlinks",
@@ -749,6 +794,7 @@ code_mode_chip = []
 github_pr_prompt_chip = []
 create_project_flow = []
 agent_mode_evals = [
+    "agent_mode",
     "integration_tests",
     "warpui/defer_scene_build",
     "full_source_code_embedding",
@@ -807,7 +853,7 @@ log_expensive_frames_in_sentry = []
 jupyter_notebook_rendering = []
 markdown_tables = []
 markdown_mermaid = []
-mcp_server = []
+mcp_server = ["dep:mcp"]
 mcp_oauth = []
 mcp_debugging_ids = []
 notebook_parameter = []
@@ -983,7 +1029,15 @@ ambient_agents_rtc = []
 team_api_keys = []
 named_agents = []
 classic_completions = []
-cloud_mode = []
+cloud_mode = [
+    "http_client/trace-link",
+    "dep:opentelemetry",
+    "dep:opentelemetry-http",
+    "dep:opentelemetry-otlp",
+    "dep:opentelemetry_sdk",
+    "dep:tracing-opentelemetry",
+    "dep:tracing-subscriber",
+]
 cloud_mode_from_local_session = []
 cloud_mode_image_context = []
 force_classic_completions = []

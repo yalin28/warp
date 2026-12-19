@@ -44,33 +44,36 @@ impl GeminiEnterpriseCredentialsErrorView {
                     )
                 })
         });
-        ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |view, manager, _event, ctx| {
-            if !view.refresh_requested {
-                return;
-            }
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |view, manager, _event, ctx| {
+                if !view.refresh_requested {
+                    return;
+                }
 
-            match manager.as_ref(ctx).geap_credentials_state().clone() {
-                GeapCredentialsState::Refreshing { .. } => {
-                    view.update_refresh_button("Refreshing...", true, ctx);
+                match manager.as_ref(ctx).geap_credentials_state().clone() {
+                    GeapCredentialsState::Refreshing { .. } => {
+                        view.update_refresh_button("Refreshing...", true, ctx);
+                    }
+                    GeapCredentialsState::Loaded {
+                        ref credentials, ..
+                    } if !credentials.needs_refresh() => {
+                        view.refresh_succeeded = true;
+                        view.update_refresh_button("Credentials refreshed", true, ctx);
+                    }
+                    GeapCredentialsState::Missing
+                    | GeapCredentialsState::Disabled
+                    | GeapCredentialsState::Unconfigured
+                    | GeapCredentialsState::Loaded { .. }
+                    | GeapCredentialsState::Failed { .. } => {
+                        view.refresh_requested = false;
+                        view.refresh_succeeded = false;
+                        view.update_refresh_button("Try again", false, ctx);
+                    }
                 }
-                GeapCredentialsState::Loaded {
-                    ref credentials, ..
-                } if !credentials.needs_refresh() => {
-                    view.refresh_succeeded = true;
-                    view.update_refresh_button("Credentials refreshed", true, ctx);
-                }
-                GeapCredentialsState::Missing
-                | GeapCredentialsState::Disabled
-                | GeapCredentialsState::Unconfigured
-                | GeapCredentialsState::Loaded { .. }
-                | GeapCredentialsState::Failed { .. } => {
-                    view.refresh_requested = false;
-                    view.refresh_succeeded = false;
-                    view.update_refresh_button("Try again", false, ctx);
-                }
-            }
-            ctx.notify();
-        });
+                ctx.notify();
+            });
+        }
+
         let manage_button = ctx.add_typed_action_view(|_| {
             ActionButton::new("Manage", NakedTheme)
                 .with_size(ButtonSize::InlineActionHeader)

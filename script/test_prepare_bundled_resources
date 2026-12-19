@@ -30,6 +30,17 @@ NO_LICENSES=1 \
   "$WORKSPACE_ROOT/script/prepare_bundled_resources" "$SOURCE_DESTINATION" dev
 cmp "$SOURCE_SCHEMA" "$SOURCE_DESTINATION/settings_schema.json"
 
+# Rebuilding Lite into an existing bundle must also remove skills from older builds.
+test -d "$SOURCE_DESTINATION/bundled/skills"
+test -d "$SOURCE_DESTINATION/bundled/mcp_skills"
+NO_LICENSES=1 SKIP_BUNDLED_SKILLS=1 GIT_RELEASE_TAG=lite-test \
+  SETTINGS_SCHEMA_SOURCE="$SOURCE_SCHEMA" \
+  "$WORKSPACE_ROOT/script/prepare_bundled_resources" "$SOURCE_DESTINATION" oss
+test ! -e "$SOURCE_DESTINATION/bundled/skills"
+test ! -e "$SOURCE_DESTINATION/bundled/mcp_skills"
+grep -q 'lite-test' "$SOURCE_DESTINATION/bundled/metadata/version.json"
+cmp "$SOURCE_SCHEMA" "$SOURCE_DESTINATION/settings_schema.json"
+
 if NO_LICENSES=1 "$WORKSPACE_ROOT/script/prepare_bundled_resources" "$TEMP_DIR/missing-input" dev; then
   echo "Expected resource preparation without a schema input to fail." >&2
   exit 1

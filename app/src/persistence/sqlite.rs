@@ -512,7 +512,7 @@ fn import_legacy_database(old: &Path, target: &Path) -> Result<()> {
     })
 }
 
-fn setup_database(database_path: &Path) -> Result<SqliteConnection> {
+pub(super) fn setup_database(database_path: &Path) -> Result<SqliteConnection> {
     let existing = database_path.try_exists()? && fs::metadata(database_path)?.len() > 0;
     open_and_migrate(database_path, existing)
 }
@@ -2786,9 +2786,12 @@ fn read_sqlite_data(
                     WindowSnapshot {
                         tabs: saved_tabs,
                         active_tab_index: tab_index,
-                        team_uid: window.team_uid.and_then(|persisted_team_uid| {
-                            ServerId::try_from(persisted_team_uid).ok()
-                        }),
+                        team_uid: window
+                            .team_uid
+                            .filter(|_| !crate::warp_lite::is_active())
+                            .and_then(|persisted_team_uid| {
+                                ServerId::try_from(persisted_team_uid).ok()
+                            }),
                         quake_mode: window.quake_mode,
                         bounds,
                         universal_search_width: window.universal_search_width,
@@ -2849,94 +2852,103 @@ fn read_sqlite_data(
         );
     }
 
-    let db_teams: Vec<model::Team> = schema::teams::dsl::teams.load(conn)?;
+    let (workspaces, current_workspace_uid) = if load_cloud_data {
+        let db_teams: Vec<model::Team> = schema::teams::dsl::teams.load(conn)?;
 
-    let team_member_rows: Vec<model::TeamMemberRow> =
-        schema::team_members::dsl::team_members.load(conn)?;
-    let members_by_team_id: HashMap<i32, Vec<crate::workspaces::team::TeamMember>> =
-        team_member_rows
+        let team_member_rows: Vec<model::TeamMemberRow> =
+            schema::team_members::dsl::team_members.load(conn)?;
+        let members_by_team_id: HashMap<i32, Vec<crate::workspaces::team::TeamMember>> =
+            team_member_rows
+                .into_iter()
+                .fold(HashMap::new(), |mut acc, row| {
+                    let member = crate::workspaces::team::TeamMember {
+                        uid: UserUid::new(&row.user_uid),
+                        email: row.email,
+                        role: serde_json::from_str(&row.role)
+                            .unwrap_or(crate::workspaces::team::MembershipRole::User),
+                        is_disabled: row.is_disabled,
+                    };
+                    acc.entry(row.team_id).or_default().push(member);
+                    acc
+                });
+
+        let team_settings_rows: Vec<model::TeamSetting> =
+            schema::team_settings::dsl::team_settings.load(conn)?;
+        let settings_by_team_id: HashMap<i32, String> = team_settings_rows
             .into_iter()
-            .fold(HashMap::new(), |mut acc, row| {
-                let member = crate::workspaces::team::TeamMember {
-                    uid: UserUid::new(&row.user_uid),
-                    email: row.email,
-                    role: serde_json::from_str(&row.role)
-                        .unwrap_or(crate::workspaces::team::MembershipRole::User),
-                    is_disabled: row.is_disabled,
-                };
-                acc.entry(row.team_id).or_default().push(member);
-                acc
-            });
+            .map(|ts| (ts.team_id, ts.settings_json))
+            .collect();
 
-    let team_settings_rows: Vec<model::TeamSetting> =
-        schema::team_settings::dsl::team_settings.load(conn)?;
-    let settings_by_team_id: HashMap<i32, String> = team_settings_rows
-        .into_iter()
-        .map(|ts| (ts.team_id, ts.settings_json))
-        .collect();
+        let teams: Vec<TeamMetadata> = db_teams
+            .into_iter()
+            .map(|team| {
+                let team_settings = settings_by_team_id
+                    .get(&team.id)
+                    .and_then(|json| serde_json::from_str(json).ok());
 
-    let teams: Vec<TeamMetadata> = db_teams
-        .into_iter()
-        .map(|team| {
-            let team_settings = settings_by_team_id
-                .get(&team.id)
-                .and_then(|json| serde_json::from_str(json).ok());
+                let billing_metadata = team
+                    .billing_metadata_json
+                    .as_ref()
+                    .and_then(|json| serde_json::from_str(json).ok());
 
-            let billing_metadata = team
-                .billing_metadata_json
-                .as_ref()
-                .and_then(|json| serde_json::from_str(json).ok());
+                let members = members_by_team_id.get(&team.id).cloned();
 
-            let members = members_by_team_id.get(&team.id).cloned();
-
-            TeamMetadata::from_local_cache(
-                ServerId::from_string_lossy(team.server_uid),
-                team.name,
-                team_settings,
-                billing_metadata,
-                members,
-            )
-        })
-        .collect();
-
-    let workspace_teams: Vec<model::WorkspaceTeam> = schema::workspace_teams::dsl::workspace_teams
-        .load_iter::<model::WorkspaceTeam, DefaultLoadingMode>(conn)?
-        .filter_map(|workspace_team| workspace_team.ok())
-        .collect();
-
-    let workspaces: Vec<WorkspaceMetadata> = schema::workspaces::dsl::workspaces
-        .load_iter::<model::Workspace, DefaultLoadingMode>(conn)?
-        .filter_map(|workspace| {
-            workspace.ok().map(|workspace| {
-                let teams_for_workspace = workspace_teams
-                    .iter()
-                    .filter_map(|workspace_team| {
-                        if workspace_team.workspace_server_uid == workspace.server_uid {
-                            teams.iter().find(|team| {
-                                team.uid
-                                    == ServerId::from_string_lossy(&workspace_team.team_server_uid)
-                            })
-                        } else {
-                            None
-                        }
-                    })
-                    .cloned()
-                    .collect();
-                WorkspaceMetadata::from_local_cache(
-                    workspace.server_uid.into(),
-                    workspace.name,
-                    Some(teams_for_workspace),
+                TeamMetadata::from_local_cache(
+                    ServerId::from_string_lossy(team.server_uid),
+                    team.name,
+                    team_settings,
+                    billing_metadata,
+                    members,
                 )
             })
-        })
-        .collect();
+            .collect();
 
-    let current_workspace_uid: Option<WorkspaceUid> = schema::workspaces::dsl::workspaces
-        .filter(schema::workspaces::dsl::is_selected.eq(true))
-        .select(schema::workspaces::dsl::server_uid)
-        .first::<String>(conn)
-        .optional()?
-        .map(|uid| uid.into());
+        let workspace_teams: Vec<model::WorkspaceTeam> =
+            schema::workspace_teams::dsl::workspace_teams
+                .load_iter::<model::WorkspaceTeam, DefaultLoadingMode>(conn)?
+                .filter_map(|workspace_team| workspace_team.ok())
+                .collect();
+
+        let workspaces: Vec<WorkspaceMetadata> = schema::workspaces::dsl::workspaces
+            .load_iter::<model::Workspace, DefaultLoadingMode>(conn)?
+            .filter_map(|workspace| {
+                workspace.ok().map(|workspace| {
+                    let teams_for_workspace = workspace_teams
+                        .iter()
+                        .filter_map(|workspace_team| {
+                            if workspace_team.workspace_server_uid == workspace.server_uid {
+                                teams.iter().find(|team| {
+                                    team.uid
+                                        == ServerId::from_string_lossy(
+                                            &workspace_team.team_server_uid,
+                                        )
+                                })
+                            } else {
+                                None
+                            }
+                        })
+                        .cloned()
+                        .collect();
+                    WorkspaceMetadata::from_local_cache(
+                        workspace.server_uid.into(),
+                        workspace.name,
+                        Some(teams_for_workspace),
+                    )
+                })
+            })
+            .collect();
+
+        let current_workspace_uid: Option<WorkspaceUid> = schema::workspaces::dsl::workspaces
+            .filter(schema::workspaces::dsl::is_selected.eq(true))
+            .select(schema::workspaces::dsl::server_uid)
+            .first::<String>(conn)
+            .optional()?
+            .map(|uid| uid.into());
+
+        (workspaces, current_workspace_uid)
+    } else {
+        (Vec::new(), None)
+    };
 
     // The GUI and TUI both consume command history. Other headless launch
     // modes skip it.
@@ -2952,7 +2964,7 @@ fn read_sqlite_data(
         Vec::new()
     };
 
-    let user_profiles = if data_scope.user_profiles() {
+    let user_profiles = if load_cloud_data && data_scope.user_profiles() {
         schema::user_profiles::dsl::user_profiles
             .load_iter::<model::UserProfile, DefaultLoadingMode>(conn)?
             .filter_map(|user_profile| user_profile.ok())
@@ -3078,6 +3090,7 @@ impl From<StartedCommandMetadata> for model::NewCommand {
             git_branch: metadata.git_branch,
             cloud_workflow_id: metadata
                 .cloud_workflow_id
+                .filter(|_| !crate::warp_lite::is_active())
                 .map(|id| id.sqlite_uid_hash(ObjectIdType::Workflow)),
             workflow_command: metadata.workflow_command,
             is_agent_executed: Some(metadata.is_agent_executed),

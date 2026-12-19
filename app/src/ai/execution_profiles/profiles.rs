@@ -20,7 +20,9 @@ use super::{
     ExecutionProfilesConfig, WriteToPtyPermission,
 };
 use crate::ai::llms::{LLMId, LLMPreferences};
+#[cfg(native_mcp)]
 use crate::ai::mcp::TemplatableMCPServerManager;
+#[cfg(native_mcp)]
 use crate::ai::mcp::templatable_manager::TemplatableMCPServerManagerEvent;
 use crate::auth::AuthStateProvider;
 // The auth-completion trigger for the legacy import is compiled out for eval builds.
@@ -95,6 +97,11 @@ enum ProfileSource {
 impl ProfileSource {
     /// Resolves the persistence backend for this launch.
     fn for_launch_mode(launch_mode: &LaunchMode) -> Self {
+        if crate::warp_lite::is_active() {
+            return Self::SettingsCollection {
+                migrates_legacy_cloud_profiles: false,
+            };
+        }
         if !file_backed_execution_profiles_enabled(launch_mode) {
             return Self::LegacyCloudObjects;
         }
@@ -439,6 +446,7 @@ impl AIExecutionProfilesModel {
             }
         }
 
+        #[cfg(native_mcp)]
         if !crate::warp_lite::is_active() {
             ctx.subscribe_to_model(
                 &TemplatableMCPServerManager::handle(ctx),
@@ -1898,6 +1906,7 @@ impl AIExecutionProfilesModel {
         }
     }
 
+    #[cfg(native_mcp)]
     fn handle_templatable_mcp_server_manager_event(
         &mut self,
         event: &TemplatableMCPServerManagerEvent,
@@ -2030,6 +2039,7 @@ impl AIExecutionProfilesModel {
     }
 
     /// Handle deleted MCP servers by deleting its uuid from all profiles.
+    #[cfg(native_mcp)]
     fn remove_deleted_mcp_servers(&mut self, ctx: &mut ModelContext<Self>) {
         let all_valid_uuids = TemplatableMCPServerManager::get_all_cloud_synced_mcp_servers(ctx);
         for profile_id in self.get_all_profile_ids() {

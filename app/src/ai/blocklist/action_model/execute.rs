@@ -31,6 +31,7 @@ use ai::agent::action_result::{
     SearchCodebaseFailureReason, SearchCodebaseResult,
 };
 use call_mcp_tool::CallMCPToolExecutor;
+#[cfg(native_mcp)]
 pub(crate) use call_mcp_tool::coerce_integer_args;
 use create_documents::CreateDocumentsExecutor;
 use edit_documents::EditDocumentsExecutor;

@@ -1704,15 +1704,6 @@ impl SharingDialog {
             .update(ctx, |menu, ctx| menu.set_selected_by_index(0, ctx))
     }
 
-    pub fn add_invitee_email(&mut self, invitee_email: String, ctx: &mut ViewContext<Self>) {
-        self.invite_form.email_editor.update(ctx, |editor, ctx| {
-            editor.clear_list_of_words(ctx);
-            editor.set_editor_buffer_text(&invitee_email, ctx);
-            ctx.notify();
-        });
-        ctx.focus(&self.invite_form.email_editor);
-    }
-
     fn handle_menu_event(
         &mut self,
         _menu: ViewHandle<Menu<SharingDialogAction>>,

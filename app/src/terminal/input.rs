@@ -192,6 +192,7 @@ use crate::ai::conversation_export::export_conversation_markdown;
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
+#[cfg(native_mcp)]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::ai::skills::{SkillOpenOrigin, SkillTelemetryEvent};
 use crate::appearance::{Appearance, AppearanceEvent};
@@ -1695,7 +1696,7 @@ pub struct Input {
     skill_selector_should_invoke: bool,
 
     /// Inline prompts menu for /prompts command.
-    inline_prompts_menu_view: ViewHandle<InlinePromptsMenuView>,
+    inline_prompts_menu_view: Option<ViewHandle<InlinePromptsMenuView>>,
 
     /// Inline menu for selecting a query point when forking a conversation.
     user_query_menu_view: ViewHandle<UserQueryMenuView>,
@@ -3619,17 +3620,20 @@ impl Input {
             me.handle_inline_profile_selector_event(event, ctx);
         });
 
-        let inline_prompts_menu_view = ctx.add_view(|ctx| {
-            InlinePromptsMenuView::new(
-                suggestions_mode_model.clone(),
-                agent_view_controller.clone(),
-                &buffer_model,
-                &inline_terminal_menu_positioner,
-                ctx,
-            )
-        });
-        ctx.subscribe_to_view(&inline_prompts_menu_view, |me, _, event, ctx| {
-            me.handle_inline_prompts_menu_event(event, ctx);
+        let inline_prompts_menu_view = (!crate::warp_lite::is_active()).then(|| {
+            let inline_prompts_menu_view = ctx.add_view(|ctx| {
+                InlinePromptsMenuView::new(
+                    suggestions_mode_model.clone(),
+                    agent_view_controller.clone(),
+                    &buffer_model,
+                    &inline_terminal_menu_positioner,
+                    ctx,
+                )
+            });
+            ctx.subscribe_to_view(&inline_prompts_menu_view, |me, _, event, ctx| {
+                me.handle_inline_prompts_menu_event(event, ctx);
+            });
+            inline_prompts_menu_view
         });
 
         let inline_skill_selector_view = ctx.add_view(|ctx| {
@@ -5304,6 +5308,9 @@ impl Input {
     }
 
     fn open_prompts_menu(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.inline_prompts_menu_view.is_none() {
+            return;
+        }
         self.suggestions_mode_model.update(ctx, |model, ctx| {
             model.set_mode(InputSuggestionsMode::PromptsMenu, ctx);
         });
@@ -7746,6 +7753,7 @@ impl Input {
         should_show_more_info_view: bool,
         ctx: &mut ViewContext<Input>,
     ) {
+        let selected_env_vars = selected_env_vars.filter(|_| !crate::warp_lite::is_active());
         let input_type = if workflow_type.as_workflow().is_agent_mode_workflow() {
             InputType::AI
         } else {
@@ -7839,19 +7847,22 @@ impl Input {
                     );
                 });
 
-                // Get enum variants
-                let cloud_model = CloudModel::as_ref(ctx);
-                let enum_variants_map = argument_index_to_object_id_map
-                    .iter()
-                    .filter_map(|(index, object_id)| {
-                        cloud_model
-                            .get_workflow_enum(object_id)
-                            .map(|workflow_enum| {
-                                workflow_enum.model().string_model.variants.clone()
-                            })
-                            .map(|variants| (*index, variants))
-                    })
-                    .collect();
+                let enum_variants_map = if crate::warp_lite::is_active() {
+                    Default::default()
+                } else {
+                    let cloud_model = CloudModel::as_ref(ctx);
+                    argument_index_to_object_id_map
+                        .iter()
+                        .filter_map(|(index, object_id)| {
+                            cloud_model
+                                .get_workflow_enum(object_id)
+                                .map(|workflow_enum| {
+                                    workflow_enum.model().string_model.variants.clone()
+                                })
+                                .map(|variants| (*index, variants))
+                        })
+                        .collect()
+                };
 
                 self.workflows_state.selected_workflow_state = Some(SelectedWorkflowState {
                     more_info_view: self.create_workflows_info_view(
@@ -8849,10 +8860,12 @@ impl Input {
                 true
             }
             InputSuggestionsMode::PromptsMenu => {
-                self.inline_prompts_menu_view.update(ctx, |view, ctx| {
-                    view.select_up(ctx);
-                });
-                true
+                if let Some(menu) = &self.inline_prompts_menu_view {
+                    menu.update(ctx, |view, ctx| view.select_up(ctx));
+                    true
+                } else {
+                    false
+                }
             }
             InputSuggestionsMode::SkillMenu => {
                 self.inline_skill_selector_view.update(ctx, |view, ctx| {
@@ -9217,10 +9230,12 @@ impl Input {
                 true
             }
             InputSuggestionsMode::PromptsMenu => {
-                self.inline_prompts_menu_view.update(ctx, |view, ctx| {
-                    view.select_down(ctx);
-                });
-                true
+                if let Some(menu) = &self.inline_prompts_menu_view {
+                    menu.update(ctx, |view, ctx| view.select_down(ctx));
+                    true
+                } else {
+                    false
+                }
             }
             InputSuggestionsMode::SkillMenu => {
                 self.inline_skill_selector_view.update(ctx, |view, ctx| {
@@ -12823,9 +12838,10 @@ impl Input {
             }
 
             // If the prompts menu is open, Enter selects the highlighted prompt.
-            if self.suggestions_mode_model.as_ref(ctx).is_prompts_menu() {
-                self.inline_prompts_menu_view
-                    .update(ctx, |view, ctx| view.accept_selected_item(ctx));
+            if self.suggestions_mode_model.as_ref(ctx).is_prompts_menu()
+                && let Some(menu) = &self.inline_prompts_menu_view
+            {
+                menu.update(ctx, |view, ctx| view.accept_selected_item(ctx));
                 return;
             }
 
@@ -12887,9 +12903,10 @@ impl Input {
             return;
         }
 
-        if self.suggestions_mode_model.as_ref(ctx).is_prompts_menu() {
-            self.inline_prompts_menu_view
-                .update(ctx, |view, ctx| view.accept_selected_item(ctx));
+        if self.suggestions_mode_model.as_ref(ctx).is_prompts_menu()
+            && let Some(menu) = &self.inline_prompts_menu_view
+        {
+            menu.update(ctx, |view, ctx| view.accept_selected_item(ctx));
             return;
         }
 
@@ -13039,7 +13056,7 @@ impl Input {
             // don't queue) are dropped rather than sent as live prompts the sharer can't accept.
             return;
         } else {
-            if FeatureFlag::WorkflowAliases.is_enabled() {
+            if !crate::warp_lite::is_active() && FeatureFlag::WorkflowAliases.is_enabled() {
                 let mut command_string = self.editor.as_ref(ctx).buffer_text(ctx);
                 // If the alias was inserted from the completions menu, it will have trailing
                 // whitespace - trim it in-place.
@@ -15421,11 +15438,13 @@ impl TypedActionView for Input {
                 );
             }
             InputAction::FigmaAddButtonClicked => {
+                #[cfg(native_mcp)]
                 TemplatableMCPServerManager::handle(ctx).update(ctx, |manager, ctx| {
                     manager.install_figma_from_gallery(ctx);
                 });
             }
             InputAction::FigmaEnableButtonClicked => {
+                #[cfg(native_mcp)]
                 TemplatableMCPServerManager::handle(ctx).update(ctx, |manager, ctx| {
                     manager.enable_figma_mcp(ctx);
                 });

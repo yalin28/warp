@@ -221,16 +221,16 @@ pub(crate) fn create_terminal_view_surface(
                 ctx,
             );
 
-            // Wire up TerminalView-specific session sharing (sharer setup, prompt/presence/LLM/
-            // input-mode/conversation broadcasts, agent-view registration, network status).
-            terminal_manager.session_sharer = wire_up_terminal_view_session_sharing(
-                view,
-                current_prompt,
-                prompt_type,
-                terminal_manager.model(),
-                window_id,
-                ctx,
-            );
+            if !crate::warp_lite::is_active() {
+                terminal_manager.session_sharer = wire_up_terminal_view_session_sharing(
+                    view,
+                    current_prompt,
+                    prompt_type,
+                    terminal_manager.model(),
+                    window_id,
+                    ctx,
+                );
+            }
         },
     }
 }
@@ -372,17 +372,15 @@ fn wire_up_terminal_view_session_sharing(
     });
 
     let agent_view_controller = view.as_ref(ctx).agent_view_controller().clone();
-    if !crate::warp_lite::is_active() {
-        let active_session = view.as_ref(ctx).active_session().clone();
-        ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
-            model.register_agent_view_controller(
-                &agent_view_controller,
-                &active_session,
-                terminal_view_id,
-                ctx,
-            );
-        });
-    }
+    let active_session = view.as_ref(ctx).active_session().clone();
+    ActiveAgentViewsModel::handle(ctx).update(ctx, |model, ctx| {
+        model.register_agent_view_controller(
+            &agent_view_controller,
+            &active_session,
+            terminal_view_id,
+            ctx,
+        );
+    });
 
     let ai_context_model = view.as_ref(ctx).ai_context_model().clone();
 
@@ -474,8 +472,7 @@ fn wire_up_terminal_view_session_sharing(
     let view_id_for_stream_init = view.id();
     let weak_view_for_stream_init = view.downgrade();
     let auto_approve_remote_update_guard = sharer_remote_update_guard.clone();
-    if !crate::warp_lite::is_active() {
-        ctx.subscribe_to_model(
+    ctx.subscribe_to_model(
         &BlocklistAIHistoryModel::handle(ctx),
         move |_, event, ctx| {
             match event {
@@ -599,9 +596,7 @@ fn wire_up_terminal_view_session_sharing(
             }
         },
     );
-    }
 
-    // Always wire up the model but check the flag when a share is attempted.
     TerminalManager::<TerminalView>::wire_up_session_sharer_with_view(
         view,
         prompt_type,
@@ -1874,53 +1869,49 @@ impl TerminalManager<TerminalView> {
         let session_sharer_for_cli = shared_session_model.clone();
         let cli_guard = sharer_remote_update_guard_for_cli;
         let terminal_view_id = terminal_view.id();
-        if !crate::warp_lite::is_active() {
-            ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), move |_, event, ctx| {
-                if event.terminal_view_id() != terminal_view_id || !cli_guard.should_broadcast() {
-                    return;
-                }
-                let Some(network) = session_sharer_for_cli.borrow().as_ref().cloned() else {
-                    return;
-                };
-                let update = match event {
-                    CLIAgentSessionsModelEvent::Started { agent, .. } => {
-                        UniversalDeveloperInputContextUpdate {
-                            cli_agent_session: Some(CLIAgentSessionState::Active {
-                                cli_agent: agent.to_serialized_name(),
-                                is_rich_input_open: false,
-                            }),
-                            ..Default::default()
-                        }
-                    }
-                    CLIAgentSessionsModelEvent::InputSessionChanged {
-                        agent,
-                        new_input_state,
-                        ..
-                    } => UniversalDeveloperInputContextUpdate {
+        ctx.subscribe_to_model(&CLIAgentSessionsModel::handle(ctx), move |_, event, ctx| {
+            if event.terminal_view_id() != terminal_view_id || !cli_guard.should_broadcast() {
+                return;
+            }
+            let Some(network) = session_sharer_for_cli.borrow().as_ref().cloned() else {
+                return;
+            };
+            let update = match event {
+                CLIAgentSessionsModelEvent::Started { agent, .. } => {
+                    UniversalDeveloperInputContextUpdate {
                         cli_agent_session: Some(CLIAgentSessionState::Active {
                             cli_agent: agent.to_serialized_name(),
-                            is_rich_input_open: matches!(
-                                new_input_state,
-                                &CLIAgentInputState::Open { .. }
-                            ),
+                            is_rich_input_open: false,
                         }),
                         ..Default::default()
-                    },
-                    CLIAgentSessionsModelEvent::Ended { .. } => {
-                        UniversalDeveloperInputContextUpdate {
-                            cli_agent_session: Some(CLIAgentSessionState::Inactive),
-                            ..Default::default()
-                        }
                     }
-                    // StatusChanged / SessionUpdated are enriched by OSC events;
-                    // no protocol send needed.
-                    _ => return,
-                };
-                network.update(ctx, |network, _| {
-                    network.send_universal_developer_input_context_update(update);
-                });
+                }
+                CLIAgentSessionsModelEvent::InputSessionChanged {
+                    agent,
+                    new_input_state,
+                    ..
+                } => UniversalDeveloperInputContextUpdate {
+                    cli_agent_session: Some(CLIAgentSessionState::Active {
+                        cli_agent: agent.to_serialized_name(),
+                        is_rich_input_open: matches!(
+                            new_input_state,
+                            &CLIAgentInputState::Open { .. }
+                        ),
+                    }),
+                    ..Default::default()
+                },
+                CLIAgentSessionsModelEvent::Ended { .. } => UniversalDeveloperInputContextUpdate {
+                    cli_agent_session: Some(CLIAgentSessionState::Inactive),
+                    ..Default::default()
+                },
+                // StatusChanged / SessionUpdated are enriched by OSC events;
+                // no protocol send needed.
+                _ => return,
+            };
+            network.update(ctx, |network, _| {
+                network.send_universal_developer_input_context_update(update);
             });
-        }
+        });
     }
 
     fn handle_network_status_events(

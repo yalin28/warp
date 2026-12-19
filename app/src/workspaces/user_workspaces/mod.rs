@@ -749,7 +749,8 @@ impl UserWorkspaces {
             spaces.push(Space::Team { team_uid: team.uid });
         }
 
-        if FeatureFlag::SharedWithMe.is_enabled()
+        if !crate::warp_lite::is_active()
+            && FeatureFlag::SharedWithMe.is_enabled()
             && CloudModel::as_ref(ctx).has_directly_shared_objects(self, ctx)
         {
             spaces.push(Space::Shared);

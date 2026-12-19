@@ -350,6 +350,7 @@ impl View for AgentMessageBar {
                     Some(InputAction::FigmaAddButtonClicked),
                 ));
             }
+            #[cfg(native_mcp)]
             Some(FigmaMcpStatus::Installed) => {
                 message.items.push(figma_chip(
                     self.mouse_states.figma_enable_button.clone(),
@@ -357,6 +358,7 @@ impl View for AgentMessageBar {
                     Some(InputAction::FigmaEnableButtonClicked),
                 ));
             }
+            #[cfg(native_mcp)]
             Some(FigmaMcpStatus::Enabling) => {
                 message.items.push(
                     figma_chip(

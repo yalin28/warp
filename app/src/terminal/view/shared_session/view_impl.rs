@@ -530,6 +530,9 @@ impl TerminalView {
         open_source: SharedSessionActionSource,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         if !matches!(
             open_source,
             SharedSessionActionSource::BlocklistContextMenu { .. }
@@ -582,6 +585,9 @@ impl TerminalView {
         bypass_conversation_guard: bool,
         ctx: &mut ViewContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         // We should only be attempting to share a session
         // if it is bootstrapped.
         //

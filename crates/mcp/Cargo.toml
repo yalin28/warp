@@ -17,7 +17,7 @@ log.workspace = true
 oauth2.workspace = true
 pin-project-lite = "0.2"
 reqwest = { workspace = true, features = ["json", "stream"] }
-rmcp = { workspace = true, features = ["client"] }
+rmcp = { workspace = true, features = ["client", "server", "macros"] }
 serde.workspace = true
 serde_json.workspace = true
 simple_logger.workspace = true

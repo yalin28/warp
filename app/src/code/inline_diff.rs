@@ -298,7 +298,7 @@ impl DiffViewer for InlineDiffView {
             InteractionState::Selectable
         };
         self.editor().update(ctx, |editor, ctx| {
-            editor.set_scroll_wheel_behavior(mode.scroll_wheel_behavior());
+            editor.set_handle_scroll_wheel(mode.handles_scroll_wheel());
             editor.set_vertical_expansion_behavior(mode.vertical_expansion_behavior(), ctx);
             editor.set_vertical_scrollbar_appearance(mode.scrollbar_appearance());
             editor.set_horizontal_scrollbar_appearance(mode.scrollbar_appearance());
