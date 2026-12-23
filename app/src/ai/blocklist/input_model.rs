@@ -7,7 +7,6 @@
 
 use std::sync::Arc;
 
-pub use crate::input_classifier::{InputClassifierDecisionSource, InputType};
 use chrono::{DateTime, Local};
 use futures::stream::AbortHandle;
 #[cfg(feature = "input_classifier")]
@@ -20,6 +19,8 @@ use settings::Setting as _;
 use warp_completer::completer::CompletionContext;
 use warp_core::features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
+
+pub use crate::input_classifier::{InputClassifierDecisionSource, InputType};
 
 /// The source of the final input type decision applied to the user input.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
