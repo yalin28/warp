@@ -1,5 +1,5 @@
 use ai::skills::SkillReference;
-use input_classifier::InputType;
+use crate::input_classifier::InputType;
 use settings::Setting as _;
 use warp_core::features::FeatureFlag;
 use warp_search_core::inline_menu::InputDrivenInlineMenuLifecycle;

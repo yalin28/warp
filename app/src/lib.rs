@@ -2419,6 +2419,7 @@ pub(crate) fn initialize_app(
     });
     ctx.add_singleton_model(move |_| persistence_writer);
 
+    #[cfg(feature = "input_classifier")]
     if !FeatureFlag::WarpLite.is_enabled() {
         ctx.add_singleton_model(input_classifier::InputClassifierModel::new);
     }
