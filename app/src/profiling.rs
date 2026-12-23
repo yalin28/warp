@@ -273,7 +273,7 @@ fn profile_output_dir() -> std::path::PathBuf {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "local_http_server"))]
 pub fn make_router() -> axum::Router {
     let router = axum::Router::new();
 
@@ -283,7 +283,7 @@ pub fn make_router() -> axum::Router {
     router
 }
 
-#[cfg(feature = "jemalloc_pprof")]
+#[cfg(all(feature = "jemalloc_pprof", feature = "local_http_server"))]
 pub async fn handle_get_heap()
 -> Result<impl axum::response::IntoResponse, (axum::http::StatusCode, String)> {
     let Some(prof_ctl) = jemalloc_pprof::PROF_CTL.as_ref() else {

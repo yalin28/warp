@@ -299,6 +299,7 @@ type = "{mode}"
                 assert!(
                     !ctx.has_singleton_model::<crate::workspaces::user_profiles::UserProfiles>()
                 );
+                #[cfg(feature = "local_http_server")]
                 assert!(!ctx.has_singleton_model::<http_server::HttpServer>());
                 let state = crate::auth::AuthStateProvider::as_ref(ctx).get();
                 assert!(!state.is_logged_in() && state.credentials().is_none());

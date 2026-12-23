@@ -299,7 +299,7 @@ wgpu.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 mcp = { workspace = true, optional = true }
-app-installation-detection.workspace = true
+app-installation-detection = { workspace = true, optional = true }
 async-io.workspace = true
 axum.workspace = true
 build_cache.workspace = true
@@ -312,7 +312,7 @@ env_logger.workspace = true
 git2 = { version = "0.20.4", default-features = false, features = [
     "vendored-libgit2",
 ] }
-http_server.workspace = true
+http_server = { workspace = true, optional = true }
 hyper.workspace = true
 libsqlite3-sys = { version = "0.33.0", features = ["bundled"] }
 mio = { version = "1.1.1", features = ["os-poll", "os-ext"] }
@@ -668,6 +668,7 @@ default = [
     "ask_user_question",
     "bundled_skills",
     "ambient_agents_rtc",
+    "local_http_server",
     "cloud_mode",
     "cloud_mode_from_local_session",
     "cloud_mode_image_context",
@@ -849,6 +850,7 @@ local_claude_codex_child_harnesses = []
 # have APIs for interacting with a local filesystem.  It can be used to
 # conditionally include dependencies that should only exist in such
 # environments.
+local_http_server = ["dep:http_server", "dep:app-installation-detection"]
 local_fs = [
     "ai/local_fs",
     "lsp/local_fs",

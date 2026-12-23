@@ -533,7 +533,7 @@ impl LaunchMode {
     /// (`crates/http_server`), which serves app-installation detection and profiling on a
     /// fixed port. Only non-headless GUI instances start it, since co-located headless
     /// processes (daemon, CLI, proxy, TUI) would otherwise contend for the fixed port.
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    #[cfg(any(test, feature = "local_http_server"))]
     fn should_start_local_http_server(&self) -> bool {
         !warp_lite::is_active() && !self.is_headless()
     }
@@ -2434,7 +2434,7 @@ pub(crate) fn initialize_app(
         });
     }
 
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "local_http_server"))]
     if launch_mode.should_start_local_http_server() {
         ctx.add_singleton_model(move |ctx| {
             let routers = vec![
