@@ -7,11 +7,11 @@
 
 use std::sync::Arc;
 
+pub use crate::input_classifier::{InputClassifierDecisionSource, InputType};
 use chrono::{DateTime, Local};
 use futures::stream::AbortHandle;
 #[cfg(feature = "input_classifier")]
 use input_classifier::util::{is_agent_follow_up_input, is_one_off_natural_language_word};
-pub use crate::input_classifier::{InputClassifierDecisionSource, InputType};
 use instant::Instant;
 use parking_lot::FairMutex;
 use serde::{Deserialize, Serialize};
@@ -720,11 +720,14 @@ impl BlocklistAIInputModel {
                     async move {
                         // First check if the token is a natural language word, if current input type is AI
                         if matches!(current_input_type, InputType::AI)
-                            && is_one_off_natural_language_word(first_token_str.to_lowercase().as_str())
+                            && is_one_off_natural_language_word(
+                                first_token_str.to_lowercase().as_str(),
+                            )
                         {
                             return (
                                 InputType::AI,
-                                InputClassifierDecisionSource::NaturalLanguageOneOffAllowlist.into(),
+                                InputClassifierDecisionSource::NaturalLanguageOneOffAllowlist
+                                    .into(),
                             );
                         }
 
