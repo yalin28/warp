@@ -91,6 +91,7 @@ use super::ConversationSelectionHandle;
 use super::context_model::BlocklistAIContextModel;
 use super::history_model::BlocklistAIHistoryModel;
 use super::input_mode_policy::{InputModePolicyHandle, PolicyConfigUpdate};
+#[cfg(feature = "input_classifier")]
 use super::telemetry_banner::should_collect_ai_ugc_telemetry;
 #[cfg(feature = "input_classifier")]
 use crate::input_classifier::InputClassifierModel;
@@ -102,9 +103,11 @@ use crate::terminal::input::decorations::ParsedTokensSnapshot;
 use crate::terminal::model::rich_content::RichContentType;
 use crate::terminal::model::session::SessionId;
 use crate::terminal::{History, TerminalModel};
+#[cfg(feature = "input_classifier")]
 use crate::{PrivacySettings, TelemetryEvent, send_telemetry_from_ctx};
 
 /// Cutoff score for deciding an user input matches a history command entry.
+#[cfg(feature = "input_classifier")]
 const HISTORY_ENTRY_MATCH_CUTOFF: f32 = 0.9;
 
 /// Duration to temporarily disable autodetection during operations like history selection.
@@ -904,6 +907,7 @@ impl Entity for BlocklistAIInputModel {
     type Event = BlocklistAIInputEvent;
 }
 
+#[cfg(feature = "input_classifier")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HistoryMatch {
     /// No entry in this source closely matched the input.
@@ -919,6 +923,7 @@ enum HistoryMatch {
 /// the provided word, using the given similarity threshold, or
 /// [`HistoryMatch::NoMatch`] if no entry matches. The possibilities must be
 /// ordered newest-first.
+#[cfg(feature = "input_classifier")]
 async fn most_recent_close_match<'a>(
     word: &str,
     possibilities: impl Iterator<Item = (&'a str, Option<DateTime<Local>>)>,
@@ -961,6 +966,7 @@ async fn most_recent_close_match<'a>(
 /// - both matched: the entry with the later timestamp wins. When the command
 ///   has no timestamp (e.g. a history-file entry) but the prompt does, the
 ///   prompt is treated as more recent (AI).
+#[cfg(feature = "input_classifier")]
 fn resolve_history_match(
     command_match: HistoryMatch,
     prompt_match: HistoryMatch,
@@ -1004,6 +1010,6 @@ fn resolve_history_match(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "input_classifier"))]
 #[path = "input_model_tests.rs"]
 mod tests;

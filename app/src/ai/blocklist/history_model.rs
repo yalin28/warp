@@ -219,6 +219,7 @@ pub enum ForkConversationError {
 
 /// A single agent prompt-history candidate with prompt text and start_ts.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(feature = "input_classifier"), allow(dead_code))]
 pub(crate) struct PromptHistoryEntry {
     /// The user prompt text.
     pub(crate) text: Arc<str>,

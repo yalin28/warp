@@ -4021,7 +4021,7 @@ fn test_completions_while_typing_doesnt_hide_autosuggestion() {
 }
 
 #[test]
-fn test_agent_mode_set_while_typing_slash_command() {
+fn test_typing_slash_command_stays_in_shell_mode() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);
 
@@ -4043,14 +4043,13 @@ fn test_agent_mode_set_while_typing_slash_command() {
             input.user_insert("/", ctx);
         });
 
-        // Verify slash commands menu is open and agent mode is forced
+        // Verify slash commands menu is open without switching the input to AI mode
         input.read(&app, |input, ctx| {
             assert!(matches!(
                 input.suggestions_mode_model.as_ref(ctx).mode(),
                 InputSuggestionsMode::SlashCommands
             ));
-            // Should be in agent mode now
-            assert!(input.ai_input_model.as_ref(ctx).is_ai_input_enabled());
+            assert!(!input.ai_input_model.as_ref(ctx).is_ai_input_enabled());
         });
 
         // Add a command with a space
@@ -4058,13 +4057,13 @@ fn test_agent_mode_set_while_typing_slash_command() {
             input.user_insert("plan ", ctx);
         });
 
-        // Verify menu is closed and we're still in agent mode
+        // Verify menu is closed and the input is still in shell mode
         input.read(&app, |input, ctx| {
             assert!(matches!(
                 input.suggestions_mode_model.as_ref(ctx).mode(),
                 InputSuggestionsMode::Closed
             ));
-            assert!(input.ai_input_model.as_ref(ctx).is_ai_input_enabled());
+            assert!(!input.ai_input_model.as_ref(ctx).is_ai_input_enabled());
         });
     });
 }
