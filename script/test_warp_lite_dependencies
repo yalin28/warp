@@ -15,7 +15,7 @@ cargo tree --locked -p warp --no-default-features --features gui,warp_lite \
         failed = 1
       }
     }
-    if (name ~ /^(aws-config|aws-sdk-.*|warp_multi_agent_client|mcp|rmcp|opentelemetry|opentelemetry-otlp|input_classifier|natural_language_detection)$/ ||
+    if (name ~ /^(aws-config|aws-sdk-.*|warp_multi_agent_client|mcp|rmcp|opentelemetry|opentelemetry-otlp|input_classifier|natural_language_detection|oauth2)$/ ||
         name ~ /^(hpke|tink-.*)$/ ||
         (name == "ai" && $2 ~ /(^|,)(mcp|grok_subscription)(,| |$)/) ||
         (name == "computer_use" && $2 ~ /(^|,)native(,| |$)/) ||

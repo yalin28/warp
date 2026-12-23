@@ -6,6 +6,7 @@ publish.workspace = true
 license.workspace = true
 
 [features]
+oauth2 = ["dep:oauth2"]
 test-util = []
 trace-link = ["dep:opentelemetry", "dep:tracing", "dep:tracing-opentelemetry"]
 
@@ -18,7 +19,7 @@ cfg-if.workspace = true
 futures.workspace = true
 http.workspace = true
 log.workspace = true
-oauth2.workspace = true
+oauth2 = { workspace = true, optional = true }
 prevent_sleep.workspace = true
 prost.workspace = true
 reqwest.workspace = true

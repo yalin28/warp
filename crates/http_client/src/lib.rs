@@ -1,6 +1,8 @@
 pub mod iap;
 
+#[cfg(feature = "oauth2")]
 use std::future::Future;
+#[cfg(feature = "oauth2")]
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -787,6 +789,7 @@ impl Response {
 
 /// Adapter to use our HTTP client wrapper with [`oauth2`]. This is modeled on the [`reqwest`]
 /// implementation of [`oauth2::AsyncHttpClient`].
+#[cfg(feature = "oauth2")]
 impl<'c> oauth2::AsyncHttpClient<'c> for Client {
     type Error = oauth2::HttpClientError<reqwest::Error>;
 
