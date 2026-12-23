@@ -69,7 +69,6 @@ base64.workspace = true
 bimap = "0.6.2"
 bincode.workspace = true
 bitflags.workspace = true
-bitflags-serde-legacy.workspace = true
 blocking.workspace = true
 bounded-vec-deque.workspace = true
 bytecount = "0.6.9"
@@ -88,7 +87,6 @@ command-signatures-v2 = { workspace = true, optional = true }
 computer_use.workspace = true
 crc.workspace = true
 content_inspector = "0.2.4"
-concat-idents.workspace = true
 csv = "1.3.1"
 cynic.workspace = true
 dashmap.workspace = true
@@ -111,22 +109,18 @@ futures-lite.workspace = true
 futures-util.workspace = true
 futures.workspace = true
 fuzzy_match.workspace = true
-getset.workspace = true
 handlebars.workspace = true
 hex.workspace = true
 http.workspace = true
 http_client.workspace = true
 image.workspace = true
 infer = "0.19.0"
-jaq-json.workspace = true
-jaq-all.workspace = true
 # Built WITHOUT the `symbolize` feature: `dump_pprof()` then returns a raw
 # pprof (sample addresses + mappings + GNU build-id), which is symbolized
 # offline against the debug-info file uploaded to Sentry by the release
 # process (matched by build-id). This keeps the shipped binary fully
 # strippable.
 jemalloc_pprof = { version = "0.8.1", optional = true }
-lsp-types = "0.97.0"
 indexmap = { version = "2.0.2", features = ["serde"] }
 input_classifier = { workspace = true, optional = true }
 instant.workspace = true
@@ -140,26 +134,21 @@ lazy_static.workspace = true
 libc.workspace = true
 line-ending.workspace = true
 log.workspace = true
-log-panics = { version = "2.1.0", features = ["with-backtrace"] }
 lsp.workspace = true
 warp_logging.workspace = true
 sentry = { workspace = true, optional = true }
 lz4_flex = "0.11"
 markdown_parser.workspace = true
-memchr.workspace = true
-memo-map.workspace = true
 mermaid_to_svg.workspace = true
 num-traits.workspace = true
 num_cpus = "1.13.0"
 once_cell.workspace = true
 ordered-float.workspace = true
-os_info = { version = "3.7.0", default-features = false }
 palette = { version = "0.6.0", default-features = false, features = ["std"] }
 parking_lot = { version = "0.12.1", features = ["serde"] }
 pathfinder_color = "0.5.0"
 pathfinder_geometry.workspace = true
 persistence.workspace = true
-pin-project.workspace = true
 plist = "1"
 pprof = { workspace = true, optional = true, features = ["protobuf-codec"] }
 prost.workspace = true
@@ -189,7 +178,6 @@ settings_value = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 shellexpand.workspace = true
 shell-words = "1.1.0"
-shlex = "1.3.0"
 siphasher = "0.3.11"
 similar.workspace = true
 simple_logger.workspace = true
@@ -198,7 +186,6 @@ smol_str.workspace = true
 static_assertions.workspace = true
 string-offset.workspace = true
 sum_tree.workspace = true
-tabwriter = "1.4"
 tempfile.workspace = true
 thiserror.workspace = true
 thousands = "0.2.0"
@@ -208,7 +195,6 @@ tikv-jemallocator = { version = "0.6", optional = true, features = [
 toml = "0.8.13"
 toml_edit.workspace = true
 tracing.workspace = true
-tracing-futures = { workspace = true, features = ["futures-03"] }
 ui_components.workspace = true
 unicase = "2.7.0"
 unicode-general-category.workspace = true
@@ -222,7 +208,6 @@ validator = "0.19.0"
 variant_count = "1.1.0"
 vec1.workspace = true
 version-compare.workspace = true
-vte.workspace = true
 walkdir.workspace = true
 warp-workflows.workspace = true
 warp_assets.workspace = true
@@ -249,7 +234,6 @@ aho-corasick = "1.1.3"
 strum.workspace = true
 strum_macros.workspace = true
 reqwest-eventsource = { workspace = true }
-lasso.workspace = true
 counter = "0.6.0"
 typed-path.workspace = true
 urlencoding = "2.1.3"
@@ -270,7 +254,6 @@ rustc-hash.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 block.workspace = true
 cocoa.workspace = true
-core-foundation.workspace = true
 mach2 = "0.5"
 objc.workspace = true
 objc2.workspace = true
@@ -291,7 +274,6 @@ objc2-foundation = { workspace = true, features = [
 ] }
 permissions = "0.4.1"
 pprof = { workspace = true, optional = true, features = ["frame-pointer"] }
-security-framework-sys = "2.0.0"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 winit = { workspace = true }
@@ -304,8 +286,6 @@ async-io.workspace = true
 axum.workspace = true
 build_cache.workspace = true
 cloud_object_persistence.workspace = true
-comfy-table = "7.1.4"
-inquire = "0.9.1"
 diesel = { workspace = true, features = ["sqlite", "chrono"] }
 diesel_migrations = { version = "2.2.0", features = ["sqlite"] }
 env_logger.workspace = true
@@ -315,7 +295,6 @@ git2 = { version = "0.20.4", default-features = false, features = [
 http_server = { workspace = true, optional = true }
 hyper.workspace = true
 libsqlite3-sys = { version = "0.33.0", features = ["bundled"] }
-mio = { version = "1.1.1", features = ["os-poll", "os-ext"] }
 opentelemetry = { workspace = true, optional = true }
 opentelemetry-http = { workspace = true, optional = true }
 opentelemetry-otlp = { workspace = true, optional = true }
@@ -333,7 +312,6 @@ aws-sdk-sts = { optional = true, version = "1", default-features = false, featur
 
 notify-debouncer-full.workspace = true
 rquickjs = { workspace = true, optional = true }
-rustls.workspace = true
 syntect = "5.0"
 sysinfo.workspace = true
 warp-command-signatures = { workspace = true, features = ["embed-signatures"] }
@@ -366,7 +344,6 @@ web-sys.workspace = true
 warp_web_event_bus.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-signal-hook = "0.3.17"
 nix = { workspace = true, features = [
     "fs",
     "hostname",

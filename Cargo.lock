@@ -3169,17 +3169,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "comfy-table"
-version = "7.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b03b7db8e0b4b2fdad6c551e634134e99ec000e5c8c3b6856c65e8bbaded7a3b"
-dependencies = [
- "crossterm",
- "unicode-segmentation",
- "unicode-width 0.2.1",
-]
-
-[[package]]
 name = "command"
 version = "0.1.0"
 dependencies = [
@@ -7214,7 +7203,6 @@ dependencies = [
  "num-traits",
  "ryu",
  "self_cell",
- "serde_core",
 ]
 
 [[package]]
@@ -13211,15 +13199,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tabwriter"
-version = "1.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fce91f2f0ec87dff7e6bcbbeb267439aa1188703003c6055193c821487400432"
-dependencies = [
- "unicode-width 0.2.1",
-]
-
-[[package]]
 name = "takecell"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14183,8 +14162,6 @@ version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "97d095ae15e245a057c8e8451bab9b3ee1e1f68e9ba2b4fbc18d0ac5237835f2"
 dependencies = [
- "futures",
- "futures-task",
  "pin-project",
  "tracing",
 ]
@@ -14924,7 +14901,6 @@ dependencies = [
  "bimap",
  "bincode",
  "bitflags 2.13.0",
- "bitflags-serde-legacy",
  "block",
  "blocking",
  "bounded-vec-deque",
@@ -14944,15 +14920,12 @@ dependencies = [
  "cloud_object_persistence",
  "cloud_objects",
  "cocoa 0.26.0",
- "comfy-table",
  "command",
  "command-corrections",
  "command-signatures-v2",
  "computer_use",
- "concat-idents",
  "console_error_panic_hook",
  "content_inspector",
- "core-foundation 0.10.1",
  "counter 0.6.0",
  "crash-handler",
  "crc",
@@ -14986,7 +14959,6 @@ dependencies = [
  "futures-util",
  "fuzzy_match",
  "getrandom 0.2.16",
- "getset",
  "git2",
  "gloo",
  "handlebars",
@@ -15000,40 +14972,31 @@ dependencies = [
  "indexmap 2.12.0",
  "infer",
  "input_classifier",
- "inquire",
  "instant",
  "inventory",
  "ipc",
  "is_executable",
  "iso8601-duration",
  "itertools 0.14.0",
- "jaq-all",
- "jaq-json",
  "jemalloc_pprof",
  "js-sys",
  "jsonschema",
  "kmeans_colors",
  "languages",
- "lasso",
  "lazy_static",
  "libc",
  "libsqlite3-sys",
  "line-ending",
  "local_control",
  "log",
- "log-panics",
  "lsp",
- "lsp-types",
  "lz4_flex 0.11.6",
  "mach2 0.5.0",
  "markdown_parser",
  "mcp",
- "memchr",
- "memo-map",
  "mermaid_to_svg",
  "mime_guess",
  "minidumper",
- "mio",
  "mockall",
  "mockito",
  "nix 0.26.4",
@@ -15051,14 +15014,12 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk",
  "ordered-float 3.9.2",
- "os_info",
  "palette 0.6.1",
  "parking_lot",
  "pathfinder_color",
  "pathfinder_geometry",
  "permissions",
  "persistence",
- "pin-project",
  "plist",
  "pprof",
  "prost",
@@ -15077,9 +15038,7 @@ dependencies = [
  "rquickjs",
  "rust-embed 8.7.2",
  "rustc-hash 2.1.1",
- "rustls",
  "schemars 1.0.4",
- "security-framework-sys",
  "sentry",
  "sentry-log",
  "serde",
@@ -15098,8 +15057,6 @@ dependencies = [
  "sha2 0.10.9",
  "shell-words",
  "shellexpand",
- "shlex",
- "signal-hook",
  "similar",
  "simple_logger",
  "siphasher 0.3.11",
@@ -15113,7 +15070,6 @@ dependencies = [
  "syntax_tree",
  "syntect",
  "sysinfo",
- "tabwriter",
  "tempfile",
  "thiserror 2.0.17",
  "thousands",
@@ -15123,7 +15079,6 @@ dependencies = [
  "toml 0.8.23",
  "toml_edit 0.25.6+spec-1.1.0",
  "tracing",
- "tracing-futures",
  "tracing-opentelemetry",
  "tracing-subscriber",
  "typed-path 0.10.0",
@@ -15142,7 +15097,6 @@ dependencies = [
  "version-compare",
  "vim",
  "virtual-fs",
- "vte",
  "walkdir",
  "warp-command-signatures",
  "warp-workflows",
