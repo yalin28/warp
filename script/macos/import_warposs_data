@@ -1,0 +1,58 @@
+#!/bin/bash
+#
+# One-time import of local WarpOss data into Warp Lite. Copies the database,
+# config directory and preferences, and leaves the WarpOss originals untouched.
+
+set -euo pipefail
+
+OLD_STATE="$HOME/Library/Application Support/dev.warp.WarpOss"
+NEW_STATE="$HOME/Library/Application Support/dev.warp.WarpLite"
+OLD_CONFIG="$HOME/.warp-oss"
+NEW_CONFIG="$HOME/.warp-lite"
+# Addressed by path because `defaults` resolves bare domains against the login
+# user's home even when HOME is overridden.
+OLD_PREFS="$HOME/Library/Preferences/dev.warp.WarpOss"
+NEW_PREFS="$HOME/Library/Preferences/dev.warp.WarpLite"
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+[[ -f "$OLD_STATE/warp.sqlite" ]] || fail "no WarpOss database at $OLD_STATE"
+# Unit tests can leave an empty state directory and macOS can create the preferences
+# file, so only a database or config directory counts as existing Warp Lite data.
+for target in "$NEW_STATE/warp.sqlite" "$NEW_CONFIG"; do
+  [[ ! -e "$target" ]] || fail "$target already exists; nothing was imported"
+done
+if lsof -- "$OLD_STATE/warp.sqlite" >/dev/null 2>&1; then
+  fail "WarpOss is still running; quit it and try again"
+fi
+
+STAGED_STATE="$NEW_STATE.importing"
+STAGED_CONFIG="$NEW_CONFIG.importing"
+cleanup() { rm -rf "$STAGED_STATE" "$STAGED_CONFIG"; }
+trap cleanup EXIT
+cleanup
+mkdir -p "$STAGED_STATE" "$STAGED_CONFIG"
+
+# `.backup` includes commits that are still in the WAL, which a file copy could miss.
+sqlite3 "$OLD_STATE/warp.sqlite" ".backup \"$STAGED_STATE/warp.sqlite\""
+[[ "$(sqlite3 "$STAGED_STATE/warp.sqlite" 'pragma quick_check;')" == ok ]] \
+  || fail "the copied database failed its integrity check"
+
+if [[ -d "$OLD_CONFIG" ]]; then
+  cp -Rp "$OLD_CONFIG/." "$STAGED_CONFIG/"
+  # MCP configuration can hold credentials, and Warp Lite does not run MCP servers.
+  rm -f "$STAGED_CONFIG/.mcp.json"
+fi
+
+if [[ -f "$OLD_PREFS.plist" ]]; then
+  defaults export "$OLD_PREFS" - | defaults import "$NEW_PREFS" -
+fi
+mv "$STAGED_CONFIG" "$NEW_CONFIG"
+mkdir -p "$NEW_STATE"
+mv "$STAGED_STATE/warp.sqlite" "$NEW_STATE/warp.sqlite"
+
+echo "Imported $(sqlite3 "$NEW_STATE/warp.sqlite" 'select count(*) from commands;') commands into Warp Lite."
+echo "The WarpOss data was left in place."

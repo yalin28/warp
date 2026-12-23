@@ -6,6 +6,13 @@
 
 **当前进度（2026-12-23）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。P5.3 已移除 Lite 的 Drive 同步与共享会话服务。P5.4 已停用 Lite 的认证、团队服务和生产服务配置。P6 已清理首批编辑器残留、macOS 分类器特性和技能资源。P6.2 已拆出多 Agent 请求、AWS 凭据、云端追踪和 MCP 运行库，并将旧消息读取与 MCP SDK、托管密钥管理器及部分凭据刷新逻辑分离。Lite 已移除 Agent 事件订阅和消息队列，并拆出 Firebase 登录和账户持久化，当前依赖为 823 个包。服务端客户端已解除对云对象和 AI 实现的依赖。云对象模型仅引用共享 AI 类型，云对象更新器不再读写 AI 历史。P2.4 的参考图复核和人工验收项保留在下方。
 
+### 第二十八轮 · 独立应用身份
+
+- **标识**　显示名改为 Warp Lite，应用标识为 `dev.warp.WarpLite`，链接协议为 `warplite://`。数据库在 `~/Library/Application Support/dev.warp.WarpLite`，配置在 `~/.warp-lite`，日志为 `warp-lite.log`。内部仍用 `Channel::Oss` 和程序名 `warp-oss`，便于合并上游。TUI 沿用 `~/.warp_cli-oss`。
+- **旧数据**　退出 WarpOss 后，在首次启动 Warp Lite 前运行[导入脚本](script/macos/import_warposs_data)。脚本复制数据库、配置和系统偏好，不含 `.mcp.json`、日志和钥匙串凭据。旧应用占用数据库或新数据已存在时拒绝执行。回退时直接打开 WarpOss。
+- **验证**　用现有数据副本导入，13 条历史、命令块、迁移记录和偏好逐项一致，原文件校验值不变。新旧应用同时运行时各用自己的数据库和日志。11 项 Lite 窗口用例通过，Debug 包签名校验通过。
+- **范围**　未构建正式包和 DMG。Linux、Windows 打包脚本及桌面文件仍用 WarpOss，与新标识不一致，在这些平台打包前需先同步。
+
 ### 第二十七轮 · 合并两端依赖清理并实测
 
 - **依赖对比**　合并另一台机器的 7 个提交后，沿用第二十一轮口径，Lite 开发和打包特性组合均从 844 降至 823 个包，完整版 GUI 从 946 降至 938 个包。[依赖检查](script/test_warp_lite_dependencies)的禁用清单取两端并集。
@@ -353,7 +360,7 @@ WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS=1 WARP_INTEGRATION_TEST_ARTIFACTS_D
 ## P7　完成自用安装与维护
 
 - [ ] **P7.1 修正打包差异。** [script/macos/bundle](script/macos/bundle) 已修正 OSS GUI 的 Lite 和分类器特性。检查 TUI 打包中残留的 `voice_input`。区分优化构建 `--release` 和正式包特性 `release_bundle`，两者分别验证。
-- [ ] **P7.2 统一应用身份。** 延续 README 的自用名 Warp Lite。当前仍为 `WarpOss`、`dev.warp.WarpOss`、`warposs`。先确定独立标识和旧数据导入规则，再同步 OSS 入口、Cargo bundle、内嵌及外部 plist、脚本、日志目录、偏好域、数据库路径、URL scheme 和单实例标识。不得覆盖官方 Warp 或已有 OSS 数据。
+- [x] **P7.2 统一应用身份。** macOS 已改用 Warp Lite、`dev.warp.WarpLite` 和 `warplite`，旧数据由脚本导入，见第二十八轮。
 - [ ] **P7.3 实测最终产物。** 本机签名后检查 `.app`，从最终签名且资源齐全的应用制作 DMG。挂载后再核对应用标识、签名和资源清单，从安装副本启动，验证与其他 Warp 版本并存、升级和回退。自用阶段不上传、不公证、不公开发布。
 - [ ] **P7.4 同步维护说明。** 更新 README 中过时的分支、构建和功能状态，标注上游基线、当前提交、已知限制和恢复方法。以后合入上游改动时重点检查默认特性、菜单、后台任务和打包资源是否重新引入已删功能。
 
@@ -396,8 +403,8 @@ git diff --check
 # P7 · 先验证正式脚本参数，再核对本地构建产物
 ./script/macos/bundle --channel oss --artifact app --arch aarch64 --check-only
 WARP_BIN_NAME=warp-oss WARP_CHANNEL=oss FEATURES=gui,warp_lite ./script/macos/run --dont-open
-codesign --verify --deep --strict target/debug/bundle/osx/WarpOss.app
-find target/debug/bundle/osx/WarpOss.app/Contents/Resources -type f | sort
+codesign --verify --deep --strict "target/debug/bundle/osx/Warp Lite.app"
+find "target/debug/bundle/osx/Warp Lite.app/Contents/Resources" -type f | sort
 ```
 
 如果修改了共享框架或打算合入主线，按仓库要求执行对应的格式、Clippy 和 presubmit 检查。最后以安装副本跑完 L1–L8，记录构建号、变更前后数据、测试结果和剩余问题。任何一项仍依赖隐藏入口、空服务或未经验证的迁移，都不能把该项标记为完成。
