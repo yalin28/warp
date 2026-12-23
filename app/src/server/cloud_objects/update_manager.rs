@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
 #[cfg(test)]
 pub use cloud_object_client::GetCloudObjectResponse;
 pub use cloud_object_client::InitialLoadResponse;
 use futures::channel::oneshot::{self, Receiver};
 use futures::stream::AbortHandle;
-use itertools::Itertools;
 use lazy_static::lazy_static;
 use regex::Regex;
 use warp_core::features::FeatureFlag;
@@ -26,20 +26,13 @@ use warpui::{
 };
 
 use super::listener::ObjectUpdateMessage;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::ambient_agents::scheduled::{
-    CloudScheduledAmbientAgentModel, ScheduledAmbientAgent,
-};
-use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::cloud_environments::{AmbientAgentEnvironment, CloudAmbientAgentEnvironmentModel};
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{AIExecutionProfile, CloudAIExecutionProfileModel};
+#[cfg(feature = "integration_tests")]
 use crate::ai::facts::{AIFact, CloudAIFactModel};
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use crate::ai::mcp::templatable::{CloudTemplatableMCPServerModel, TemplatableMCPServer};
 use crate::auth::AuthStateProvider;
-use crate::auth::auth_manager::AuthManager;
 use crate::cloud_object::model::actions::{
     ObjectAction, ObjectActionHistory, ObjectActionType, ObjectActions,
 };
@@ -49,15 +42,18 @@ use crate::cloud_object::model::generic_string_model::{
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent, UpdateSource};
 use crate::cloud_object::model::view::{CloudViewModel, Editor, EditorState};
 use crate::cloud_object::{
-    CloudLinkSharing, CloudModelType, CloudObject, CloudObjectEventEntrypoint, CloudObjectLocation,
-    CloudObjectSyncStatus, CreateCloudObjectResult, CreateObjectRequest, GenericCloudObject,
-    GenericServerObject, GenericStringObjectFormat, JsonObjectType, NumInFlightRequests,
-    ObjectDeleteResult, ObjectIdType, ObjectMetadataUpdateResult, ObjectPermissionsUpdateData,
-    ObjectType, Owner, Revision, RevisionAndLastEditor, ServerAIExecutionProfile, ServerAIFact,
-    ServerAmbientAgentEnvironment, ServerCloudAgentConfig, ServerCloudObject,
-    ServerEnvVarCollection, ServerMCPServer, ServerMetadata, ServerPermissions, ServerPreference,
-    ServerScheduledAmbientAgent, ServerTemplatableMCPServer, ServerWorkflowEnum, Space,
-    UpdateCloudObjectResult,
+    CloudLinkSharing, CloudModelType, CloudObject, CloudObjectEventEntrypoint,
+    CloudObjectSyncStatus, GenericCloudObject, GenericServerObject, GenericStringObjectFormat,
+    JsonObjectType, NumInFlightRequests, ObjectDeleteResult, ObjectIdType,
+    ObjectMetadataUpdateResult, ObjectPermissionsUpdateData, Owner, Revision,
+    RevisionAndLastEditor, ServerAIExecutionProfile, ServerAIFact, ServerAmbientAgentEnvironment,
+    ServerCloudAgentConfig, ServerCloudObject, ServerEnvVarCollection, ServerMCPServer,
+    ServerMetadata, ServerPermissions, ServerPreference, ServerScheduledAmbientAgent,
+    ServerTemplatableMCPServer, ServerWorkflowEnum, Space,
+};
+#[cfg(test)]
+use crate::cloud_object::{
+    CloudObjectLocation, CreateCloudObjectResult, CreateObjectRequest, ObjectType,
 };
 use crate::drive::CloudObjectTypeAndId;
 use crate::drive::drive_helpers::{
@@ -65,7 +61,9 @@ use crate::drive::drive_helpers::{
     is_feature_gated_anonymous_user_past_notebook_limit,
     is_feature_gated_anonymous_user_past_workflow_limit,
 };
-use crate::drive::folders::{CloudFolderModel, FolderId};
+use crate::drive::folders::CloudFolderModel;
+#[cfg(test)]
+use crate::drive::folders::FolderId;
 use crate::drive::sharing::SharingAccessLevel;
 use crate::env_vars::{CloudEnvVarCollectionModel, EnvVarCollection};
 use crate::network::{NetworkStatus, NetworkStatusEvent, NetworkStatusKind};
@@ -84,7 +82,9 @@ use crate::server::sync_queue::{
 };
 use crate::settings::cloud_preferences::Preference;
 use crate::workflows::workflow::Workflow;
-use crate::workflows::workflow_enum::{CloudWorkflowEnum, CloudWorkflowEnumModel, WorkflowEnum};
+#[cfg(test)]
+use crate::workflows::workflow_enum::CloudWorkflowEnum;
+use crate::workflows::workflow_enum::{CloudWorkflowEnumModel, WorkflowEnum};
 use crate::workflows::{CloudWorkflowModel, WorkflowId};
 use crate::workspaces::team_tester::{TeamTesterStatus, TeamTesterStatusEvent};
 use crate::workspaces::update_manager::TeamUpdateManager;
@@ -113,17 +113,22 @@ pub enum OperationSuccessType {
 
 #[derive(Debug, PartialEq)]
 pub enum ObjectOperation {
-    Create { initiated_by: InitiatedBy },
+    Create {
+        initiated_by: InitiatedBy,
+    },
     Update,
+    #[cfg(test)]
     MoveToFolder,
+    #[cfg(test)]
     MoveToDrive,
     Trash,
+    #[allow(dead_code)]
     TakeEditAccess,
     Untrash,
-    Delete { initiated_by: InitiatedBy },
-    EmptyTrash,
+    Delete {
+        initiated_by: InitiatedBy,
+    },
     UpdatePermissions,
-    Leave,
 }
 
 #[derive(Debug)]
@@ -158,6 +163,7 @@ pub enum FetchSingleObjectOption {
     None,
     /// Perform the normal upsert behavior, but additionally force overwrite the
     /// in-memory object to whatever the server object is.
+    #[allow(dead_code)]
     ForceOverwrite,
     /// Only perform the normal upsert behavior if the object doesn't already
     /// exist in-memory.
@@ -266,42 +272,6 @@ impl UpdateManager {
                 }
             }
         }
-    }
-
-    /// Remove team-owned objects in response to leaving a team.
-    pub fn remove_team_objects(&mut self, left_team_uid: ServerId, ctx: &mut ModelContext<Self>) {
-        let cloud_model = CloudModel::handle(ctx);
-        let objects_to_remove = cloud_model
-            .as_ref(ctx)
-            .all_cloud_objects_in_space(
-                Space::Team {
-                    team_uid: left_team_uid,
-                },
-                ctx,
-            )
-            .map(|object| object.cloud_object_type_and_id())
-            .collect_vec();
-
-        // First, delete in-memory from CloudModel and object actions.
-        cloud_model.update(ctx, |cloud_model, ctx| {
-            for object in objects_to_remove.iter() {
-                cloud_model.delete_object(object.sync_id(), ctx);
-            }
-        });
-        ObjectActions::handle(ctx).update(ctx, |object_actions, ctx| {
-            for object in objects_to_remove.iter() {
-                object_actions.delete_actions_for_object(&object.uid(), ctx);
-            }
-        });
-
-        // Then, delete from SQLite.
-        let object_ids_and_types = objects_to_remove
-            .into_iter()
-            .map(|object| (object.sync_id(), object.object_id_type()))
-            .collect();
-        self.save_to_db([ModelEvent::DeleteObjects {
-            ids: object_ids_and_types,
-        }]);
     }
 
     fn handle_team_tester_status_changed(
@@ -1875,6 +1845,7 @@ impl UpdateManager {
 
     /// Replace an object's data with the conflicting version from the server. If the object does
     /// not have a conflict, this has no effect.
+    #[allow(dead_code)]
     pub fn replace_object_with_conflict(&mut self, uid: &ObjectUid, ctx: &mut ModelContext<Self>) {
         let cloud_model_handle = CloudModel::handle(ctx);
 
@@ -1897,32 +1868,6 @@ impl UpdateManager {
         if had_conflicts {
             self.save_in_memory_object_to_sqlite(cloud_model_handle.as_ref(ctx), uid);
         }
-    }
-
-    pub fn update_ai_fact(
-        &mut self,
-        ai_fact: AIFact,
-        ai_fact_id: SyncId,
-        revision_ts: Option<Revision>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.update_object(CloudAIFactModel::new(ai_fact), ai_fact_id, revision_ts, ctx);
-    }
-
-    #[cfg(not(target_family = "wasm"))]
-    pub fn update_templatable_mcp_server(
-        &mut self,
-        templatable_mcp_server: TemplatableMCPServer,
-        templatable_mcp_server_id: SyncId,
-        revision_ts: Option<Revision>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.update_object(
-            CloudTemplatableMCPServerModel::new(templatable_mcp_server),
-            templatable_mcp_server_id,
-            revision_ts,
-            ctx,
-        );
     }
 
     pub fn update_workflow(
@@ -1970,21 +1915,6 @@ impl UpdateManager {
         );
     }
 
-    pub fn update_ambient_agent_environment(
-        &mut self,
-        environment: AmbientAgentEnvironment,
-        environment_id: SyncId,
-        revision_ts: Option<Revision>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.update_object(
-            CloudAmbientAgentEnvironmentModel::new(environment),
-            environment_id,
-            revision_ts,
-            ctx,
-        );
-    }
-
     pub fn update_notebook_data(
         &mut self,
         data: Arc<String>,
@@ -2006,6 +1936,7 @@ impl UpdateManager {
         }
     }
 
+    #[allow(dead_code)]
     pub fn update_notebook_title(
         &mut self,
         title: Arc<String>,
@@ -2032,6 +1963,7 @@ impl UpdateManager {
     /// the move, we persist the changes in sqlite. Otherwise, we revert
     /// the optimistic in-memory update we made earlier to indicate that the
     /// move failed.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn move_object_to_folder(
         &mut self,
@@ -2141,6 +2073,7 @@ impl UpdateManager {
         self.spawned_futures.push(future.future_id());
     }
 
+    #[cfg(test)]
     fn move_object_to_drive_failed(
         server_id: ServerId,
         current_folder: Option<SyncId>,
@@ -2197,6 +2130,7 @@ impl UpdateManager {
     /// If the server accepts  the move, we persist the changes in sqlite.
     /// Otherwise, we revert the optimistic in-memory update we made earlier
     /// to indicate that the move failed.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn move_object_to_drive(
         &mut self,
@@ -2355,94 +2289,6 @@ impl UpdateManager {
         );
         self.spawned_futures.push(future.future_id());
     }
-
-    /// Leaves a shared object, removing all of the current user's ACLs on it.
-    pub fn leave_object(&mut self, server_id: ServerId, ctx: &mut ModelContext<Self>) {
-        let uid = server_id.uid();
-
-        // If there's a pending online-only operation for this object, don't leave it.
-        if CloudModel::as_ref(ctx)
-            .get_by_uid(&uid)
-            .is_none_or(|object| object.metadata().has_pending_online_only_change())
-        {
-            return;
-        }
-
-        let object_client = self.object_client.clone();
-
-        // Make the request.
-        let future = ctx.spawn_with_retry_on_error(
-            move || {
-                let object_client = object_client.clone();
-                async move { object_client.leave_object(server_id).await }
-            },
-            *ONLINE_ONLY_OPERATION_RETRY_STRATEGY,
-            move |me, res, ctx| match res {
-                RequestState::RequestSucceeded(ObjectDeleteResult::Success { .. }) => {
-                    // Remove the object and contents.
-                    let deleted_objects =
-                        CloudModel::handle(ctx).update(ctx, |cloud_model, ctx| {
-                            cloud_model.delete_object_and_descendants(server_id.uid(), ctx)
-                        });
-
-                    // Show a confirmation toast.
-                    ctx.emit(UpdateManagerEvent::ObjectOperationComplete {
-                        result: ObjectOperationResult {
-                            success_type: OperationSuccessType::Success,
-                            operation: ObjectOperation::Leave,
-                            client_id: None,
-                            server_id: Some(server_id),
-                            num_objects: Some(deleted_objects.len() as i32),
-                        },
-                    });
-
-                    // Delete object actions as well.
-                    ObjectActions::handle(ctx).update(ctx, |object_actions, ctx| {
-                        for (id, _) in deleted_objects.iter() {
-                            object_actions.delete_actions_for_object(&id.uid(), ctx);
-                        }
-                    });
-
-                    // Delete objects and their actions from SQLite.
-                    me.save_to_db([ModelEvent::DeleteObjects {
-                        ids: deleted_objects,
-                    }]);
-                }
-                RequestState::RequestFailedRetryPending(e) => {
-                    log::warn!("Failed to leave object: {e}. Retrying.");
-                }
-                RequestState::RequestFailed(e) => {
-                    log::warn!("Failed to leave object: {e}. Not retrying.");
-                    ctx.emit(UpdateManagerEvent::ObjectOperationComplete {
-                        result: ObjectOperationResult {
-                            success_type: OperationSuccessType::Failure,
-                            operation: ObjectOperation::Leave,
-                            client_id: None,
-                            server_id: Some(server_id),
-                            num_objects: None,
-                        },
-                    })
-                }
-                RequestState::RequestSucceeded(ObjectDeleteResult::Failure) => {
-                    ctx.emit(UpdateManagerEvent::ObjectOperationComplete {
-                        result: ObjectOperationResult {
-                            success_type: OperationSuccessType::Failure,
-                            operation: ObjectOperation::Leave,
-                            client_id: None,
-                            server_id: Some(server_id),
-                            num_objects: None,
-                        },
-                    })
-                }
-            },
-        );
-        self.spawned_futures.push(future.future_id());
-    }
-
-    /// Sets or removes link sharing permissions for a cloud object.
-    ///
-    /// This function updates the link sharing permissions of a cloud object identified by `server_id`.
-    /// It can either set a new access level or remove the existing permissions (if `access_level` is `None`).
     pub fn set_object_link_permissions(
         &mut self,
         server_id: ServerId,
@@ -2579,13 +2425,12 @@ impl UpdateManager {
     pub fn add_ai_conversation_guests(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         guest_emails: Vec<String>,
         access_level: AccessLevel,
+        on_success: impl Fn(ServerPermissions, &mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "add guests",
             move |object_client| {
                 let guest_emails = guest_emails.clone();
@@ -2595,14 +2440,14 @@ impl UpdateManager {
                         .await
                 }
             },
-            |data, ctx| {
+            move |data, ctx| {
                 // Update UserProfiles with any new profiles returned
                 if !data.profiles.is_empty() {
                     UserProfiles::handle(ctx).update(ctx, |user_profiles, _| {
                         user_profiles.insert_profiles(&data.profiles);
                     });
                 }
-                Some(data.permissions)
+                on_success(data.permissions, ctx);
             },
             ctx,
         );
@@ -2612,13 +2457,12 @@ impl UpdateManager {
     pub fn update_ai_conversation_guests(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         guest_emails: Vec<String>,
         access_level: AccessLevel,
+        on_success: impl Fn(ServerPermissions, &mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "update guests",
             move |object_client| {
                 let guest_emails = guest_emails.clone();
@@ -2628,7 +2472,7 @@ impl UpdateManager {
                         .await
                 }
             },
-            |permissions, _ctx| Some(permissions),
+            on_success,
             ctx,
         );
     }
@@ -2637,18 +2481,17 @@ impl UpdateManager {
     pub fn remove_ai_conversation_guest(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         guest: GuestIdentifier,
+        on_success: impl Fn(ServerPermissions, &mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "remove guest",
             move |object_client| {
                 let guest = guest.clone();
                 async move { object_client.remove_object_guest(server_id, guest).await }
             },
-            |permissions, _ctx| Some(permissions),
+            on_success,
             ctx,
         );
     }
@@ -2657,12 +2500,11 @@ impl UpdateManager {
     pub fn set_ai_conversation_link_permissions(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         access_level: Option<SharingAccessLevel>,
+        on_success: impl Fn(&mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "set link permissions",
             move |object_client| async move {
                 if let Some(access_level) = access_level {
@@ -2677,43 +2519,22 @@ impl UpdateManager {
                         .map(|_| ())
                 }
             },
-            move |_result, ctx| {
-                // For link permissions, we manually construct the permissions update
-                // since the API only returns success/failure.
-                // Use the unified helper that checks both in-memory and historical metadata.
-                let mut permissions = BlocklistAIHistoryModel::as_ref(ctx)
-                    .get_server_conversation_metadata(&conversation_id)
-                    .map(|metadata| metadata.permissions.clone())?;
-                permissions.anyone_link_sharing =
-                    access_level.map(|level| crate::cloud_object::ServerLinkSharing {
-                        access_level: level.into(),
-                        source: None,
-                    });
-                Some(permissions)
-            },
+            move |(), ctx| on_success(ctx),
             ctx,
         );
     }
 
-    /// Helper for updating AI conversation permissions.
-    ///
-    /// This centralizes the common pattern of:
-    /// 1. Making an API request
-    /// 2. Processing the result to extract permissions
-    /// 3. Updating BlocklistAIHistoryModel with new permissions
-    /// 4. Emitting ConversationMetadataUpdated event
     fn update_ai_conversation_permissions<P, S, R, F>(
         &mut self,
-        conversation_id: AIConversationId,
         operation_name: &'static str,
         mut update_fn: P,
-        mut get_updated_permissions: F,
+        mut on_success: F,
         ctx: &mut ModelContext<Self>,
     ) where
         P: 'static + FnMut(Arc<dyn ObjectClient>) -> S,
         S: warpui::r#async::Spawnable + Future<Output = anyhow::Result<R>>,
         <S as Future>::Output: warpui::r#async::SpawnableOutput,
-        F: 'static + FnMut(R, &mut AppContext) -> Option<ServerPermissions>,
+        F: 'static + FnMut(R, &mut AppContext),
     {
         let object_client = self.object_client.clone();
 
@@ -2724,25 +2545,7 @@ impl UpdateManager {
             },
             *ONLINE_ONLY_OPERATION_RETRY_STRATEGY,
             move |_me, res, ctx| match res {
-                RequestState::RequestSucceeded(data) => {
-                    if let Some(permissions) = get_updated_permissions(data, ctx) {
-                        // Update BlocklistAIHistoryModel (handles both in-memory and historical)
-                        BlocklistAIHistoryModel::handle(ctx).update(ctx, |model, ctx| {
-                            // Get current metadata from either in-memory conversation or historical
-                            let current_metadata = model
-                                .get_server_conversation_metadata(&conversation_id)
-                                .cloned();
-                            if let Some(mut metadata) = current_metadata {
-                                metadata.permissions = permissions;
-                                model.set_server_metadata_for_conversation(
-                                    conversation_id,
-                                    metadata,
-                                    ctx,
-                                );
-                            }
-                        });
-                    }
-                }
+                RequestState::RequestSucceeded(data) => on_success(data, ctx),
                 RequestState::RequestFailedRetryPending(error) => {
                     log::warn!("Failed to {operation_name} for AI conversation: {error}. Retrying");
                 }
@@ -2866,6 +2669,7 @@ impl UpdateManager {
 
     /// Given a workflow_id and a destination drive, make a copy of all referenced workflow enums in the destination drive.
     /// Returns the original workflow object if it was modified (in case a future revert is needed), otherwise returns None.
+    #[cfg(test)]
     fn copy_workflow_enums_to_drive(
         &mut self,
         server_id: ServerId,
@@ -2926,6 +2730,7 @@ impl UpdateManager {
     }
 
     /// If an ownership transfer fails, revert the workflow to reference the pre-transition workflow enums
+    #[cfg(test)]
     fn revert_workflow_on_failed_move(
         &mut self,
         server_id: ServerId,
@@ -2943,6 +2748,7 @@ impl UpdateManager {
 
     // This method moves an object from its current location to a new location.
     // Since moving is an online-only operation, this operation does NOT go through the sync queue.
+    #[cfg(test)]
     pub fn move_object_to_location(
         &mut self,
         object_id: CloudObjectTypeAndId,
@@ -3162,6 +2968,7 @@ impl UpdateManager {
         );
     }
 
+    #[cfg(feature = "integration_tests")]
     pub fn create_ai_fact(
         &mut self,
         ai_fact: AIFact,
@@ -3183,7 +2990,7 @@ impl UpdateManager {
         );
     }
 
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(native_mcp)]
     pub fn create_templatable_mcp_server(
         &mut self,
         templatable_mcp_server: TemplatableMCPServer,
@@ -3202,82 +3009,6 @@ impl UpdateManager {
             initiated_by,
             ctx,
         );
-    }
-
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    pub fn create_ambient_agent_environment(
-        &mut self,
-        ambient_agent_environment: AmbientAgentEnvironment,
-        client_id: ClientId,
-        owner: Owner,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.create_object(
-            CloudAmbientAgentEnvironmentModel::new(ambient_agent_environment),
-            owner,
-            client_id,
-            Default::default(),
-            false,
-            None,
-            // When adding the initiated_by parameter to this function call, InitiatedBy::User was set as a default value.
-            // This can be changed to InitiatedBy::System if this action was automatically kicked off by the system and we do not want a user facing toast.
-            InitiatedBy::User,
-            ctx,
-        )
-    }
-
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    pub fn create_ambient_agent_environment_online(
-        &mut self,
-        ambient_agent_environment: AmbientAgentEnvironment,
-        client_id: ClientId,
-        owner: Owner,
-        ctx: &mut ModelContext<Self>,
-    ) -> impl Future<Output = anyhow::Result<ServerId>> + use<> {
-        self.create_object_online(
-            CloudAmbientAgentEnvironmentModel::new(ambient_agent_environment),
-            owner,
-            client_id,
-            Default::default(),
-            false,
-            None,
-            ctx,
-        )
-    }
-
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    pub fn create_scheduled_ambient_agent_online(
-        &mut self,
-        scheduled_ambient_agent: ScheduledAmbientAgent,
-        client_id: ClientId,
-        owner: Owner,
-        ctx: &mut ModelContext<Self>,
-    ) -> impl Future<Output = anyhow::Result<ServerId>> + use<> {
-        self.create_object_online(
-            CloudScheduledAmbientAgentModel::new(scheduled_ambient_agent),
-            owner,
-            client_id,
-            Default::default(),
-            false,
-            None,
-            ctx,
-        )
-    }
-
-    #[cfg_attr(target_family = "wasm", allow(dead_code))]
-    pub fn update_scheduled_ambient_agent_online(
-        &mut self,
-        scheduled_ambient_agent: ScheduledAmbientAgent,
-        scheduled_ambient_agent_id: SyncId,
-        revision_ts: Option<Revision>,
-        ctx: &mut ModelContext<Self>,
-    ) -> impl Future<Output = anyhow::Result<()>> + use<> {
-        self.update_object_online(
-            CloudScheduledAmbientAgentModel::new(scheduled_ambient_agent),
-            scheduled_ambient_agent_id,
-            revision_ts,
-            ctx,
-        )
     }
 
     #[allow(dead_code)]
@@ -3318,6 +3049,7 @@ impl UpdateManager {
         );
     }
 
+    #[cfg(test)]
     pub fn delete_ai_execution_profile(
         &mut self,
         ai_execution_profile_id: SyncId,
@@ -3354,9 +3086,6 @@ impl UpdateManager {
                 count + 1,
             )
         }) {
-            AuthManager::handle(ctx).update(ctx, |auth_manager: &mut AuthManager, ctx| {
-                auth_manager.anonymous_user_hit_drive_object_limit(ctx);
-            });
             return;
         };
 
@@ -3425,9 +3154,6 @@ impl UpdateManager {
                 count + 1,
             )
         }) {
-            AuthManager::handle(ctx).update(ctx, |auth_manager: &mut AuthManager, ctx| {
-                auth_manager.anonymous_user_hit_drive_object_limit(ctx);
-            });
             return;
         };
 
@@ -3488,9 +3214,6 @@ impl UpdateManager {
         if AuthStateProvider::handle(ctx).read(ctx, |auth_state_provider, _ctx| {
             is_feature_gated_anonymous_user_past_env_var_limit(auth_state_provider.get(), count + 1)
         }) {
-            AuthManager::handle(ctx).update(ctx, |auth_manager: &mut AuthManager, ctx| {
-                auth_manager.anonymous_user_hit_drive_object_limit(ctx);
-            });
             return;
         };
 
@@ -3673,6 +3396,7 @@ impl UpdateManager {
         });
     }
 
+    #[cfg(test)]
     /// Create a new cloud object as an online-only operation.
     ///
     /// This is intended for creating objects where the caller will await completion and
@@ -3797,125 +3521,6 @@ impl UpdateManager {
                 Err(err) => {
                     let _ = tx.send(Err(err));
                 }
-            },
-        );
-        self.spawned_futures.push(handle.future_id());
-        completion
-    }
-
-    /// Update an existing cloud object as an online-only operation.
-    ///
-    /// This is intended for updating objects where the caller will await completion and
-    /// handle retries, such as the CLI.
-    ///
-    /// The cloud model and SQLite are only updated on success. This is to prevent the
-    /// sync queue from clashing with caller-managed retries.
-    pub fn update_object_online<K, M>(
-        &mut self,
-        model: M,
-        object_id: SyncId,
-        revision_ts: Option<Revision>,
-        ctx: &mut ModelContext<Self>,
-    ) -> impl Future<Output = anyhow::Result<()>> + use<K, M>
-    where
-        K: HashableId
-            + ToServerId
-            + std::fmt::Debug
-            + Into<String>
-            + Clone
-            + Copy
-            + Send
-            + Sync
-            + 'static,
-        M: CloudModelType<IdType = K, CloudObjectType = GenericCloudObject<K, M>> + 'static,
-    {
-        let (tx, rx) = oneshot::channel();
-        let completion = async move { rx.await? };
-
-        let server_id = match object_id {
-            SyncId::ServerId(id) => id,
-            SyncId::ClientId(_) => {
-                let _ = tx.send(Err(anyhow::anyhow!("Object does not exist on the server")));
-                return completion;
-            }
-        };
-
-        if let Err(err) = CloudModel::handle(ctx).update(ctx, |cloud_model, _| {
-            match cloud_model.get_object_of_type_mut::<K, M>(&object_id) {
-                Some(object) => {
-                    if object.has_conflicting_changes()
-                        || object.metadata.has_pending_content_changes()
-                        || object.metadata.has_pending_online_only_change()
-                    {
-                        anyhow::bail!("Object has pending changes");
-                    }
-
-                    // Because the content change is not persisted in SQLite, we do not increment
-                    // the in-flight request counter. Since the request counter is persisted, if
-                    // we increment it and the request fails, the object can be stuck in a pending
-                    // state despite not having any changes to sync.
-
-                    Ok(())
-                }
-                None => {
-                    anyhow::bail!("Object is not synced");
-                }
-            }
-        }) {
-            let _ = tx.send(Err(err));
-            return completion;
-        }
-
-        let object_client = self.object_client.clone();
-        let model_to_save = model.clone();
-        let handle = ctx.spawn(
-            async move {
-                model
-                    .send_update_request(object_client, server_id, revision_ts)
-                    .await
-            },
-            move |me, result, ctx| {
-                match result {
-                    Ok(UpdateCloudObjectResult::Success {
-                        revision_and_editor,
-                    }) => {
-                        // On success, and only on success, update the in-memory model and SQLite.
-                        let upsert_event =
-                            CloudModel::handle(ctx).update(ctx, |cloud_model, ctx| {
-                                cloud_model.update_object_from_edit(model_to_save, object_id, ctx);
-                                let server_uid = server_id.uid();
-                                cloud_model.set_latest_revision_and_editor(
-                                    &server_uid,
-                                    revision_and_editor.clone(),
-                                    ctx,
-                                );
-                                cloud_model
-                                    .check_and_maybe_clear_current_conflict(&server_uid, ctx);
-
-                                cloud_model
-                                    .get_by_uid(&server_uid)
-                                    .map(|object| object.upsert_event())
-                            });
-
-                        // Save the object to SQLite.
-                        if let Some(upsert_event) = upsert_event {
-                            me.save_to_db([upsert_event]);
-                        }
-
-                        // Notify the caller.
-                        let _ = tx.send(Ok(()));
-                    }
-                    Ok(UpdateCloudObjectResult::Rejected { .. }) => {
-                        // We don't need to do anything with the conflicting object, since the
-                        // original edit wasn't saved to SQLite.
-                        let _ = tx.send(Err(anyhow::anyhow!(
-                            "Update rejected: object was modified by another client."
-                        )));
-                    }
-                    Err(err) => {
-                        let _ = tx.send(Err(err));
-                    }
-                };
             },
         );
         self.spawned_futures.push(handle.future_id());
@@ -4059,6 +3664,7 @@ impl UpdateManager {
 
     /// Sets the notebooks current editor in memory. SQLite is not updated until we receive
     /// server confirmation.
+    #[allow(dead_code)]
     fn set_notebook_current_editor(
         &self,
         notebook_id: &SyncId,
@@ -4073,6 +3679,7 @@ impl UpdateManager {
         });
     }
 
+    #[allow(dead_code)]
     pub fn grab_notebook_edit_access(
         &mut self,
         notebook_id: SyncId,
@@ -4152,6 +3759,7 @@ impl UpdateManager {
     /// to update the notebooks current editor. We current do not have a retry protocol
     /// for this request and intentionall do nothing on error. For more info see:
     /// https://docs.google.com/document/d/1KgDFLApPg1uDVP-vOwhZzL1kRIviS8mMECIZg2VCKLY/edit
+    #[allow(dead_code)]
     pub fn give_up_notebook_edit_access(
         &mut self,
         notebook_id: SyncId,
@@ -4486,6 +4094,7 @@ impl UpdateManager {
         self.spawned_futures.push(future.future_id());
     }
 
+    #[cfg(any(test, feature = "integration_tests"))]
     pub fn delete_object_by_user(
         &mut self,
         id: CloudObjectTypeAndId,
@@ -4608,97 +4217,6 @@ impl UpdateManager {
 
         self.spawned_futures.push(future.future_id());
     }
-
-    pub fn empty_trash(&mut self, space: Space, ctx: &mut ModelContext<Self>) {
-        let object_client = self.object_client.clone();
-
-        let owner = match UserWorkspaces::as_ref(ctx).space_to_owner(space, ctx) {
-            Some(owner) => owner,
-            None => {
-                // TODO: For the Shared space, this should delete every object that's shared with the user
-                // and trashed.
-                log::warn!("Tried to empty trash in unsupported space {space:?}");
-                return;
-            }
-        };
-
-        // Make the request.
-        let future = ctx.spawn_with_retry_on_error(
-            move || {
-                let object_client = object_client.clone();
-                async move { object_client.empty_trash(owner).await }
-            },
-            *ONLINE_ONLY_OPERATION_RETRY_STRATEGY,
-            move |me, res, ctx| match res {
-                RequestState::RequestSucceeded(delete_result) => {
-                    match delete_result {
-                        ObjectDeleteResult::Success { deleted_ids } => {
-                            let num_deleted_objects = me.on_object_delete_success(deleted_ids, ctx);
-
-                            if num_deleted_objects == 0 {
-                                // Show rejection toast that states there are no objects in the Trash
-                                ctx.emit(UpdateManagerEvent::ObjectOperationComplete {
-                                    result: ObjectOperationResult {
-                                        success_type: OperationSuccessType::Rejection,
-                                        operation: ObjectOperation::EmptyTrash,
-                                        client_id: None,
-                                        server_id: None,
-                                        num_objects: Some(num_deleted_objects),
-                                    },
-                                });
-                            } else {
-                                // Show success confirmation toast
-                                ctx.emit(UpdateManagerEvent::ObjectOperationComplete {
-                                    result: ObjectOperationResult {
-                                        success_type: OperationSuccessType::Success,
-                                        operation: ObjectOperation::EmptyTrash,
-                                        client_id: None,
-                                        server_id: None,
-                                        num_objects: Some(num_deleted_objects),
-                                    },
-                                });
-                            }
-                        }
-                        ObjectDeleteResult::Failure => {
-                            // Show an error toast to relay the failure to the user.
-                            ctx.emit(UpdateManagerEvent::ObjectOperationComplete {
-                                result: ObjectOperationResult {
-                                    success_type: OperationSuccessType::Failure,
-                                    operation: ObjectOperation::EmptyTrash,
-                                    client_id: None,
-                                    server_id: None,
-                                    num_objects: Some(0),
-                                },
-                            });
-                        }
-                    }
-
-                    ctx.notify();
-                }
-                RequestState::RequestFailedRetryPending(e) => {
-                    log::warn!("Failed to empty trash: {e}. Retrying");
-                }
-                RequestState::RequestFailed(e) => {
-                    log::warn!("Failed to empty trash: {e}. Not retrying");
-
-                    // Show an error toast to relay the failure to the user.
-                    ctx.emit(UpdateManagerEvent::ObjectOperationComplete {
-                        result: ObjectOperationResult {
-                            success_type: OperationSuccessType::Failure,
-                            operation: ObjectOperation::EmptyTrash,
-                            client_id: None,
-                            server_id: None,
-                            num_objects: Some(0),
-                        },
-                    });
-                    ctx.notify();
-                }
-            },
-        );
-
-        self.spawned_futures.push(future.future_id());
-    }
-
     pub fn on_object_delete_success(
         &mut self,
         deleted_ids: Vec<SyncId>,
@@ -4735,35 +4253,6 @@ impl UpdateManager {
 
         num_deleted_objects
     }
-
-    pub fn rename_folder(
-        &mut self,
-        folder_id: SyncId,
-        new_name: String,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        let cloud_model = CloudModel::as_ref(ctx);
-        let revision = cloud_model.current_revision(&folder_id).cloned();
-        if let Some(folder) = cloud_model.get_folder(&folder_id) {
-            let new_folder = CloudFolderModel {
-                name: new_name,
-                is_open: folder.model().is_open,
-                is_warp_pack: folder.model().is_warp_pack,
-            };
-            self.update_object(new_folder, folder_id, revision, ctx);
-        } else {
-            log::warn!("Attempted to rename folder that doesn't exist with id: {folder_id:?}");
-        }
-    }
-
-    /// Persist updated metadata returned by a non-content update API. Because this metadata comes
-    /// from an online-only API call, we assume it is always more up-to-date than the local
-    /// metadata.
-    ///
-    /// The caller is responsible for clearing operation-specific pending state via the `update`
-    /// function.
-    ///
-    /// See https://docs.google.com/document/d/1fLfSJu53DAlxeznRUaE3WjqJ2W3qbVIxCOisKdW-yBE/edit
     fn store_metadata_update(
         &mut self,
         server_id: ServerId,

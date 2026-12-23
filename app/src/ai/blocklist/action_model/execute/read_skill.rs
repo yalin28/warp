@@ -1,4 +1,4 @@
-use ai::agent::action_result::{AnyFileContent, FileContext};
+use agent_history::agent::action_result::{AnyFileContent, FileContext};
 use futures::future::{BoxFuture, FutureExt};
 use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[cfg(not(target_family = "wasm"))]
 use std::time::Duration;
 
-use ai::index::Symbol;
+use codebase_context::index::Symbol;
 use fuzzy_match::FuzzyMatchResult;
 #[cfg(not(target_family = "wasm"))]
 use instant::Instant;

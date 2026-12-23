@@ -10,9 +10,7 @@ use warp_core::ui::appearance::Appearance;
 use warp_terminal::model::BlockId;
 use warpui::elements::Align;
 use warpui::prelude::{Empty, Vector2F};
-use warpui::{
-    AppContext, Element, EntityId, ModelHandle, SingletonEntity, ViewContext, ViewHandle,
-};
+use warpui::{AppContext, Element, ModelHandle, SingletonEntity, ViewContext, ViewHandle};
 
 use super::loading_screen::{
     render_cloud_mode_cancelled_screen, render_cloud_mode_error_screen,
@@ -26,15 +24,11 @@ use crate::ai::agent::{RenderableAIError, display_user_query_with_mode};
 use crate::ai::agent_sdk::driver::harness::auth_check_command_for;
 use crate::ai::ambient_agents::telemetry::{CloudAgentTelemetryEvent, CloudModeEntryPoint};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
-use crate::ai::conversation_details_panel::ConversationDetailsData;
 use crate::pane_group::TerminalViewResources;
 use crate::terminal::CLIAgent;
 use crate::terminal::cli_agent_sessions::CLIAgentSessionsModel;
 use crate::terminal::view::rich_content::{RichContentInsertionPosition, RichContentMetadata};
-use crate::terminal::view::{
-    ConversationDetailsPanelAutoOpenPolicy, Event as TerminalViewEvent, TerminalView,
-};
+use crate::terminal::view::{Event as TerminalViewEvent, TerminalView};
 use crate::workspace::view::cloud_agent_capacity_modal::CloudAgentCapacityModalVariant;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
@@ -127,17 +121,6 @@ impl TerminalView {
         }
 
         match event {
-            AmbientAgentViewModelEvent::EnteredSetupState => {
-                // Re-render to show the setup view.
-                self.update_pane_configuration(ctx);
-                ctx.emit(TerminalViewEvent::TerminalViewStateChanged);
-                ctx.notify();
-            }
-            AmbientAgentViewModelEvent::EnteredComposingState => {
-                // Update pane configuration to show cloud indicator.
-                self.update_pane_configuration(ctx);
-                ctx.emit(TerminalViewEvent::TerminalViewStateChanged);
-            }
             AmbientAgentViewModelEvent::DispatchedAgent => {
                 // Pane chrome (e.g. cloud indicator, task id) must update on viewer surfaces
                 // too, so this runs above the viewer short-circuit below.
@@ -175,16 +158,6 @@ impl TerminalView {
                             self.insert_cloud_mode_queued_user_query_block(prompt, ctx);
                         }
                     }
-                } else {
-                    // Reset tip cooldown so the first tip shows for 60 seconds
-                    let tip_model = ambient_agent_view_model
-                        .as_ref(ctx)
-                        .ui_state
-                        .tip_model
-                        .clone();
-                    tip_model.update(ctx, |model, model_ctx| {
-                        model.reset_cooldown(model_ctx);
-                    });
                 }
                 // Re-render to show loading state.
                 ctx.emit(TerminalViewEvent::TerminalViewStateChanged);
@@ -222,18 +195,8 @@ impl TerminalView {
                     event,
                     AmbientAgentViewModelEvent::ExecutionSessionReady { .. }
                 ) {
-                    if self.pending_cloud_followup_task_id.is_some()
-                        && !self.is_conversation_details_panel_open
-                    {
-                        self.suppress_initial_conversation_details_panel_auto_open();
-                    }
                     self.pending_cloud_followup_task_id = None;
                     self.remove_conversation_ended_tombstone(ctx);
-                }
-                if FeatureFlag::HandoffCloudCloud.is_enabled() {
-                    self.refresh_conversation_details_panel_if_open(ctx);
-                } else {
-                    self.maybe_auto_open_conversation_details_panel(ctx);
                 }
                 // Re-render to hide the loading screen now that the session is ready.
                 ctx.emit(TerminalViewEvent::TerminalViewStateChanged);
@@ -241,15 +204,6 @@ impl TerminalView {
             }
             AmbientAgentViewModelEvent::EnvironmentSelected => {}
             AmbientAgentViewModelEvent::ProgressUpdated => {
-                // Refresh the tip (respects 60s cooldown internally)
-                let tip_model = ambient_agent_view_model
-                    .as_ref(ctx)
-                    .ui_state
-                    .tip_model
-                    .clone();
-                tip_model.update(ctx, |model, model_ctx| {
-                    model.maybe_refresh_tip(model_ctx);
-                });
                 // Update pane header to reflect any changes (e.g., task_id being set)
                 self.update_pane_configuration(ctx);
                 ctx.emit(TerminalViewEvent::TerminalViewStateChanged);
@@ -267,10 +221,6 @@ impl TerminalView {
                     self.insert_conversation_ended_tombstone_with_resolved_cta(ctx);
                 }
 
-                // Refresh the details panel to show failed status
-                if self.is_conversation_details_panel_open {
-                    self.fetch_and_update_conversation_details_panel(ctx);
-                }
                 // Re-render to show the error state.
                 ctx.emit(TerminalViewEvent::TerminalViewStateChanged);
                 ctx.notify();
@@ -320,10 +270,6 @@ impl TerminalView {
                     None,
                     ctx,
                 );
-                // Refresh the details panel to show cancelled status
-                if self.is_conversation_details_panel_open {
-                    self.fetch_and_update_conversation_details_panel(ctx);
-                }
                 // Re-render to show the cancelled state in the footer.
                 ctx.emit(TerminalViewEvent::TerminalViewStateChanged);
                 ctx.notify();
@@ -550,15 +496,7 @@ impl TerminalView {
             && is_shared_ambient_agent_session
     }
 
-    /// Syncs agent view for a live shared-session viewer of a non-oz cloud run, so every
-    /// viewer lands in the same agent-view chrome regardless of which entry point opened the
-    /// conversation. Called from two independent signals that race:
-    /// - `ViewerHarnessUpdated`: ambient model resolved the harness from the task fetch
-    /// - `apply_cli_agent_state_update`: CLI session synced on viewer join/reconnect
-    ///
-    /// Transcript viewer entry is handled directly in `load_data_into_transcript_viewer` so
-    /// the snapshot block exists before we retag — we intentionally do not trigger that path
-    /// here.
+    /// Returns the active conversation for a third-party cloud viewer.
     pub(crate) fn sync_agent_view_for_shared_third_party_viewer(
         &mut self,
         ctx: &mut ViewContext<Self>,
@@ -566,47 +504,10 @@ impl TerminalView {
         if !self.is_third_party_cloud_agent_viewer(ctx) {
             return None;
         }
-        if let Some(conversation_id) = self
-            .agent_view_controller
+        self.agent_view_controller
             .as_ref(ctx)
             .agent_view_state()
             .active_conversation_id()
-        {
-            return Some(conversation_id);
-        }
-        self.enter_agent_view_for_new_conversation(
-            None,
-            AgentViewEntryOrigin::ThirdPartyCloudAgent,
-            ctx,
-        );
-
-        let vehicle_conversation_id = self
-            .agent_view_controller
-            .as_ref(ctx)
-            .agent_view_state()
-            .active_conversation_id()?;
-
-        // Retag existing non-setup blocks so the harness content passes the agent view filter.
-        self.model
-            .lock()
-            .block_list_mut()
-            .attach_non_startup_blocks_to_conversation(vehicle_conversation_id);
-
-        // Retag rich content inserted in terminal mode (setup-commands summary, tombstone, …)
-        // so it stays visible under the vehicle conversation. Rich content with
-        // `agent_view_conversation_id == None` is hidden in full-screen agent view by
-        // `RichContentItem::should_hide_for_agent_view_state`.
-        let ids_to_retag: Vec<EntityId> = self
-            .rich_content_views
-            .iter()
-            .filter(|rc| rc.agent_view_conversation_id().is_none())
-            .map(|rc| rc.view_id())
-            .collect();
-        for view_id in ids_to_retag {
-            self.set_rich_content_agent_view_conversation_id(view_id, vehicle_conversation_id);
-        }
-
-        Some(vehicle_conversation_id)
     }
 
     /// Returns `true` when the block's command is the CLI for the run's configured
@@ -655,113 +556,10 @@ impl TerminalView {
         }
     }
 
-    /// Enter cloud agent view from this existing session. Behavior depends on the current terminal state:
-    ///
-    /// 1. Already in nested cloud mode with empty convo (setup/composing): ignore.
-    /// 2. Already in nested cloud mode with convo started: pop to parent terminal and start a
-    ///    new cloud mode session there (siblings).
-    /// 3. Not in nested cloud mode: enter cloud mode from this terminal session.
-    pub(in crate::terminal::view) fn enter_cloud_agent_view(
-        &mut self,
-        initial_prompt: Option<String>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let is_nested_cloud_mode = self.is_nested_cloud_mode(ctx);
-
-        // (1) If we're currently in an empty cloud mode session (setup/composing; no
-        // dispatched query yet), do not allow creating a new cloud mode session.
-        if is_nested_cloud_mode
-            && self.ambient_agent_view_model.as_ref().is_some_and(|model| {
-                let model = model.as_ref(ctx);
-                model.is_in_setup() || model.is_configuring_ambient_agent()
-            })
-        {
-            return;
-        }
-
-        if is_nested_cloud_mode {
-            // (2) Start a sibling cloud mode session at the terminal level.
-            let Some(pane_stack) = self
-                .pane_stack
-                .as_ref()
-                .and_then(|handle| handle.upgrade(ctx))
-            else {
-                log::warn!(
-                    "Nested cloud mode has no pane stack; cannot pop to start sibling cloud mode session"
-                );
-                return;
-            };
-
-            if pane_stack.as_ref(ctx).depth() <= 1 {
-                log::warn!(
-                    "Nested cloud mode pane stack depth <= 1; cannot pop to start sibling cloud mode session"
-                );
-                return;
-            }
-
-            pane_stack.update(ctx, |stack, ctx| {
-                stack.pop(ctx);
-            });
-
-            let active_view = pane_stack.as_ref(ctx).active_view().clone();
-            active_view.update(ctx, |view, ctx| {
-                view.enter_cloud_mode_from_session(initial_prompt, ctx);
-            });
-
-            ctx.notify();
-            return;
-        }
-
-        // (3) Enter cloud mode from this terminal session.
-        self.enter_cloud_mode_from_session(initial_prompt, ctx);
-    }
-
-    /// Enter cloud mode from this existing session with the given initial prompt.
-    ///
-    /// If called from fullscreen agent view, this defers the cloud mode start until after the
-    /// agent view has exited so the resulting rich content is scoped to the terminal-level.
-    pub(in crate::terminal::view) fn enter_cloud_mode_from_session(
-        &mut self,
-        initial_prompt: Option<String>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if !(FeatureFlag::CloudMode.is_enabled()
-            && FeatureFlag::CloudModeFromLocalSession.is_enabled())
-        {
-            return;
-        }
-
-        // If cloud mode is started from fullscreen agent view, we must ensure the resulting
-        // rich content (ambient agent entry block) is scoped to the terminal-level.
-        if FeatureFlag::AgentView.is_enabled()
-            && self.agent_view_controller.as_ref(ctx).is_fullscreen()
-        {
-            let prompt = initial_prompt.clone();
-            self.set_pending_cloud_mode_start_callback(
-                Box::new(move |view, ctx| {
-                    view.start_cloud_mode(prompt, ctx);
-                }),
-                ctx,
-            );
-
-            // Starting cloud mode from agent view is analogous to starting a new agent
-            // conversation: we exit without confirmation and continue after ExitedAgentView.
-            self.agent_view_controller.update(ctx, |controller, ctx| {
-                controller.exit_agent_view_without_confirmation(ctx);
-            });
-
-            return;
-        }
-
-        self.start_cloud_mode(initial_prompt, ctx);
-    }
-
     /// Start a cloud mode session nested under this one, pushing a new pane onto this view's
-    /// pane_stack and returning the pushed view + model handle. The new pane enters setup mode
-    /// with `initial_prompt` (if any) pre-filled in the input.
+    /// pane_stack and returning the pushed view + model handle.
     pub(crate) fn start_cloud_mode(
         &mut self,
-        initial_prompt: Option<String>,
         ctx: &mut ViewContext<Self>,
     ) -> Option<(ViewHandle<TerminalView>, ModelHandle<AmbientAgentViewModel>)> {
         let resources = TerminalViewResources {
@@ -842,9 +640,8 @@ impl TerminalView {
         });
 
         let pane_config = self.pane_configuration.clone();
-        terminal_view.update(ctx, |view, ctx| {
+        terminal_view.update(ctx, |view, _ctx| {
             view.set_pane_configuration(pane_config);
-            view.enter_ambient_agent_setup(initial_prompt, ctx);
         });
 
         let Some(pane_stack) = self.pane_stack.clone() else {
@@ -914,7 +711,6 @@ impl TerminalView {
                 message,
                 appearance,
                 &ui_state.loading_shimmer_handle,
-                &ui_state.tip_model,
                 &self.view_handle,
                 app,
             )
@@ -922,112 +718,5 @@ impl TerminalView {
 
         // Center the screen within the terminal view
         Align::new(screen).finish()
-    }
-
-    /// Handles events from the first-time cloud agent setup view.
-    pub(in crate::terminal::view) fn handle_first_time_cloud_agent_setup_event(
-        &mut self,
-        event: &super::FirstTimeCloudAgentSetupViewEvent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        match event {
-            super::FirstTimeCloudAgentSetupViewEvent::Cancelled => {
-                // Exit agent view (pops from nav stack)
-                self.exit_agent_view(ctx);
-            }
-            super::FirstTimeCloudAgentSetupViewEvent::EnvironmentCreated => {
-                // Set the environment on the ambient agent view model
-                if let Some(ambient_agent_view_model) = self.ambient_agent_view_model.as_ref() {
-                    ambient_agent_view_model.update(ctx, |model, ctx| {
-                        // Transition from Setup to Composing
-                        model.enter_composing_from_setup(ctx);
-                    });
-                }
-
-                // Focus the input box so user can start typing
-                self.focus_input_box(ctx);
-            }
-        }
-    }
-
-    /// Fetches task data and updates the conversation details panel.
-    ///
-    /// Prefers cloud `AmbientAgentTask` data when this terminal view has an
-    /// associated task ID. Otherwise falls back to populating the panel from
-    /// the active local `AIConversation`, so the same panel can surface
-    /// conversation metadata for non-cloud Warp Agent runs (APP-3595).
-    pub(in crate::terminal::view) fn fetch_and_update_conversation_details_panel(
-        &mut self,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if let Some(task_id) = self.ambient_agent_task_id_for_details_panel(ctx) {
-            let conversations_handle =
-                crate::ai::agent_conversations_model::AgentConversationsModel::handle(ctx);
-            let task = conversations_handle.update(ctx, |model, ctx| {
-                model.get_or_async_fetch_task_data(&task_id, ctx)
-            });
-
-            let data = task
-                .as_ref()
-                .map(|task| ConversationDetailsData::from_task(task, None, None, ctx))
-                .unwrap_or_else(|| {
-                    let fetch_error = conversations_handle
-                        .as_ref(ctx)
-                        .task_fetch_error(&task_id)
-                        .cloned();
-                    ConversationDetailsData::from_task_id(task_id, fetch_error)
-                });
-            self.conversation_details_panel.update(ctx, |panel, ctx| {
-                panel.set_conversation_details(data, ctx);
-            });
-            return;
-        }
-
-        // No backing cloud task — populate from the active local conversation, if any.
-        let view_id = self.id();
-        let history_model = BlocklistAIHistoryModel::handle(ctx);
-        let data = history_model
-            .as_ref(ctx)
-            .active_conversation(view_id)
-            .map(|conversation| ConversationDetailsData::from_conversation(conversation, ctx));
-
-        if let Some(data) = data {
-            self.conversation_details_panel.update(ctx, |panel, ctx| {
-                panel.set_conversation_details(data, ctx);
-            });
-        }
-    }
-
-    pub(in crate::terminal::view) fn refresh_conversation_details_panel_if_open(
-        &mut self,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if self.is_conversation_details_panel_open && self.can_show_conversation_details_ui(ctx) {
-            self.fetch_and_update_conversation_details_panel(ctx);
-            ctx.notify();
-        }
-    }
-
-    /// Auto-opens the conversation details panel once for cloud mode runs.
-    /// This is used for legacy local cloud mode session startup and shared
-    /// ambient session joins. Local non-cloud conversations require an explicit
-    /// user click on the pane-header toggle button.
-    pub(in crate::terminal::view) fn maybe_auto_open_conversation_details_panel(
-        &mut self,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if self.has_auto_opened_conversation_details_panel {
-            return;
-        }
-        self.has_auto_opened_conversation_details_panel = true;
-
-        match self.conversation_details_panel_auto_open_policy {
-            ConversationDetailsPanelAutoOpenPolicy::DefaultOpen => {
-                self.is_conversation_details_panel_open = true;
-                self.fetch_and_update_conversation_details_panel(ctx);
-                ctx.notify();
-            }
-            ConversationDetailsPanelAutoOpenPolicy::DefaultClosed => {}
-        }
     }
 }

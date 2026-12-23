@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
+#[cfg(feature = "eventsource")]
 use futures::StreamExt as _;
 use instant::Duration;
 use parking_lot::{Mutex, RwLock};
@@ -164,8 +165,10 @@ impl BaseClient {
             }));
         }
         let auth_session = Arc::new(AuthSession::new(
+            #[cfg(feature = "firebase_auth")]
             client.clone(),
             auth_state.clone(),
+            #[cfg(feature = "firebase_auth")]
             event_sender.clone(),
         ));
         Self {
@@ -379,6 +382,7 @@ impl BaseClient {
 
     /// Wraps an eventsource stream so IAP challenges notify the application without changing the
     /// original stream result or reconnecting it.
+    #[cfg(feature = "eventsource")]
     pub fn wrap_eventsource_with_iap_detection(
         &self,
         stream: http_client::EventSourceStream,

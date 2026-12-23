@@ -61,7 +61,7 @@ impl InputModePolicy for GuiInputModePolicy {
                 .conversation_selection
                 .as_ref(app)
                 .is_conversation_active(app)
-            || CLIAgentSessionsModel::as_ref(app).is_input_open(self.terminal_surface_id)
+            || CLIAgentSessionsModel::input_open_for_terminal(self.terminal_surface_id, app)
     }
 
     fn is_autodetection_enabled(&self, app: &AppContext) -> bool {

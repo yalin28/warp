@@ -81,7 +81,7 @@ impl Input {
         column.add_child(editor_element);
         column.add_child(
             SavePosition::new(
-                Container::new(ChildView::new(&self.agent_input_footer).finish())
+                Container::new(ChildView::new(self.agent_input_footer()).finish())
                     .with_padding_right(*TERMINAL_VIEW_PADDING_LEFT)
                     .finish(),
                 &self.prompt_save_position_id(),
@@ -140,8 +140,10 @@ impl Input {
         let mut outer_column = Flex::column();
         if self.suggestions_mode_model.as_ref(app).is_slash_commands() {
             outer_column.add_child(ChildView::new(&self.inline_slash_commands_view).finish());
-        } else if self.suggestions_mode_model.as_ref(app).is_prompts_menu() {
-            outer_column.add_child(ChildView::new(&self.inline_prompts_menu_view).finish());
+        } else if self.suggestions_mode_model.as_ref(app).is_prompts_menu()
+            && let Some(menu) = &self.inline_prompts_menu_view
+        {
+            outer_column.add_child(ChildView::new(menu).finish());
         } else if self.suggestions_mode_model.as_ref(app).is_skill_menu() {
             outer_column.add_child(ChildView::new(&self.inline_skill_selector_view).finish());
         }
@@ -166,7 +168,7 @@ impl Input {
         // same editor is reused for the normal terminal input and for other
         // modes (AI, shared sessions), and those shouldn't see the override.
         let rich_input_open =
-            CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+            CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
 
         let alt_screen_bg = if rich_input_open {
             let terminal_model = self.model.lock();
@@ -209,7 +211,7 @@ impl Input {
     /// When rich input is **closed**, `EnterSettings::default()` is restored.
     pub(super) fn update_cli_agent_enter_settings(&mut self, ctx: &mut ViewContext<Self>) {
         let rich_input_open =
-            CLIAgentSessionsModel::as_ref(ctx).is_input_open(self.terminal_view_id);
+            CLIAgentSessionsModel::input_open_for_terminal(self.terminal_view_id, ctx);
 
         let settings = if rich_input_open {
             let submit_on_ctrl_enter =

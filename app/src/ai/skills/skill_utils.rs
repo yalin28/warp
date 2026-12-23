@@ -4,7 +4,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use ai::skills::{
+use agent_history::skills::{
     ParsedSkill, SkillPathOrigin, SkillProvider, provider_parent_directory_for_skills_root,
     provider_rank,
 };

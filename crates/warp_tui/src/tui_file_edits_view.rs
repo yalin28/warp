@@ -21,9 +21,9 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use ai::agent::action::FileEdit;
-use ai::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
-use ai::diff_validation::{DiffDelta, DiffType};
+use agent_history::agent::action::FileEdit;
+use agent_history::agent::action_result::{AIAgentActionResultType, RequestFileEditsResult};
+use agent_history::diff_validation::{DiffDelta, DiffType};
 use itertools::Itertools;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
 use warp::tui_export::{

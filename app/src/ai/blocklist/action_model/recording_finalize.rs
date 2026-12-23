@@ -2,7 +2,7 @@ use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
-use ai::agent::action_result::{RecordingStopped, StopRecordingResult};
+use agent_history::agent::action_result::{RecordingStopped, StopRecordingResult};
 use futures::channel::oneshot;
 use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};

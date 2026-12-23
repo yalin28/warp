@@ -6,7 +6,6 @@ use warpui::{AppContext, SingletonEntity};
 use super::{WorkflowIdentity, WorkflowSearchItem};
 use crate::completer::SessionContext;
 use crate::search::command_search::searcher::CommandSearchItemAction;
-use crate::search::command_search::settings::CommandSearchSettings;
 use crate::search::data_source::{Query, QueryResult};
 use crate::search::mixer::{DataSourceRunErrorWrapper, SyncDataSource};
 use crate::search::workflows::fuzzy_match::FuzzyMatchWorkflowResult;
@@ -23,16 +22,9 @@ pub struct WorkflowsDataSource {
 }
 
 impl WorkflowsDataSource {
-    /// Creates a new WorkflowsDataSource containing team, project, local, and global workflows.
+    /// Creates a new WorkflowsDataSource containing project, local, and application workflows.
     pub fn new(session_context: Option<&SessionContext>, app: &mut AppContext) -> Self {
         let mut workflows_by_source: HashMap<WorkflowSource, Vec<Workflow>> = HashMap::new();
-
-        let global_workflows = LocalWorkflows::as_ref(app)
-            .global_workflows(session_context.map(|context| context.session.clone()))
-            .cloned()
-            .collect_vec();
-
-        workflows_by_source.insert(WorkflowSource::Global, global_workflows);
 
         let user_workflows = WarpConfig::as_ref(app).local_user_workflows().clone();
         workflows_by_source.insert(WorkflowSource::Local, user_workflows);
@@ -81,19 +73,13 @@ impl SyncDataSource for WorkflowsDataSource {
     fn run_query(
         &self,
         query: &Query,
-        app: &AppContext,
+        _app: &AppContext,
     ) -> Result<Vec<QueryResult<Self::Action>>, DataSourceRunErrorWrapper> {
-        // Only show global workflows in command search if there is no toggle in settings OR
-        // there is a toggle and it's enabled.
-        let command_search_settings = CommandSearchSettings::as_ref(app);
-        let include_global_workflows =
-            *command_search_settings.show_global_workflows_in_universal_search;
         let query_str = query.text.as_str();
         Ok(self
             .workflows_by_source
             .clone()
             .into_iter()
-            .filter(|(source, _)| *source != WorkflowSource::Global || include_global_workflows)
             .flat_map(move |(source, workflows)| {
                 workflows.into_iter().filter_map(
                     move |workflow| -> Option<QueryResult<Self::Action>> {

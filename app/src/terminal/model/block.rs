@@ -43,7 +43,6 @@ use super::session::{Sessions, command_executor};
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::agent::redaction::redact_secrets;
 use crate::context_chips::prompt_snapshot::PromptSnapshot;
-use crate::server::block::DisplaySetting;
 use crate::server::ids::SyncId;
 use crate::terminal::block_filter::BlockFilterQuery;
 use crate::terminal::block_list_element::GridType;
@@ -65,7 +64,6 @@ use crate::terminal::model::secrets::ObfuscateSecrets;
 use crate::terminal::model::session::SessionId;
 use crate::terminal::model::terminal_model::{BlockIndex, WithinBlock};
 use crate::terminal::shell::ShellType;
-use crate::terminal::view::WithinBlockBanner;
 use crate::terminal::{BlockPadding, ShellHost, SizeInfo};
 
 pub const LONG_RUNNING_COMMAND_DURATION_MS: u64 = 50;
@@ -367,9 +365,6 @@ pub struct Block {
     ///
     /// See doc comment on [`InteractionMode`] for detailed explanation of semantics.
     interaction_mode: InteractionMode,
-
-    /// This represents when a banner appears in this Block above the prompt.
-    pub(super) block_banner: Option<WithinBlockBanner>,
 
     /// If true, we should discard the next right prompt data we receive
     /// (whether it comes from a precmd hook or from a marked prompt
@@ -1002,7 +997,6 @@ impl Block {
             is_for_in_band_command: false,
             env_var_metadata: None,
             interaction_mode: InteractionMode::default(),
-            block_banner: None,
             ignore_next_rprompt: false,
             prompt_snapshot: None,
             home_dir: None,
@@ -1160,16 +1154,6 @@ impl Block {
     #[cfg(any(test, feature = "test-util"))]
     pub fn set_output_grid(&mut self, output_grid: BlockGrid) {
         self.output_grid = output_grid;
-    }
-
-    #[cfg(not(feature = "integration_tests"))]
-    pub(in crate::terminal) fn block_banner(&self) -> Option<&WithinBlockBanner> {
-        self.block_banner.as_ref()
-    }
-
-    #[cfg(feature = "integration_tests")]
-    pub fn block_banner(&self) -> Option<&WithinBlockBanner> {
-        self.block_banner.as_ref()
     }
 
     /// Prefer using the `reset_block_index` fn on the BlockList instead.
@@ -1539,28 +1523,6 @@ impl Block {
         self.honor_ps1()
     }
 
-    /// Used for determining the height of the block with `DisplaySettings` used when sharing a block.
-    pub fn full_content_height_with_display_options(
-        &self,
-        display_setting: &DisplaySetting,
-        show_prompt: bool,
-    ) -> Lines {
-        let mut height = self.padding_top();
-        if show_prompt && !self.render_prompt_on_same_line() {
-            height += self.prompt_height() + self.command_padding_top();
-        }
-
-        let command_height = self.prompt_and_command_height();
-
-        height += match display_setting {
-            DisplaySetting::Command => command_height,
-            DisplaySetting::Output => self.output_grid_full_content_height(),
-            _ => command_height + self.padding_middle() + self.output_grid_full_content_height(),
-        };
-        height += self.padding_bottom();
-        height
-    }
-
     /// The last part of the lifecycle for the block. After this, its contents
     /// are immutable.
     pub fn finish(&mut self, exit_code: impl Into<ExitCode>) {
@@ -1582,8 +1544,6 @@ impl Block {
             _ => BlockState::DoneWithNoExecution,
         };
         log::info!("Block finished with new state {:?}", self.state);
-
-        self.block_banner = None;
 
         let block_type: BlockType = self.into();
         self.event_proxy
@@ -2040,28 +2000,14 @@ impl Block {
     }
 
     pub(in crate::terminal) fn block_banner_height(&self) -> Lines {
-        if !self.ready_to_render() {
-            Lines::zero()
-        } else {
-            match &self.block_banner {
-                Some(banner) => {
-                    (banner.banner_height() / self.prompt_grid_cell_height() as f32).into_lines()
-                }
-                None => Lines::zero(),
-            }
-        }
+        Lines::zero()
     }
 
     pub fn padding_top(&self) -> Lines {
         if self.missing_command() || !self.ready_to_render() {
             Lines::zero()
         } else {
-            match self.block_banner {
-                // Truncate the padding if there is a banner, so not break the visual relationship
-                // between the block and banner, but still allow it to be smaller in compact mode.
-                Some(_) => self.padding.padding_top.min(0.6).into_lines(),
-                None => self.padding.padding_top.into_lines(),
-            }
+            self.padding.padding_top.into_lines()
         }
     }
 

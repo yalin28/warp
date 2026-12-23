@@ -1,19 +1,19 @@
 #[cfg_attr(macos, path = "mac/mod.rs")]
 #[cfg_attr(linux, path = "linux/mod.rs")]
 #[cfg_attr(windows, path = "windows/mod.rs")]
-#[cfg(not(noop))]
+#[cfg(all(not(noop), feature = "native"))]
 mod imp;
 // Env-var-gated mock recorder for exercising the recording UI on macOS,
 // where real capture is unsupported.
-#[cfg(macos)]
+#[cfg(all(macos, feature = "native"))]
 mod mock;
 mod noop;
 mod overlay;
-#[cfg(any(macos, linux))]
+#[cfg(all(any(macos, linux), feature = "native"))]
 mod recording_metadata;
-#[cfg(any(macos, linux, windows))]
+#[cfg(all(any(macos, linux, windows), feature = "native"))]
 mod screenshot_utils;
-#[cfg(any(macos, linux))]
+#[cfg(all(any(macos, linux), feature = "native"))]
 mod thumbnail;
 
 use std::borrow::Cow;
@@ -25,7 +25,7 @@ use async_trait::async_trait;
 // Clippy doesn't like us pulling in a file as two different modules,
 // so we add this alias instead of using another cfg_attr on the imp
 // module definition.
-#[cfg(noop)]
+#[cfg(any(noop, not(feature = "native")))]
 use noop as imp;
 pub use overlay::{
     ActionLogEntry, PointerEvent, PointerEventKind, is_meaningful_action_group, overlay_labels_for,
@@ -128,11 +128,11 @@ pub fn background_supported() -> bool {
 ///
 /// Call this whenever a computer-use session ends — normal completion, cancellation, or teardown.
 pub fn end_background_session(owner: &str) {
-    #[cfg(any(macos, linux))]
+    #[cfg(all(any(macos, linux), feature = "native"))]
     {
         imp::end_background_session(owner);
     }
-    #[cfg(not(any(macos, linux)))]
+    #[cfg(not(all(any(macos, linux), feature = "native")))]
     {
         let _ = owner;
     }
@@ -141,11 +141,11 @@ pub fn end_background_session(owner: &str) {
 /// Enumerates the on-screen windows, returning their metadata so a caller can pick one to
 /// target. Returns an empty list on platforms where window enumeration is unsupported.
 pub fn enumerate_windows() -> Vec<WindowInfo> {
-    #[cfg(any(macos, linux))]
+    #[cfg(all(any(macos, linux), feature = "native"))]
     {
         imp::enumerate_windows()
     }
-    #[cfg(not(any(macos, linux)))]
+    #[cfg(not(all(any(macos, linux), feature = "native")))]
     {
         Vec::new()
     }
@@ -159,20 +159,20 @@ pub fn enumerate_windows() -> Vec<WindowInfo> {
 /// as a human-readable table for CLI debugging. The two use separate types intentionally:
 /// [`WindowInfo`] is kept wire-safe and bounds-free; the diagnostic output carries bounds that
 /// are not part of the API representation.
-#[cfg(macos)]
+#[cfg(all(macos, feature = "native"))]
 pub fn experimental_list_windows() -> Result<String, String> {
     Ok(imp::list_windows())
 }
 
 /// Experimental: lists on-screen windows as a formatted diagnostic string. macOS and Linux
 /// (X11) only.
-#[cfg(linux)]
+#[cfg(all(linux, feature = "native"))]
 pub fn experimental_list_windows() -> Result<String, String> {
     imp::list_windows()
 }
 
 /// Experimental: lists on-screen windows. Unsupported on this platform.
-#[cfg(not(any(macos, linux)))]
+#[cfg(not(all(any(macos, linux), feature = "native")))]
 pub fn experimental_list_windows() -> Result<String, String> {
     Err("Window listing is only supported on macOS and Linux (X11).".to_string())
 }
@@ -275,7 +275,7 @@ pub trait Actor: Send + Sync + 'static {
 /// recording as unsupported. On macOS, setting `WARP_MOCK_RECORDER` opts into a
 /// mock recorder for UI testing (see `mock`).
 pub fn create_recorder() -> Box<dyn Recorder> {
-    #[cfg(macos)]
+    #[cfg(all(macos, feature = "native"))]
     if std::env::var_os("WARP_MOCK_RECORDER").is_some() {
         return Box::new(mock::Recorder::new());
     }
@@ -296,11 +296,11 @@ pub async fn post_process_recording(
     source_duration: Duration,
     frame_rate: u32,
 ) -> Result<PathBuf, RecordingError> {
-    #[cfg(all(linux, not(noop)))]
+    #[cfg(all(linux, not(noop), feature = "native"))]
     {
         imp::post_process_recording(input, entries, dimensions, source_duration, frame_rate).await
     }
-    #[cfg(not(all(linux, not(noop))))]
+    #[cfg(not(all(linux, not(noop), feature = "native")))]
     {
         let _ = (entries, dimensions, source_duration, frame_rate);
         Ok(input.to_path_buf())
@@ -308,11 +308,11 @@ pub async fn post_process_recording(
 }
 /// Reads the duration encoded in a finalized recording's media timeline.
 pub async fn finalized_video_duration(input: &Path) -> Result<Duration, RecordingError> {
-    #[cfg(any(macos, linux))]
+    #[cfg(all(any(macos, linux), feature = "native"))]
     {
         recording_metadata::video_duration(input).await
     }
-    #[cfg(not(any(macos, linux)))]
+    #[cfg(not(all(any(macos, linux), feature = "native")))]
     {
         let _ = input;
         Err(RecordingError::Finalize {
@@ -338,7 +338,7 @@ pub async fn generate_video_thumbnail(
     video: &Path,
     artifact_uid: &str,
 ) -> Result<PathBuf, RecordingError> {
-    #[cfg(any(macos, linux))]
+    #[cfg(all(any(macos, linux), feature = "native"))]
     {
         thumbnail::generate_video_thumbnail(
             video,
@@ -347,7 +347,7 @@ pub async fn generate_video_thumbnail(
         )
         .await
     }
-    #[cfg(not(any(macos, linux)))]
+    #[cfg(not(all(any(macos, linux), feature = "native")))]
     {
         let _ = (video, artifact_uid);
         Err(RecordingError::Finalize {
@@ -419,15 +419,15 @@ pub struct RecordingHandle {
     // The live capture process plus the fields used to finalize it are only
     // populated by the real Linux and macOS recorders; the no-op recorders never
     // construct a handle.
-    #[cfg(any(linux, macos))]
+    #[cfg(all(any(linux, macos), feature = "native"))]
     path: PathBuf,
-    #[cfg(any(linux, macos))]
+    #[cfg(all(any(linux, macos), feature = "native"))]
     started_at: instant::Instant,
-    #[cfg(any(linux, macos))]
+    #[cfg(all(any(linux, macos), feature = "native"))]
     process: Option<tokio::process::Child>,
     // The handle owns and deletes partial output until `Recorder::stop`
     // validates the file and transfers its path to `RecordingOutput`.
-    #[cfg(any(linux, macos))]
+    #[cfg(all(any(linux, macos), feature = "native"))]
     cleanup_on_drop: bool,
 }
 
@@ -452,7 +452,7 @@ impl RecordingHandle {
             return Some(kind);
         }
 
-        #[cfg(any(linux, macos))]
+        #[cfg(all(any(linux, macos), feature = "native"))]
         if let Some(process) = self.process.as_mut()
             && let Ok(Some(status)) = process.try_wait()
         {
@@ -478,20 +478,20 @@ impl RecordingHandle {
             width,
             height,
             exit_state: exit_state.clone(),
-            #[cfg(any(linux, macos))]
+            #[cfg(all(any(linux, macos), feature = "native"))]
             path: PathBuf::new(),
-            #[cfg(any(linux, macos))]
+            #[cfg(all(any(linux, macos), feature = "native"))]
             started_at: instant::Instant::now(),
-            #[cfg(any(linux, macos))]
+            #[cfg(all(any(linux, macos), feature = "native"))]
             process: None,
-            #[cfg(any(linux, macos))]
+            #[cfg(all(any(linux, macos), feature = "native"))]
             cleanup_on_drop: false,
         };
         (handle, exit_state)
     }
 }
 
-#[cfg(any(linux, macos))]
+#[cfg(all(any(linux, macos), feature = "native"))]
 impl Drop for RecordingHandle {
     fn drop(&mut self) {
         // A handle can be abandoned without reaching `Recorder::stop`, notably

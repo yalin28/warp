@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use ai::agent::document_action_presentation::DocumentActionPresentation;
+use agent_history::agent::document_action_presentation::DocumentActionPresentation;
 use markdown_parser::{FormattedText, FormattedTextLine, parse_markdown_with_gfm_tables};
 use warp::tui_export::{
     AIAgentAction, AIAgentActionType, BlocklistAIActionEvent, BlocklistAIActionModel,

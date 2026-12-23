@@ -33,6 +33,7 @@ if command -v warp-channel-config &>/dev/null; then
 else
     WARP_BIN_NAME="warp-oss"
     WARP_CHANNEL="oss"
+    FEATURES="$FEATURES,warp_lite"
 fi
 
 # Shared argument parsing. macOS-specific flags (--dont-open,
@@ -40,6 +41,9 @@ fi
 # silently ignored on other platforms.
 MAC_ARGS=()
 CARGO_PARAMS=()
+if [[ "$WARP_CHANNEL" == oss ]]; then
+  CARGO_PARAMS+=(--no-default-features)
+fi
 WARP_ARGS=()
 
 while (( "$#" )); do

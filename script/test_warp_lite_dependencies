@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Inspect the application graph separately so workspace feature unification cannot mask regressions.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+cargo tree --locked -p warp --no-default-features --features gui,warp_lite \
+  --edges normal,build --prefix none --format '{p}|{f}' | awk -F'|' '
+  {
+    split($1, package, " ")
+    name = package[1]
+    if (name == "warp") {
+      found = 1
+      if ($2 !~ /(^|,)warp_lite(,|$)/ || $2 ~ /(^|,)(default|ai_providers|agent_mode|agent_events|cloud_mode|firebase_auth|mcp_server|warp_managed_secrets)(,|$)/) {
+        print "Unexpected Lite features: " $2
+        failed = 1
+      }
+    }
+    if (name ~ /^(ai|aws-config|aws-sdk-.*|warp_multi_agent_client|mcp|rmcp|opentelemetry|opentelemetry-otlp|input_classifier|natural_language_detection|http_server|app-installation-detection)$/ ||
+        name ~ /^(firebase|hpke|tink-.*|oauth2|aha-reqwest-eventsource|eventsource-stream)$/ ||
+        (name ~ /^(http_client|warp_server_client)$/ && $2 ~ /(^|,)eventsource(,| |$)/) ||
+        (name ~ /^(warp_server_auth|warp_server_client)$/ && $2 ~ /(^|,)(firebase_auth|managed_secrets)(,| |$)/) ||
+        (name == "agent_history" && $2 ~ /(^|,)mcp(,| |$)/) ||
+        (name == "computer_use" && $2 ~ /(^|,)native(,| |$)/) ||
+        (name == "warp_managed_secrets" && $2 ~ /(^|,)manager(,| |$)/)) {
+      print "Unexpected Lite dependency: " $0
+      failed = 1
+    }
+  }
+  END { exit (!found || failed) }
+'
+
+# The app still consumes Drive models directly, so check the transport separately.
+cargo tree --locked -p warp_server_client --no-default-features \
+  --edges normal,build --prefix none --format '{p}' | awk '
+  $1 == "warp_server_client" { found = 1 }
+  $1 ~ /^(ai|agent_history|codebase_context|cloud_objects|cloud_object_client|cloud_object_models|cloud_object_persistence)$/ {
+    print "Unexpected server client dependency: " $0
+    failed = 1
+  }
+  END { exit (!found || failed) }
+'
+
+# The cloud client includes the model and persistence layers, but only needs shared AI types.
+cargo tree --locked -p cloud_object_client --no-default-features \
+  --edges normal,build --prefix none --format '{p}' | awk '
+  $1 == "cloud_object_client" { found = 1 }
+  $1 ~ /^(ai|agent_history|codebase_context|computer_use|warp_terminal|warp_editor)$/ {
+    print "Unexpected cloud object dependency: " $0
+    failed = 1
+  }
+  END { exit (!found || failed) }
+'

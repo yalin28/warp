@@ -7,7 +7,6 @@ use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::AIBlock;
 use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
 use crate::ai::blocklist::block::PendingUserQueryBlock;
-use crate::ai::blocklist::telemetry_banner::TelemetryBanner;
 use crate::env_vars::env_var_collection_block::EnvVarCollectionBlock;
 use crate::terminal::TerminalView;
 use crate::terminal::block_list_viewport::ScrollPositionUpdate;
@@ -149,30 +148,8 @@ impl RichContent {
         matches!(self.metadata, Some(RichContentMetadata::AIBlock(_)))
     }
 
-    pub fn is_usage_footer(&self) -> bool {
-        matches!(self.metadata, Some(RichContentMetadata::UsageFooter))
-    }
-
-    pub fn is_telemetry_banner(&self) -> bool {
-        matches!(
-            self.metadata,
-            Some(RichContentMetadata::TelemetryBanner { .. })
-        )
-    }
-
     pub fn is_agent_view_entry(&self) -> bool {
         matches!(self.metadata, Some(RichContentMetadata::AgentViewEntry(_)))
-    }
-
-    pub fn is_inline_agent_view_header(&self) -> bool {
-        matches!(
-            self.metadata,
-            Some(RichContentMetadata::InlineAgentViewHeader)
-        )
-    }
-
-    pub fn is_agent_view_zero_state(&self) -> bool {
-        matches!(self.metadata, Some(RichContentMetadata::AgentViewZeroState))
     }
 
     pub fn is_pending_user_query(&self) -> bool {
@@ -229,7 +206,6 @@ pub enum RichContentMetadata {
         /// The ID corresponding to the `AIAgentExchange` represented in this block.
         exchange_id: AIAgentExchangeId,
     },
-    UsageFooter,
     InitStep {
         step_kind: InitStepKind,
         block_handle: ViewHandle<InitStepBlock>,
@@ -252,15 +228,10 @@ pub enum RichContentMetadata {
     WarpifySuccessBlock {
         bootstrap_success_block_handle: ViewHandle<WarpifySuccessBlock>,
     },
-    TelemetryBanner {
-        telemetry_banner_handle: ViewHandle<TelemetryBanner>,
-    },
     AgentViewEntry(AgentViewEntryMetadata),
     AmbientAgentBlock {
         block_handle: ViewHandle<AmbientAgentEntryBlock>,
     },
-    InlineAgentViewHeader,
-    AgentViewZeroState,
     TerminalViewZeroState,
     PluginInstructionsBlock,
     PendingUserQuery {
@@ -287,29 +258,17 @@ impl TerminalView {
         position: RichContentInsertionPosition,
         ctx: &mut ViewContext<Self>,
     ) {
-        // Agent view entry blocks, inline agent view headers, and terminal zero state blocks
-        // should not be associated with any conversation, as they always belong in the top-level
-        // terminal view and should be hidden while agent view is active.
+        // Agent view entry blocks and terminal zero state blocks should not be associated
+        // with any conversation, as they always belong in the top-level terminal view and
+        // should be hidden while agent view is active.
         let is_agent_view_scoped_terminal_content = matches!(
             metadata,
             Some(
-                RichContentMetadata::AgentViewEntry(_)
-                    | RichContentMetadata::InlineAgentViewHeader
-                    | RichContentMetadata::TerminalViewZeroState
+                RichContentMetadata::AgentViewEntry(_) | RichContentMetadata::TerminalViewZeroState
             )
         );
-        let is_use_agent_footer = handle.id() == self.use_agent_footer.id();
-
         let (agent_view_conversation_id, should_hide) = if is_agent_view_scoped_terminal_content {
             (None, self.agent_view_controller.as_ref(ctx).is_active())
-        } else if is_use_agent_footer {
-            (
-                self.agent_view_controller
-                    .as_ref(ctx)
-                    .agent_view_state()
-                    .fullscreen_conversation_id(),
-                false,
-            )
         } else {
             (
                 self.agent_view_controller

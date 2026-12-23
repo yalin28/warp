@@ -491,7 +491,7 @@ impl CategoriesView {
         );
     }
 
-    pub fn load_cloud_workflows(&mut self, ctx: &mut ViewContext<Self>) {
+    fn load_cloud_workflows(&mut self, ctx: &mut ViewContext<Self>) {
         let user_workspaces = UserWorkspaces::as_ref(ctx);
         let cloud_model = CloudModel::as_ref(ctx);
 
@@ -507,10 +507,6 @@ impl CategoriesView {
             self.workflows_by_source
                 .insert(space.into(), new_workflows_in_space);
         }
-
-        self.selected_workflow_index = 0;
-        self.compute_active_workflows(ctx);
-        ctx.notify();
     }
 
     /// Given an iterator of a Vector workflows, constructs a `Vector` of `Workflow` and
@@ -1261,7 +1257,11 @@ impl VoltronFeatureViewMeta for CategoriesView {
             self.load_project_workflows(active_path, ctx);
         }
 
-        self.load_cloud_workflows(ctx);
+        if !crate::warp_lite::is_active() {
+            self.load_cloud_workflows(ctx);
+        }
+        self.selected_workflow_index = 0;
+        self.compute_active_workflows(ctx);
 
         send_telemetry_from_ctx!(TelemetryEvent::OpenWorkflowSearch, ctx);
         self.search_term = String::new();

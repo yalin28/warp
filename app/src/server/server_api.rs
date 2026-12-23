@@ -1,16 +1,11 @@
 pub mod ai;
 pub mod auth;
-pub mod block;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod download;
-pub mod factory;
 pub mod harness_support;
-pub mod integrations;
-pub mod managed_mcp;
 pub mod managed_secrets;
 pub mod object;
 pub(crate) mod presigned_upload;
-pub mod referral;
 pub mod team;
 #[cfg(feature = "tui")]
 pub mod tui_onboarding;
@@ -25,21 +20,15 @@ use ::http::header::CONTENT_LENGTH;
 use ai::AIClient;
 use anyhow::{Context, Result, anyhow};
 use auth::AuthClient;
-use block::BlockClient;
-use channel_versions::ChannelVersions;
 use chrono::{DateTime, FixedOffset};
-use factory::FactoryClient;
 use instant::Instant;
-use managed_mcp::ManagedMcpClient;
 use object::ObjectClient;
 use parking_lot::Mutex;
-use referral::ReferralsClient;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use team::TeamClient;
 #[cfg(feature = "tui")]
 use tui_onboarding::TuiOnboardingClient;
-use url::Url;
 use warp_core::context_flag::ContextFlag;
 use warp_core::telemetry::TelemetryEvent;
 use warp_errors::{AnyhowErrorExt, ErrorExt, register_error, report_error};
@@ -57,25 +46,14 @@ use warpui::{Entity, ModelContext, SingletonEntity};
 use workspace::WorkspaceClient;
 
 use super::experiments::{ServerExperiment, ServerExperiments};
+use crate::ChannelState;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::get_relevant_files::api::{GetRelevantFiles, GetRelevantFilesResponse};
-use crate::ai::predict::generate_ai_input_suggestions::GenerateAIInputSuggestionsRequest;
-use crate::ai::predict::generate_am_query_suggestions::GenerateAMQuerySuggestionsRequest;
-use crate::ai::predict::predict_am_queries::{PredictAMQueriesRequest, PredictAMQueriesResponse};
-use crate::ai::predict::{generate_ai_input_suggestions, generate_am_query_suggestions};
-use crate::ai::voice::transcribe::{TranscribeRequest, TranscribeResponse};
 use crate::auth::auth_manager::AuthManager;
 use crate::auth::auth_state::AuthState;
 use crate::server::team_scope::RequestTeamScope;
 use crate::server::telemetry::TelemetryApi;
 use crate::settings::PrivacySettingsSnapshot;
-use crate::{ChannelState, settings_view};
-
-pub const FETCH_CHANNEL_VERSIONS_TIMEOUT: std::time::Duration = Duration::from_secs(60);
-#[derive(Serialize)]
-struct AgentTipShownAnalyticsRequest {
-    tip: String,
-}
 
 /// We use a special error code header `X-Warp-Error-Code` to allow the server to send
 /// more specific error code information, so that the client can discern between different
@@ -107,7 +85,7 @@ impl Deref for ServerApi {
     type Target = BaseClient;
 
     fn deref(&self) -> &Self::Target {
-        &self.base_client
+        self.base_client()
     }
 }
 
@@ -292,6 +270,7 @@ impl AIApiError {
 
     /// Format a stream error into a human-readable error message. This will read the response
     /// body if there is one.
+    #[cfg(feature = "agent_mode")]
     pub(crate) async fn from_stream_error(
         stream_type: &'static str,
         err: reqwest_eventsource::Error,
@@ -372,78 +351,40 @@ impl ErrorExt for AIApiError {
 }
 register_error!(AIApiError);
 
-#[derive(thiserror::Error, Debug)]
-pub enum TranscribeError {
-    #[error("Request failed due to lack of Voice quota.")]
-    QuotaLimit,
-
-    #[error("Warp is currently overloaded. Please try again later.")]
-    ServerOverloaded,
-
-    #[error("Internal error occurred at transport layer.")]
-    Transport(#[source] reqwest::Error),
-
-    #[error("Failed with status code {0}")]
-    ErrorStatus(http::StatusCode),
-
-    #[error("Failed to deserialize JSON.")]
-    Deserialization(#[source] DeserializationError),
-
-    #[error(transparent)]
-    Other(#[from] anyhow::Error),
-}
-
-impl TranscribeError {
-    fn from_json_error(err: reqwest::Error) -> Self {
-        if err.is_decode() {
-            #[cfg(not(target_family = "wasm"))]
-            {
-                use std::error::Error as _;
-                let mut source = err.source();
-                while let Some(underlying) = source {
-                    if underlying.is::<hyper::Error>() {
-                        return TranscribeError::Transport(err);
-                    }
-                    source = underlying.source();
-                }
-            }
-            return TranscribeError::Deserialization(DeserializationError::Transport(err));
-        }
-        TranscribeError::Transport(err)
-    }
-}
-
-impl ErrorExt for TranscribeError {
-    fn is_actionable(&self) -> bool {
-        match self {
-            TranscribeError::Transport(error) => error.is_actionable(),
-            TranscribeError::ErrorStatus(status) => {
-                !status.is_server_error() && *status != http::StatusCode::TOO_MANY_REQUESTS
-            }
-            TranscribeError::Other(error) => error.is_actionable(),
-            TranscribeError::Deserialization(error) => match error {
-                DeserializationError::Json(_) => true,
-                DeserializationError::Transport(error) => error.is_actionable(),
-            },
-            TranscribeError::QuotaLimit | TranscribeError::ServerOverloaded => false,
-        }
-    }
-}
-register_error!(TranscribeError);
-
 /// An API wrapper struct with methods to requests to warp-server.
 ///
 /// Prefer NOT adding new methods directly on this struct; instead, add to one of the existing
 /// client trait objects, or create your own. This helps keep `ServerApi` from being overloaded
 /// with disparate types of calls, and allows you to mock methods in tests.
 pub struct ServerApi {
-    base_client: Arc<BaseClient>,
+    base_client: std::sync::OnceLock<Arc<BaseClient>>,
     // TODO(jeff): Make `TelemetryApi` another type of client, and move it off `ServerApi`.
-    telemetry_api: TelemetryApi,
+    telemetry_api: Option<TelemetryApi>,
     last_server_time: Arc<Mutex<Option<ServerTime>>>,
 }
 
 impl ServerApi {
+    fn base_client(&self) -> &Arc<BaseClient> {
+        self.base_client.get_or_init(|| {
+            // Shared GUI models retain a ServerApi handle. Lite has no account or auth event loop.
+            let (sender, _) = async_channel::bounded(1);
+            Arc::new(BaseClient::new(
+                Arc::new(http_client::Client::offline()),
+                Arc::new(AuthState::new_local()),
+                sender,
+                None,
+                GraphqlRoutingConfig { path_prefix: None },
+                AuthenticatedGraphqlConfig::default(),
+                None,
+            ))
+        })
+    }
+
+    #[cfg(feature = "integration_tests")]
+    pub(crate) fn has_transport(&self) -> bool {
+        self.base_client.get().is_some()
+    }
+
     fn new(
         auth_state: Arc<AuthState>,
         event_sender: async_channel::Sender<AuthEvent>,
@@ -456,10 +397,14 @@ impl ServerApi {
             client.set_iap_token_provider(state.clone());
             state as Arc<dyn http_client::iap::IapTokenProvider>
         });
-        let mut telemetry_api = TelemetryApi::new();
+        let mut telemetry_api = (!crate::warp_lite::is_active()).then(TelemetryApi::new);
         if ContextFlag::NetworkLogConsole.is_enabled() {
             NetworkLogModel::handle(ctx).update(ctx, |model, model_ctx| {
-                model.install_on_clients([&mut client, &mut telemetry_api.client], model_ctx);
+                model.install_on_clients(
+                    std::iter::once(&mut client)
+                        .chain(telemetry_api.as_mut().map(|api| &mut api.client)),
+                    model_ctx,
+                );
             });
         }
         Self::new_with_parts(
@@ -478,7 +423,7 @@ impl ServerApi {
         event_sender: async_channel::Sender<AuthEvent>,
         agent_source: Option<ai::AgentSource>,
         iap_token_provider: Option<Arc<dyn http_client::iap::IapTokenProvider>>,
-        telemetry_api: TelemetryApi,
+        telemetry_api: Option<TelemetryApi>,
     ) -> Self {
         let graphql_routing = GraphqlRoutingConfig {
             #[cfg(feature = "agent_mode_evals")]
@@ -498,7 +443,7 @@ impl ServerApi {
         ));
 
         Self {
-            base_client,
+            base_client: base_client.into(),
             telemetry_api,
             last_server_time: Arc::new(Mutex::new(None)),
         }
@@ -510,7 +455,14 @@ impl ServerApi {
         let auth_state = Arc::new(AuthState::new_for_test());
         let client = Arc::new(http_client::Client::new_for_test());
 
-        Self::new_with_parts(client, auth_state, tx, None, None, TelemetryApi::new())
+        Self::new_with_parts(
+            client,
+            auth_state,
+            tx,
+            None,
+            None,
+            (!crate::warp_lite::is_active()).then(TelemetryApi::new),
+        )
     }
 
     #[cfg(all(test, feature = "skip_login"))]
@@ -528,13 +480,13 @@ impl ServerApi {
             event_sender,
             None,
             None,
-            TelemetryApi::new(),
+            (!crate::warp_lite::is_active()).then(TelemetryApi::new),
         )
     }
 
     /// Sets the ambient agent task ID to be sent with all subsequent requests.
     pub fn set_ambient_agent_task_id(&self, task_id: Option<AmbientAgentTaskId>) {
-        self.base_client
+        self.base_client()
             .set_ambient_agent_task_id(task_id.map(|task_id| task_id.to_string()));
     }
 
@@ -561,7 +513,7 @@ impl ServerApi {
         QF: 'a,
     {
         warp_server_client::graphql_helpers::send_graphql_request(
-            &self.base_client,
+            self.base_client(),
             operation,
             timeout,
         )
@@ -576,6 +528,7 @@ impl ServerApi {
     /// The stream is served by warp-server-rtc (not the main warp-server pool),
     /// so the URL is built from `ChannelState::rtc_http_url()` rather than
     /// `server_root_url()`.
+    #[cfg(feature = "agent_events")]
     pub async fn stream_agent_events(
         &self,
         run_ids: &[String],
@@ -597,7 +550,7 @@ impl ServerApi {
             ChannelState::rtc_http_url()
         );
 
-        let mut request = self.base_client.http_client().get(&url);
+        let mut request = self.http_client().get(&url);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -610,6 +563,7 @@ impl ServerApi {
     }
 
     /// Opens an SSE stream against the ancestor-scoped agent event endpoint.
+    #[cfg(feature = "agent_events")]
     pub async fn stream_agent_events_for_ancestor(
         &self,
         ancestor_run_id: &str,
@@ -636,7 +590,7 @@ impl ServerApi {
             urlencoding::encode(ancestor_run_id),
         );
 
-        let mut request = self.base_client.http_client().get(&url);
+        let mut request = self.http_client().get(&url);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -648,6 +602,7 @@ impl ServerApi {
         Ok(self.wrap_eventsource_with_iap_detection(request.eventsource()))
     }
 
+    #[cfg(feature = "agent_events")]
     pub async fn stream_agent_events_for_task(
         &self,
         task_id: &AmbientAgentTaskId,
@@ -670,7 +625,7 @@ impl ServerApi {
             ChannelState::rtc_http_url()
         );
 
-        let mut request = self.base_client.http_client().get(&url);
+        let mut request = self.http_client().get(&url);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -698,7 +653,7 @@ impl ServerApi {
 
         let url = format!("{}/api/v1/{}", ChannelState::server_root_url(), path);
 
-        let mut request = self.base_client.http_client().post(&url).json(body);
+        let mut request = self.http_client().post(&url).json(body);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -787,57 +742,6 @@ impl ServerApi {
             .with_context(|| format!("Failed to deserialize response from {url}"))
     }
 
-    /// Sends a PUT request to a public API endpoint and returns the raw response on success.
-    async fn put_public_api_response<B>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> Result<http_client::Response>
-    where
-        B: Serialize,
-    {
-        let auth_token = self
-            .get_or_refresh_access_token()
-            .await
-            .context("Failed to get access token for API request")?;
-
-        let url = format!("{}/api/v1/{}", ChannelState::server_root_url(), path);
-
-        let mut request = self.base_client.http_client().put(&url).json(body);
-        if let Some(token) = auth_token.as_bearer_token() {
-            request = request.bearer_auth(token);
-        }
-
-        for (name, value) in self.ambient_agent_headers().await? {
-            request = request.header(name, value);
-        }
-
-        let response = request
-            .send()
-            .await
-            .with_context(|| format!("Failed to send API request to {url}"))?;
-
-        if response.status().is_success() {
-            Ok(response)
-        } else {
-            Err(Self::error_from_response(response).await)
-        }
-    }
-
-    /// Sends a PUT request to a public API endpoint.
-    async fn put_public_api<B, R>(&self, path: &str, body: &B) -> Result<R>
-    where
-        B: Serialize,
-        R: serde::de::DeserializeOwned,
-    {
-        let response = self.put_public_api_response(path, body).await?;
-        let url = response.url().clone();
-        response
-            .json::<R>()
-            .await
-            .with_context(|| format!("Failed to deserialize response from {url}"))
-    }
-
     /// Sends a POST request to a public API endpoint that returns no response body.
     async fn post_public_api_unit<B>(&self, path: &str, body: &B) -> Result<()>
     where
@@ -847,37 +751,8 @@ impl ServerApi {
         Ok(())
     }
 
-    /// Sends a DELETE request to a public API endpoint that returns no response body.
-    async fn delete_public_api_unit(&self, path: &str) -> Result<()> {
-        let auth_token = self
-            .get_or_refresh_access_token()
-            .await
-            .context("Failed to get access token for API request")?;
-
-        let url = format!("{}/api/v1/{}", ChannelState::server_root_url(), path);
-
-        let mut request = self.base_client.http_client().delete(&url);
-        if let Some(token) = auth_token.as_bearer_token() {
-            request = request.bearer_auth(token);
-        }
-
-        for (name, value) in self.ambient_agent_headers().await? {
-            request = request.header(name, value);
-        }
-
-        let response = request
-            .send()
-            .await
-            .with_context(|| format!("Failed to send API request to {url}"))?;
-
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            Err(Self::error_from_response(response).await)
-        }
-    }
-
     /// Sends a PATCH request to a public API endpoint that returns no response body.
+    #[cfg(feature = "agent_events")]
     async fn patch_public_api_unit<B>(&self, path: &str, body: &B) -> Result<()>
     where
         B: Serialize,
@@ -889,7 +764,7 @@ impl ServerApi {
 
         let url = format!("{}/api/v1/{}", ChannelState::server_root_url(), path);
 
-        let mut request = self.base_client.http_client().patch(&url).json(body);
+        let mut request = self.http_client().patch(&url).json(body);
         if let Some(token) = auth_token.as_bearer_token() {
             request = request.bearer_auth(token);
         }
@@ -916,7 +791,7 @@ impl ServerApi {
         match self.get_or_refresh_access_token().await {
             Ok(auth_token) => {
                 let url = format!("{}/client/login", ChannelState::server_root_url());
-                let mut request = self.base_client.http_client().post(&url);
+                let mut request = self.http_client().post(&url);
                 if let Some(token) = auth_token.as_bearer_token() {
                     request = request.bearer_auth(token);
                 }
@@ -954,44 +829,11 @@ impl ServerApi {
     ) -> Result<()> {
         let user_id = self.user_id();
         let anonymous_id = self.anonymous_id();
-        self.telemetry_api
-            .send_telemetry_event(user_id, anonymous_id, event, settings_snapshot)
+        let Some(api) = &self.telemetry_api else {
+            return Ok(());
+        };
+        api.send_telemetry_event(user_id, anonymous_id, event, settings_snapshot)
             .await
-    }
-
-    pub async fn send_agent_tip_shown_analytics_event(&self, tip: String) -> Result<()> {
-        let auth_token = self
-            .get_or_refresh_access_token()
-            .await
-            .context("Failed to get access token for API request")?;
-        let url = format!(
-            "{}/analytics/agent-tip-shown",
-            ChannelState::server_root_url()
-        );
-        let mut request = self
-            .base_client
-            .http_client()
-            .post(&url)
-            .json(&AgentTipShownAnalyticsRequest { tip });
-        if let Some(token) = auth_token.as_bearer_token() {
-            request = request.bearer_auth(token);
-        }
-
-        for (name, value) in self.ambient_agent_headers().await? {
-            request = request.header(name, value);
-        }
-
-        let response = request
-            .send()
-            .await
-            .with_context(|| format!("Failed to send API request to {url}"))?;
-
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            self.observe_iap_challenge(&response);
-            Err(Self::error_from_response(response).await)
-        }
     }
 
     /// Drains all queued [`TelemetryEvent`]s into Rudderstack requests containing the corresponding
@@ -1004,7 +846,10 @@ impl ServerApi {
         &self,
         settings_snapshot: PrivacySettingsSnapshot,
     ) -> Result<usize> {
-        self.telemetry_api.flush_events(settings_snapshot).await
+        let Some(api) = &self.telemetry_api else {
+            return Ok(0);
+        };
+        api.flush_events(settings_snapshot).await
     }
 
     /// Sends a batched Rudder request containing events written to the file at `path`. This is a
@@ -1014,8 +859,10 @@ impl ServerApi {
         path: &Path,
         settings_snapshot: PrivacySettingsSnapshot,
     ) -> Result<()> {
-        self.telemetry_api
-            .flush_persisted_events_to_rudder(path, settings_snapshot)
+        let Some(api) = &self.telemetry_api else {
+            return Ok(());
+        };
+        api.flush_persisted_events_to_rudder(path, settings_snapshot)
             .await
     }
 
@@ -1028,39 +875,10 @@ impl ServerApi {
         max_event_count: usize,
         settings_snapshot: PrivacySettingsSnapshot,
     ) -> Result<()> {
-        self.telemetry_api
-            .flush_and_persist_events(max_event_count, settings_snapshot)
-    }
-
-    /// Hits the /ai/generate_input_suggestions endpoint to get the predicted next action, based on past context.
-    pub async fn generate_ai_input_suggestions(
-        &self,
-        request: &GenerateAIInputSuggestionsRequest,
-        team_scope: RequestTeamScope,
-    ) -> Result<generate_ai_input_suggestions::GenerateAIInputSuggestionsResponseV2, AIApiError>
-    {
-        let auth_token = self.get_or_refresh_access_token().await?;
-
-        let mut request_builder = self.base_client.http_client().post(format!(
-            "{}/ai/generate_input_suggestions",
-            ChannelState::server_root_url()
-        ));
-        if let Some(team_uid) = team_scope.team_uid() {
-            request_builder = request_builder.header(TEAM_UID_HEADER, team_uid.uid());
-        }
-        let response = if let Some(token) = auth_token.as_bearer_token() {
-            request_builder.bearer_auth(token)
-        } else {
-            request_builder
-        }
-        .json(request)
-        .send()
-        .await?
-        .error_for_status_with_body()
-        .await?
-        .json()
-        .await?;
-        Ok(response)
+        let Some(api) = &self.telemetry_api else {
+            return Ok(());
+        };
+        api.flush_and_persist_events(max_event_count, settings_snapshot)
     }
 
     pub async fn get_relevant_files(
@@ -1070,7 +888,7 @@ impl ServerApi {
     ) -> Result<GetRelevantFilesResponse, AIApiError> {
         let auth_token = self.get_or_refresh_access_token().await?;
 
-        let mut request_builder = self.base_client.http_client().post(format!(
+        let mut request_builder = self.http_client().post(format!(
             "{}/ai/relevant_files",
             ChannelState::server_root_url()
         ));
@@ -1092,132 +910,6 @@ impl ServerApi {
         Ok(response)
     }
 
-    /// Hits the /ai/generate_am_query_suggestions endpoint to get the predicted next query.
-    pub async fn generate_am_query_suggestions(
-        &self,
-        request: &GenerateAMQuerySuggestionsRequest,
-        team_scope: RequestTeamScope,
-    ) -> Result<generate_am_query_suggestions::GenerateAMQuerySuggestionsResponse, AIApiError> {
-        let auth_token = self.get_or_refresh_access_token().await?;
-
-        cfg_if::cfg_if! {
-            if #[cfg(feature = "agent_mode_evals")] {
-                let url = format!(
-                    "{}/agent-mode-evals/generate_am_query_suggestions",
-                    ChannelState::server_root_url()
-                );
-            } else {
-                let url = format!(
-                    "{}/ai/generate_am_query_suggestions",
-                    ChannelState::server_root_url()
-                );
-            }
-        }
-
-        let mut request_builder = self.base_client.http_client().post(url);
-        if let Some(token) = auth_token.as_bearer_token() {
-            request_builder = request_builder.bearer_auth(token);
-        }
-        if let Some(team_uid) = team_scope.team_uid() {
-            request_builder = request_builder.header(TEAM_UID_HEADER, team_uid.uid());
-        }
-        let response = request_builder
-            .json(request)
-            .send()
-            .await?
-            .error_for_status_with_body()
-            .await?
-            .json()
-            .await?;
-        Ok(response)
-    }
-
-    pub async fn predict_am_queries(
-        &self,
-        request: &PredictAMQueriesRequest,
-        team_scope: RequestTeamScope,
-    ) -> Result<PredictAMQueriesResponse, AIApiError> {
-        let auth_token = self.get_or_refresh_access_token().await?;
-        let mut request_builder = self.base_client.http_client().post(format!(
-            "{}/ai/predict_am_queries",
-            ChannelState::server_root_url()
-        ));
-        if let Some(team_uid) = team_scope.team_uid() {
-            request_builder = request_builder.header(TEAM_UID_HEADER, team_uid.uid());
-        }
-        let response = if let Some(token) = auth_token.as_bearer_token() {
-            request_builder.bearer_auth(token)
-        } else {
-            request_builder
-        }
-        .json(request)
-        .send()
-        .await?
-        .error_for_status_with_body()
-        .await?
-        .json()
-        .await?;
-        Ok(response)
-    }
-
-    /// Hits the /ai/transcribe endpoint to get the transcription for the given audio.
-    pub async fn transcribe(
-        &self,
-        request: &TranscribeRequest,
-        team_scope: RequestTeamScope,
-    ) -> Result<TranscribeResponse, TranscribeError> {
-        let auth_token = self.get_or_refresh_access_token().await?;
-
-        let mut request_builder = self
-            .base_client
-            .http_client()
-            .post(format!("{}/ai/transcribe", ChannelState::server_root_url()));
-        if let Some(team_uid) = team_scope.team_uid() {
-            request_builder = request_builder.header(TEAM_UID_HEADER, team_uid.uid());
-        }
-        let response = if let Some(token) = auth_token.as_bearer_token() {
-            request_builder.bearer_auth(token)
-        } else {
-            request_builder
-        }
-        .json(request)
-        .send()
-        .await;
-
-        match response {
-            Ok(res) => {
-                if res.status().is_success() {
-                    match res.json::<TranscribeResponse>().await {
-                        Ok(output_response) => Ok(output_response),
-                        Err(e) => {
-                            log::warn!("Failed to deserialize response: {e:?}");
-                            Err(TranscribeError::from_json_error(e))
-                        }
-                    }
-                } else if res.status() == http::StatusCode::TOO_MANY_REQUESTS {
-                    if res
-                        .headers()
-                        .get(WARP_ERROR_CODE_HEADER)
-                        .and_then(|v| v.to_str().ok())
-                        == Some(WARP_ERROR_CODE_OUT_OF_CREDITS)
-                    {
-                        Err(TranscribeError::QuotaLimit)
-                    } else {
-                        Err(TranscribeError::ServerOverloaded)
-                    }
-                } else {
-                    let status = res.status();
-                    log::warn!("Non-success status code received: {status}");
-                    Err(TranscribeError::ErrorStatus(status))
-                }
-            }
-            Err(e) => {
-                log::warn!("Error while sending request: {e:?}");
-                Err(TranscribeError::Transport(e))
-            }
-        }
-    }
-
     fn set_server_time(&self, server_time: ServerTime) {
         let mut last_server_time = self.last_server_time.lock();
         *last_server_time = Some(server_time);
@@ -1235,12 +927,7 @@ impl ServerApi {
 
         let time_endpoint = format!("{}/current_time", ChannelState::server_root_url());
         log::info!("Sending server time request to {}", &time_endpoint);
-        let res = self
-            .base_client
-            .http_client()
-            .get(&time_endpoint)
-            .send()
-            .await?;
+        let res = self.http_client().get(&time_endpoint).send().await?;
 
         if !res.status().is_success() {
             self.observe_iap_challenge(&res);
@@ -1268,68 +955,12 @@ impl ServerApi {
             }
         }
     }
-
-    /// Fetches updated Warp Channel Versions from Warp Server. If it is the first such request of
-    /// the current calendar day, first attempts to call the '/client_version/daily'. If that call
-    /// fails or if it not the first request of the calendar day, returns the result of a call to
-    /// `/client_version'. The caller can specify whether or not changelog information should be
-    /// included in the response based on whether or not it will be used.
-    pub async fn fetch_channel_versions(
-        &self,
-        include_changelogs: bool,
-        is_daily: bool,
-    ) -> Result<ChannelVersions> {
-        let mut url = Url::parse(&ChannelState::server_root_url())
-            .expect("Should not fail to parse server root URL");
-        if is_daily {
-            url.set_path("/client_version/daily");
-        } else {
-            url.set_path("/client_version");
-        }
-        url.query_pairs_mut()
-            .append_pair("include_changelogs", &include_changelogs.to_string());
-
-        if include_changelogs {
-            log::info!("Fetching channel versions and changelogs from Warp server");
-        } else {
-            log::info!("Fetching channel versions (without changelogs) from Warp server");
-        }
-
-        let mut request_builder = self
-            .base_client
-            .http_client()
-            .get(url.as_str())
-            .timeout(FETCH_CHANNEL_VERSIONS_TIMEOUT)
-            .header(EXPERIMENT_ID_HEADER, self.anonymous_id());
-
-        // Authorization for /client_version is optional. Attach authorization header if an access
-        // token is present. First, try to get a valid token. If our cached one is expired, try to
-        // refresh. Failing that, send the expired token.
-        let auth_token = self
-            .get_or_refresh_access_token()
-            .await
-            .ok()
-            .and_then(|token| token.bearer_token())
-            .or_else(|| self.access_token_ignoring_validity());
-        if let Some(token_str) = auth_token {
-            request_builder = request_builder.bearer_auth(token_str);
-        }
-
-        let response = request_builder.send().await?;
-        if !response.status().is_success() {
-            self.observe_iap_challenge(&response);
-        }
-        let versions: ChannelVersions = response.json().await?;
-        log::info!("Received channel versions from Warp server: {versions}");
-        Ok(versions)
-    }
 }
 
 /// A singleton entity that provides access to the global [`ServerApi`] instance,
 /// or any of its implemented trait objects.
 pub struct ServerApiProvider {
     server_api: Arc<ServerApi>,
-    auth_client: Arc<dyn AuthClient>,
 }
 
 impl ServerApiProvider {
@@ -1341,6 +972,15 @@ impl ServerApiProvider {
         iap_state: Option<Arc<IapState>>,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
+        if crate::warp_lite::is_active() {
+            return Self {
+                server_api: Arc::new(ServerApi {
+                    base_client: Default::default(),
+                    telemetry_api: None,
+                    last_server_time: Default::default(),
+                }),
+            };
+        }
         let (event_sender, event_receiver) = async_channel::bounded(10);
 
         let server_api = ServerApi::new(
@@ -1355,14 +995,7 @@ impl ServerApiProvider {
             event_receiver,
             move |_, event, ctx| {
                 match event {
-                    AuthEvent::UserAccountDisabled => {
-                        // We dispatch a global action here because the log out code requires
-                        // `server_api`, causing a circular model reference panic when it calls
-                        // `ServerApiProvider` to get access.
-                        // TODO: We should remove this pattern where `ServerApiProvider` responds
-                        // to events; it's prone to these sorts of circular reference issues.
-                        ctx.dispatch_global_action("app:log_out", ());
-                    }
+                    AuthEvent::UserAccountDisabled => {}
                     AuthEvent::NeedsReauth => {
                         // AuthManager depends on a reference to ServerApi, so ServerApi can't easily
                         // hold a ref to AuthManager. To get around this, we emit an event on ServerApi
@@ -1384,11 +1017,7 @@ impl ServerApiProvider {
             |_, _| {},
         );
         let server_api = Arc::new(server_api);
-        let auth_client = Arc::new(AuthClientImpl::new(server_api.base_client.clone()));
-        Self {
-            server_api,
-            auth_client,
-        }
+        Self { server_api }
     }
 
     /// Handles fetching server-side experiments by updating the appropriate app state.
@@ -1397,22 +1026,19 @@ impl ServerApiProvider {
         experiments: Vec<ServerExperiment>,
         ctx: &mut ModelContext<Self>,
     ) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         ServerExperiments::handle(ctx).update(ctx, |state, ctx| {
             state.apply_latest_state(experiments, ctx);
         });
-
-        settings_view::handle_experiment_change(ctx);
     }
 
     /// Constructs a new SeverApiProvider for tests.
     #[cfg(any(test, all(feature = "tui", feature = "test-util")))]
     pub fn new_for_test() -> Self {
         let server_api = Arc::new(ServerApi::new_for_test());
-        let auth_client = Arc::new(AuthClientImpl::new(server_api.base_client.clone()));
-        Self {
-            server_api,
-            auth_client,
-        }
+        Self { server_api }
     }
 
     /// Returns a handle to the underlying [`ServerApi`] object.
@@ -1422,15 +1048,7 @@ impl ServerApiProvider {
     }
 
     pub fn get_auth_client(&self) -> Arc<dyn AuthClient> {
-        self.auth_client.clone()
-    }
-
-    pub fn get_referrals_client(&self) -> Arc<dyn ReferralsClient> {
-        self.server_api.clone()
-    }
-
-    pub fn get_block_client(&self) -> Arc<dyn BlockClient> {
-        self.server_api.clone()
+        Arc::new(AuthClientImpl::new(self.server_api.base_client().clone()))
     }
 
     pub fn get_workspace_client(&self) -> Arc<dyn WorkspaceClient> {
@@ -1453,20 +1071,7 @@ impl ServerApiProvider {
         self.server_api.clone()
     }
 
-    pub fn get_integrations_client(&self) -> Arc<dyn integrations::IntegrationsClient> {
-        self.server_api.clone()
-    }
-
     pub fn get_managed_secrets_client(&self) -> Arc<dyn ManagedSecretsClient> {
-        self.server_api.clone()
-    }
-
-    #[cfg_attr(target_family = "wasm", expect(dead_code))]
-    pub fn get_managed_mcp_client(&self) -> Arc<dyn ManagedMcpClient> {
-        self.server_api.clone()
-    }
-
-    pub fn get_factory_client(&self) -> Arc<dyn FactoryClient> {
         self.server_api.clone()
     }
 
@@ -1474,11 +1079,6 @@ impl ServerApiProvider {
     /// and includes standard Warp request headers.
     pub fn get_http_client(&self) -> Arc<http_client::Client> {
         self.server_api.owned_http_client()
-    }
-
-    #[cfg_attr(target_family = "wasm", expect(dead_code))]
-    pub fn get_harness_support_client(&self) -> Arc<dyn harness_support::HarnessSupportClient> {
-        self.server_api.clone()
     }
 }
 

@@ -2,10 +2,10 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use ai::agent::UnknownCitationTypeError;
-use ai::agent::action::ReadSkillRequest;
-use ai::agent::convert::ToolToAIAgentActionError;
-use ai::skills::{
+use agent_history::agent::UnknownCitationTypeError;
+use agent_history::agent::action::ReadSkillRequest;
+use agent_history::agent::convert::ToolToAIAgentActionError;
+use agent_history::skills::{
     SkillPathOrigin, skill_reference_from_api_skill_ref, skill_reference_from_read_skill_ref,
 };
 use api::ask_user_question::question::QuestionType;
@@ -23,8 +23,7 @@ use crate::ai::agent::{
     AIAgentAction, AIAgentActionType, AIAgentAttachment, AIAgentCitation, AIAgentInput,
     AIAgentOutputMessage, AIAgentText, AIAgentTodo, ArtifactCreatedData, CloneRepositoryURL,
     MessageId, RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest, SubagentCall,
-    SubagentType, SuggestedAgentModeWorkflow, SuggestedRule, Suggestions, SummarizationType,
-    TodoOperation, UserQueryMode, WebFetchStatus, WebSearchStatus,
+    SubagentType, SummarizationType, TodoOperation, UserQueryMode, WebFetchStatus, WebSearchStatus,
 };
 use crate::ai::artifact_download::sanitized_basename;
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
@@ -805,31 +804,6 @@ impl ConvertAPIToolCallToAIAgentAction for api::message::ToolCall {
     }
 }
 
-impl From<api::Suggestions> for Suggestions {
-    fn from(api_suggestions: api::Suggestions) -> Self {
-        Self {
-            rules: api_suggestions
-                .rules
-                .into_iter()
-                .map(|rule| SuggestedRule {
-                    name: rule.name,
-                    content: rule.content,
-                    logging_id: rule.logging_id.into(),
-                })
-                .collect(),
-            agent_mode_workflows: api_suggestions
-                .workflows
-                .into_iter()
-                .map(|workflow| SuggestedAgentModeWorkflow {
-                    name: workflow.name,
-                    prompt: workflow.prompt,
-                    logging_id: workflow.logging_id.into(),
-                })
-                .collect(),
-        }
-    }
-}
-
 impl From<api::TodoItem> for AIAgentTodo {
     fn from(value: api::TodoItem) -> Self {
         AIAgentTodo {
@@ -915,7 +889,7 @@ pub fn user_inputs_from_messages(messages: &[api::Message]) -> Vec<AIAgentInput>
 
 fn convert_api_question(
     q: api::ask_user_question::Question,
-) -> Option<ai::agent::action::AskUserQuestionItem> {
+) -> Option<agent_history::agent::action::AskUserQuestionItem> {
     let Some(QuestionType::MultipleChoice(mc)) = q.question_type else {
         return None;
     };
@@ -928,15 +902,17 @@ fn convert_api_question(
         .options
         .iter()
         .enumerate()
-        .map(|(i, opt)| ai::agent::action::AskUserQuestionOption {
-            label: opt.label.clone(),
-            recommended: recommended_idx == Some(i),
-        })
+        .map(
+            |(i, opt)| agent_history::agent::action::AskUserQuestionOption {
+                label: opt.label.clone(),
+                recommended: recommended_idx == Some(i),
+            },
+        )
         .collect();
-    Some(ai::agent::action::AskUserQuestionItem {
+    Some(agent_history::agent::action::AskUserQuestionItem {
         question_id: q.question_id.clone(),
         question: q.question,
-        question_type: ai::agent::action::AskUserQuestionType::MultipleChoice {
+        question_type: agent_history::agent::action::AskUserQuestionType::MultipleChoice {
             is_multiselect: mc.is_multiselect,
             options,
             supports_other: mc.supports_other,

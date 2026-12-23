@@ -38,7 +38,7 @@ define_settings_group!(BlockListSettings, settings: [
    }
    show_block_dividers: ShowBlockDividers {
        type: bool,
-       default: true,
+       default: !crate::warp_lite::is_active(),
        supported_platforms: SupportedPlatforms::ALL,
        sync_to_cloud: SyncToCloud::Globally(RespectUserSyncSetting::Yes),
        surface: settings::SettingSurfaces::GUI,

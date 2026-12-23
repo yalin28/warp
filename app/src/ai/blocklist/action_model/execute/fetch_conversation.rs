@@ -1,4 +1,4 @@
-use ai::agent::action_result::FetchConversationResult;
+use agent_history::agent::action_result::FetchConversationResult;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warp_errors::report_error;

@@ -224,8 +224,10 @@ impl CLISubagentController {
         terminal_view_id: EntityId,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
-        let history_model = BlocklistAIHistoryModel::handle(ctx);
-        ctx.subscribe_to_model(&history_model, Self::handle_history_model_event);
+        if !crate::warp_lite::is_active() {
+            let history_model = BlocklistAIHistoryModel::handle(ctx);
+            ctx.subscribe_to_model(&history_model, Self::handle_history_model_event);
+        }
 
         ctx.subscribe_to_model(action_model, |me, _, event, ctx| match event {
             BlocklistAIActionEvent::ActionBlockedOnUserConfirmation(_) => {

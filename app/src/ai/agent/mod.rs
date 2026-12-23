@@ -19,11 +19,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 // Re-export types that were moved to the ai and ai_types crates.
-pub use ai::agent::action::*;
-pub use ai::agent::action_result::*;
-use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-pub use ai::agent::{AIAgentCitation, FileLocations};
-use ai::skills::ParsedSkill;
+pub use agent_history::agent::action::*;
+pub use agent_history::agent::action_result::*;
+use agent_history::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
+pub use agent_history::agent::{AIAgentCitation, FileLocations};
+use agent_history::skills::ParsedSkill;
 pub use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
 use chrono::{DateTime, Local, TimeDelta};
 use comment::ReviewComment;
@@ -452,9 +452,6 @@ pub struct AIAgentOutput {
     /// This is guaranteed to be stored and passed back with this output if/when it is passed back
     /// to `AIAgentApi` as conversation history.
     pub api_metadata_bytes: Option<Vec<u8>>,
-
-    /// Suggested objects to apply to the output.
-    pub suggestions: Option<Suggestions>,
 
     /// Information about the model that generated this output.
     pub model_info: Option<OutputModelInfo>,
@@ -1028,13 +1025,6 @@ impl From<String> for ProgrammingLanguage {
 pub enum AgentOutputImageLayout {
     Block,
     Inline,
-}
-
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct SuggestedAgentModeWorkflow {
-    pub name: String,
-    pub prompt: String,
-    pub logging_id: SuggestedLoggingId,
 }
 
 /// An "action" included in an AI output.
@@ -2168,6 +2158,7 @@ impl AIAgentOutputMessage {
 // be provided as context for Agent Mode requests.
 #[derive(Debug, Clone)]
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(feature = "mcp_server")]
 pub struct MCPContext {
     // Old flat structure (deprecated but kept for backward compatibility)
     #[deprecated]
@@ -2180,6 +2171,7 @@ pub struct MCPContext {
 
 #[derive(Debug, Clone)]
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(feature = "mcp_server")]
 pub struct MCPServer {
     pub id: String,
     pub name: String,
@@ -2951,7 +2943,7 @@ pub enum AIAgentInput {
         ambient_run_id: String,
         context: Arc<[AIAgentContext]>,
         /// Optional skill to use as base context (content hidden from user in UI).
-        runtime_skill: Option<ai::skills::ParsedSkill>,
+        runtime_skill: Option<agent_history::skills::ParsedSkill>,
         /// Optional directory path where the client downloaded task attachments.
         /// Passed to the server so it can construct correct file paths for the LLM.
         attachments_dir: Option<String>,
@@ -3505,51 +3497,6 @@ pub struct RequestMetadata {
 
     /// Whether this request is an automatic resume triggered by a previous error.
     pub is_auto_resume_after_error: bool,
-}
-
-pub use cloud_object_models::SuggestedLoggingId;
-
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct SuggestedRule {
-    pub name: String,
-    pub content: String,
-    pub logging_id: SuggestedLoggingId,
-}
-
-#[derive(Debug, Default, Clone, Eq, PartialEq)]
-pub struct Suggestions {
-    pub rules: Vec<SuggestedRule>,
-    pub agent_mode_workflows: Vec<SuggestedAgentModeWorkflow>,
-}
-
-impl Suggestions {
-    /// Extend the suggestions, ensuring that we don't add duplicates by checking the logging_id
-    pub fn extend(&mut self, other: &Suggestions) {
-        let existing_logging_ids: Vec<_> = self
-            .rules
-            .iter()
-            .map(|rule| rule.logging_id.clone())
-            .collect();
-        let new_rules = other
-            .rules
-            .iter()
-            .filter(|rule| !existing_logging_ids.contains(&rule.logging_id))
-            .cloned();
-        self.rules.extend(new_rules);
-
-        // Add new agent mode workflows, ensuring no duplicates by logging_id
-        let existing_workflow_ids: Vec<_> = self
-            .agent_mode_workflows
-            .iter()
-            .map(|workflow| workflow.logging_id.clone())
-            .collect();
-        let new_workflows = other
-            .agent_mode_workflows
-            .iter()
-            .filter(|workflow| !existing_workflow_ids.contains(&workflow.logging_id))
-            .cloned();
-        self.agent_mode_workflows.extend(new_workflows);
-    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use ai::agent::action_result::AIAgentActionResultType;
+use agent_history::agent::action_result::AIAgentActionResultType;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warpui::{Entity, ModelContext, SingletonEntity};

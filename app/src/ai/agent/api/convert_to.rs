@@ -1,14 +1,16 @@
 //! Conversions from application types to MAA API types.
 
-use ai::agent::convert::ConvertToAPITypeError;
+use agent_history::agent::convert::ConvertToAPITypeError;
 use anyhow::anyhow;
 use chrono::{DateTime, Local, Timelike};
 use warp_multi_agent_api as api;
 
+#[cfg(feature = "mcp_server")]
+use crate::ai::agent::MCPContext;
 use crate::ai::agent::{
     AIAgentActionResult, AIAgentActionResultType, AIAgentAttachment, AIAgentContext, AIAgentInput,
-    DriveObjectPayload, MCPContext, PassiveSuggestionResultType, PassiveSuggestionTrigger,
-    RunningCommand, StaticQueryType, Suggestions, UserQueryMode,
+    DriveObjectPayload, PassiveSuggestionResultType, PassiveSuggestionTrigger, RunningCommand,
+    StaticQueryType, UserQueryMode,
 };
 use crate::ai::block_context::BlockContext;
 
@@ -877,32 +879,8 @@ fn api_pull_request_state(
     }
 }
 
-impl From<Suggestions> for api::Suggestions {
-    fn from(value: Suggestions) -> Self {
-        Self {
-            rules: value
-                .rules
-                .into_iter()
-                .map(|rule| api::SuggestedRule {
-                    name: rule.name,
-                    content: rule.content,
-                    logging_id: rule.logging_id.to_string(),
-                })
-                .collect(),
-            workflows: value
-                .agent_mode_workflows
-                .into_iter()
-                .map(|workflow| api::SuggestedAgentModeWorkflow {
-                    name: workflow.name,
-                    prompt: workflow.prompt,
-                    logging_id: workflow.logging_id.to_string(),
-                })
-                .collect(),
-        }
-    }
-}
-
 // Convert rmcp resource to proto format.
+#[cfg(feature = "mcp_server")]
 fn convert_mcp_resource(resource: rmcp::model::Resource) -> api::request::mcp_context::McpResource {
     let rmcp::model::RawResource {
         uri,
@@ -920,6 +898,7 @@ fn convert_mcp_resource(resource: rmcp::model::Resource) -> api::request::mcp_co
 }
 
 // Convert rmcp tool to proto format, skipping tools with invalid schemas.
+#[cfg(feature = "mcp_server")]
 fn convert_mcp_tool(tool: rmcp::model::Tool) -> Option<api::request::mcp_context::McpTool> {
     let Ok(prost_types::Value {
         kind: Some(prost_types::value::Kind::StructValue(input_schema)),
@@ -935,6 +914,7 @@ fn convert_mcp_tool(tool: rmcp::model::Tool) -> Option<api::request::mcp_context
     })
 }
 
+#[cfg(feature = "mcp_server")]
 impl From<MCPContext> for api::request::McpContext {
     #[allow(deprecated)]
     fn from(value: MCPContext) -> Self {
@@ -1006,6 +986,7 @@ impl From<BlockContext> for api::ExecutedShellCommand {
 
 /// Tries to convert a [`serde_json::Value`] to a [`prost_types::Value`].
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
+#[cfg(feature = "mcp_server")]
 fn serde_json_to_prost(value: serde_json::Value) -> Result<prost_types::Value, String> {
     use std::collections::BTreeMap;
 

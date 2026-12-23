@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use ai::diff_validation::DiffDelta;
+use agent_history::diff_validation::DiffDelta;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warpui::{Entity, ModelContext, SingletonEntity};
@@ -64,13 +64,13 @@ impl EditDocumentsExecutor {
             };
 
             // Apply the diff using fuzzy matching logic
-            let search_replace = ai::diff_validation::SearchAndReplace {
+            let search_replace = agent_history::diff_validation::SearchAndReplace {
                 search: diff.search.clone(),
                 replace: diff.replace.clone(),
             };
 
             let content_name = format!("document_{}", diff.document_id);
-            let fuzzy_result = ai::diff_validation::fuzzy_match_diffs(
+            let fuzzy_result = agent_history::diff_validation::fuzzy_match_diffs(
                 &content_name,
                 &[search_replace],
                 current_content,
@@ -97,7 +97,9 @@ impl EditDocumentsExecutor {
             }
 
             // Accumulate deltas for this document
-            if let ai::diff_validation::DiffType::Update { deltas, .. } = fuzzy_result.diff_type {
+            if let agent_history::diff_validation::DiffType::Update { deltas, .. } =
+                fuzzy_result.diff_type
+            {
                 document_deltas
                     .entry(diff.document_id)
                     .or_default()

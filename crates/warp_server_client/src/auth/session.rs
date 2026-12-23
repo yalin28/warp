@@ -2,21 +2,25 @@ use std::fmt;
 use std::result::Result as StdResult;
 use std::sync::Arc;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Result, bail};
+#[cfg(feature = "firebase_auth")]
 use firebase::FetchAccessTokenResponse;
+#[cfg(feature = "firebase_auth")]
 use instant::Duration;
-use oauth2::TokenResponse as _;
-use url::Url;
+#[cfg(feature = "firebase_auth")]
 use warp_core::channel::ChannelState;
 use warp_server_auth::auth_state::AuthState;
-use warp_server_auth::credentials::{
-    AuthToken, Credentials, FirebaseToken, LoginToken, RefreshToken,
-};
+use warp_server_auth::credentials::{AuthToken, Credentials, LoginToken};
+#[cfg(feature = "firebase_auth")]
+use warp_server_auth::credentials::{FirebaseToken, RefreshToken};
+#[cfg(feature = "firebase_auth")]
 use warp_server_auth::user::FirebaseAuthTokens;
-use warpui_core::r#async::{BoxFuture, Timer};
+#[cfg(feature = "firebase_auth")]
+use warpui_core::r#async::BoxFuture;
 
 use super::UserAuthenticationError;
 
+#[cfg(feature = "firebase_auth")]
 const FETCH_ACCESS_TOKEN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Authentication and authenticated-transport conditions observed by shared client code.
@@ -52,46 +56,40 @@ impl fmt::Debug for AuthEvent {
     }
 }
 
-/// The OAuth client type configured for Warp's device authorization endpoints.
-type OAuth2Client = oauth2::basic::BasicClient<
-    oauth2::EndpointNotSet,
-    oauth2::EndpointSet,
-    oauth2::EndpointNotSet,
-    oauth2::EndpointNotSet,
-    oauth2::EndpointSet,
->;
-
 /// Reusable authentication-session mechanics for server clients.
 ///
 /// An `AuthSession` combines authentication state with the HTTP transport required to
-/// exchange credentials, refresh access tokens, and complete OAuth device authorization.
-/// Changes in authentication state that may require reactions from application logic are
-/// emitted through an [`AuthEvent`] channel.
+/// exchange credentials and refresh access tokens. Changes in authentication state that
+/// may require reactions from application logic are emitted through an [`AuthEvent`] channel.
 pub struct AuthSession {
+    #[cfg(feature = "firebase_auth")]
     client: Arc<http_client::Client>,
     auth_state: Arc<AuthState>,
+    #[cfg(feature = "firebase_auth")]
     event_sender: async_channel::Sender<AuthEvent>,
-    oauth_client: OAuth2Client,
 }
 
 impl AuthSession {
     pub fn new(
-        client: Arc<http_client::Client>,
+        #[cfg(feature = "firebase_auth")] client: Arc<http_client::Client>,
         auth_state: Arc<AuthState>,
-        event_sender: async_channel::Sender<AuthEvent>,
+        #[cfg(feature = "firebase_auth")] event_sender: async_channel::Sender<AuthEvent>,
     ) -> Self {
         Self {
+            #[cfg(feature = "firebase_auth")]
             client,
             auth_state,
+            #[cfg(feature = "firebase_auth")]
             event_sender,
-            oauth_client: Self::create_oauth_client(),
         }
     }
 
     pub fn allowed_to_refresh_token(&self) -> bool {
-        self.auth_state
-            .credentials()
-            .is_none_or(|credentials| !credentials.is_externally_managed())
+        self.auth_state.credentials().is_none_or(|credentials| {
+            !credentials.is_externally_managed()
+                && (cfg!(feature = "firebase_auth")
+                    || !matches!(credentials, Credentials::Firebase(_)))
+        })
     }
 
     pub async fn get_or_refresh_access_token(&self) -> Result<AuthToken> {
@@ -106,6 +104,7 @@ impl AuthSession {
         match credentials {
             Credentials::ApiKey { key, .. } => Ok(AuthToken::ApiKey(key)),
             Credentials::Bearer(token) => Ok(AuthToken::Bearer(token)),
+            #[cfg(feature = "firebase_auth")]
             Credentials::Firebase(auth_tokens) => {
                 let expiration_time = auth_tokens.expiration_time;
 
@@ -135,6 +134,10 @@ impl AuthSession {
                     Ok(AuthToken::Firebase(auth_tokens.id_token))
                 }
             }
+            #[cfg(not(feature = "firebase_auth"))]
+            Credentials::Firebase(_) => {
+                bail!("Firebase authentication is unavailable in this build")
+            }
             Credentials::SessionCookie => Ok(AuthToken::NoAuth),
             #[cfg(any(feature = "integration_tests", feature = "skip_login"))]
             Credentials::Test => Ok(AuthToken::NoAuth),
@@ -147,9 +150,14 @@ impl AuthSession {
         token: LoginToken,
     ) -> StdResult<Credentials, UserAuthenticationError> {
         match token {
+            #[cfg(feature = "firebase_auth")]
             LoginToken::Firebase(firebase_token) => {
                 let tokens = self.fetch_auth_tokens(firebase_token).await?;
                 Ok(Credentials::Firebase(tokens))
+            }
+            #[cfg(not(feature = "firebase_auth"))]
+            LoginToken::Firebase(_) => {
+                Err(anyhow::anyhow!("Firebase authentication is unavailable in this build").into())
             }
             LoginToken::ApiKey(key) => Ok(Credentials::ApiKey {
                 key,
@@ -159,57 +167,7 @@ impl AuthSession {
         }
     }
 
-    pub async fn request_device_code(
-        &self,
-    ) -> StdResult<oauth2::StandardDeviceAuthorizationResponse, UserAuthenticationError> {
-        self.oauth_client
-            .exchange_device_code()
-            .request_async(self.client.as_ref())
-            .await
-            .context("Failed to generate device code")
-            .map_err(UserAuthenticationError::Unexpected)
-    }
-
-    pub async fn exchange_device_access_token(
-        &self,
-        details: &oauth2::StandardDeviceAuthorizationResponse,
-        timeout: Duration,
-    ) -> StdResult<FirebaseToken, UserAuthenticationError> {
-        let result = self
-            .oauth_client
-            .exchange_device_access_token(details)
-            .request_async(
-                self.client.as_ref(),
-                |delay| async move {
-                    let _ = Timer::after(delay).await;
-                },
-                Some(timeout),
-            )
-            .await
-            .context("Unable to obtain access token")
-            .map_err(UserAuthenticationError::Unexpected)?;
-        // Firebase does not directly support the device flow, so the server mints a
-        // short-lived custom access token that can be exchanged for a refresh token.
-        Ok(FirebaseToken::Custom(
-            result.access_token().secret().to_string(),
-        ))
-    }
-
-    fn create_oauth_client() -> OAuth2Client {
-        let server_root =
-            Url::parse(&ChannelState::server_root_url()).expect("Server root URL must be valid");
-        let token_url = server_root
-            .join("/api/v1/oauth/token")
-            .expect("Invalid token URL");
-        let device_url = server_root
-            .join("/api/v1/oauth/device/auth")
-            .expect("Invalid device URL");
-
-        oauth2::basic::BasicClient::new(oauth2::ClientId::new("warp-agent-cli".to_string()))
-            .set_token_uri(oauth2::TokenUrl::from_url(token_url))
-            .set_device_authorization_url(oauth2::DeviceAuthorizationUrl::from_url(device_url))
-    }
-
+    #[cfg(feature = "firebase_auth")]
     fn fetch_auth_tokens(
         &self,
         token: FirebaseToken,
@@ -265,6 +223,7 @@ impl AuthSession {
         })
     }
 
+    #[cfg(feature = "firebase_auth")]
     fn fetch_access_token_via_proxy<'a>(
         client: Arc<http_client::Client>,
         request_body: &'a [(&'a str, &'a str)],

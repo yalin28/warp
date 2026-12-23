@@ -1,4 +1,4 @@
-use ai::agent::action::{
+use agent_history::agent::action::{
     CommentSide, InsertReviewComment, InsertedCommentLocation, format_review_comment_thread,
     group_review_comment_threads,
 };

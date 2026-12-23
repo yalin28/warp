@@ -1,11 +1,12 @@
-#![cfg_attr(target_family = "wasm", allow(dead_code, unused_imports))]
+#![allow(dead_code)]
+#![cfg_attr(target_family = "wasm", allow(unused_imports))]
 // Adding this file level gate as some of the code around editability is not used in WASM yet.
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::ops::Range;
 use std::path::Path;
 
-use ai::diff_validation::DiffDelta;
+use agent_history::diff_validation::DiffDelta;
 use lazy_static::lazy_static;
 use num_traits::SaturatingSub;
 use pathfinder_geometry::vector::vec2f;
@@ -68,7 +69,7 @@ use crate::code::editor::model::{
     CodeEditorModel, CodeEditorModelEvent, HoverableLink, LineBound, StableEditorLine,
 };
 use crate::code::editor::nav_bar::{NavBar, NavBarBehavior, NavBarEvent};
-use crate::code::editor::scroll::{ScrollPosition, ScrollTrigger, ScrollWheelBehavior};
+use crate::code::editor::scroll::{ScrollPosition, ScrollTrigger};
 use crate::code::{
     NoopCommentEditorProvider, NoopFindReferencesCardProvider, ShowCommentEditorProvider,
     ShowFindReferencesCardProvider,
@@ -170,7 +171,7 @@ struct CodeEditorViewDisplayOptions {
     can_show_diff_ui: bool,
     collapsible_diffs: bool,
     show_line_numbers: bool,
-    scroll_wheel_behavior: ScrollWheelBehavior,
+    handle_scroll_wheel: bool,
     horizontal_scrollbar_appearance: ScrollableAppearance,
     vertical_scrollbar_appearance: ScrollableAppearance,
     show_nav_bar: bool,
@@ -401,7 +402,7 @@ impl CodeEditorView {
                 comment_button: Default::default(),
                 // By default expand diff indicators on hover.
                 expand_diff_indicator_width_on_hover: true,
-                scroll_wheel_behavior: ScrollWheelBehavior::AlwaysHandle,
+                handle_scroll_wheel: true,
                 // By default, we should render the horizontal scrollbar as overlay to prevent it
                 // from truncating space for the code editor. We should not render it as an overlay
                 // for small code editors.
@@ -774,8 +775,8 @@ impl CodeEditorView {
         })
     }
 
-    pub fn set_scroll_wheel_behavior(&mut self, behavior: ScrollWheelBehavior) {
-        self.display_options.scroll_wheel_behavior = behavior;
+    pub fn set_handle_scroll_wheel(&mut self, enabled: bool) {
+        self.display_options.handle_scroll_wheel = enabled;
     }
 
     pub fn set_vertical_scrollbar_appearance(&mut self, appearance: ScrollableAppearance) {
@@ -1319,9 +1320,6 @@ impl CodeEditorView {
                         ScrollPosition::FocusedDiffHunk => {
                             self.navigate_current_diff_hunk(ctx);
                         }
-                        ScrollPosition::Fraction(fraction) => {
-                            self.scroll_to_fraction(fraction, ctx);
-                        }
                     }
                 }
                 ctx.emit(CodeEditorEvent::ViewportUpdated);
@@ -1600,26 +1598,6 @@ impl CodeEditorView {
     /// Returns the total content height of the editor.
     pub fn content_height(&self, ctx: &AppContext) -> Pixels {
         self.model.as_ref(ctx).render_state().as_ref(ctx).height()
-    }
-
-    /// The current vertical scroll position as a fraction of the scrollable range, in `0..=1`.
-    pub fn scroll_fraction(&self, ctx: &AppContext) -> f32 {
-        self.model
-            .as_ref(ctx)
-            .render_state()
-            .as_ref(ctx)
-            .scroll_fraction()
-    }
-
-    fn scroll_to_fraction(&self, fraction: f32, ctx: &mut ViewContext<Self>) {
-        self.model.update(ctx, |model, ctx| {
-            // Content is already rendered here (this runs from `ViewportUpdated`), so the current
-            // buffer version is the one to wait for.
-            let version = model.buffer_version(ctx);
-            model.render_state().update(ctx, |render_state, _ctx| {
-                render_state.scroll_to_fraction(fraction, version);
-            });
-        });
     }
 
     pub fn interaction_state(&self, ctx: &AppContext) -> InteractionState {
@@ -2274,9 +2252,7 @@ impl View for CodeEditorView {
                 }),
                 _ => {}
             }),
-            self.display_options
-                .scroll_wheel_behavior
-                .should_handle(focused),
+            self.display_options.handle_scroll_wheel,
             self.model.as_ref(app).diff_navigation_state().clone(),
             if let Some(index) = self.model.as_ref(app).focused_diff_index() {
                 self.model

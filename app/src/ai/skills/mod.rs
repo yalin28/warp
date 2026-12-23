@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ai::skills::SkillPathOrigin;
+use agent_history::skills::SkillPathOrigin;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 
 mod telemetry;
@@ -21,7 +21,7 @@ cfg_if::cfg_if! {
     }
 }
 
-pub use ai::skills::SkillReference;
+pub use agent_history::skills::SkillReference;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
@@ -51,11 +51,7 @@ impl ActiveSkillLookupError {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
-mod global_skills;
-pub use ai::skills::SkillDescriptor;
-#[cfg(not(target_family = "wasm"))]
-pub use global_skills::{filter_skills_by_spec, resolve_skill_repos};
+pub use agent_history::skills::SkillDescriptor;
 
 mod skill_utils;
 pub use skill_utils::{
@@ -84,18 +80,9 @@ impl SkillPathQuery for PathBuf {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
-mod resolve_skill_spec;
-#[cfg(not(target_family = "wasm"))]
-pub use resolve_skill_spec::{
-    ResolveSkillError, ResolvedSkill, clone_repo_for_skill, resolve_skill_spec,
-};
-
 cfg_if::cfg_if! {
     if #[cfg(feature = "local_fs")] {
         mod skill_manager;
-        pub use skill_manager::{
-            read_skills_from_directories, SkillManager, SkillWatcher,
-        };
+        pub use skill_manager::SkillManager;
     }
 }

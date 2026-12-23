@@ -304,6 +304,7 @@ fn multi_key_object_all_entries_preserved() {
 // mcp_result_to_renderable
 // -----------------------------------------------------------------------
 
+#[cfg(feature = "mcp_server")]
 #[test]
 fn mcp_result_success_with_structured_content_returns_tree() {
     use crate::ai::agent::CallMCPToolResult;
@@ -321,6 +322,7 @@ fn mcp_result_success_with_structured_content_returns_tree() {
     }
 }
 
+#[cfg(feature = "mcp_server")]
 #[test]
 fn mcp_result_success_with_json_text_content_returns_parsed_tree() {
     use crate::ai::agent::CallMCPToolResult;
@@ -340,6 +342,7 @@ fn mcp_result_success_with_json_text_content_returns_parsed_tree() {
     }
 }
 
+#[cfg(feature = "mcp_server")]
 #[test]
 fn mcp_result_success_with_non_json_text_returns_string_tree() {
     use crate::ai::agent::CallMCPToolResult;

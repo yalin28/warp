@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{SendError, SyncSender};
 use std::thread::JoinHandle;
 
+#[cfg(feature = "agent_mode")]
 use ai::api_keys::ApiKeyManager;
 use anyhow::Context as _;
 use async_broadcast::InactiveReceiver;
@@ -27,6 +28,7 @@ use super::spawner::{PtySpawnHooks, PtySpawnMode};
 #[cfg(unix)]
 use super::terminal_attributes::TerminalAttributesPoller;
 use super::{mio_channel, recorder};
+#[cfg(feature = "agent_mode")]
 use crate::ai::aws_credentials::AwsCredentialRefresher as _;
 use crate::ai::blocklist::SerializedBlockListItem;
 use crate::auth::AuthStateProvider;
@@ -385,12 +387,15 @@ impl<S> TerminalManager<S> {
         let colors = model.colors();
         let model = Arc::new(FairMutex::new(model));
 
-        // Have ApiKeyManager subscribe to block completion events for AWS credential refresh.
-        // This must happen after `model` is created, since the subscription needs it to resolve
-        // lazily-computed `UserBlockCompleted` fields.
-        ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {
-            manager.register_model_event_dispatcher(&model_events, model.clone(), ctx);
-        });
+        #[cfg(feature = "agent_mode")]
+        if !crate::warp_lite::is_active() {
+            // Have ApiKeyManager subscribe to block completion events for AWS credential refresh.
+            // This must happen after `model` is created, since the subscription needs it to resolve
+            // lazily-computed `UserBlockCompleted` fields.
+            ApiKeyManager::handle(ctx).update(ctx, |manager, ctx| {
+                manager.register_model_event_dispatcher(&model_events, model.clone(), ctx);
+            });
+        }
 
         // This is purely for measuring throughput on WarpDev.
         if FeatureFlag::RecordPtyThroughput.is_enabled() {

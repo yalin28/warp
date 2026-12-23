@@ -1,5 +1,6 @@
 use std::any::Any;
 
+use ai_types::AIDocumentId;
 use anyhow::Result;
 use cloud_objects::cloud_object::{
     GenericServerObject, GenericStringModel, Serializer, ServerMetadata,
@@ -186,7 +187,7 @@ impl TryFromGql for ServerNotebook {
         let uid = ServerId::from_string_lossy(value.metadata.uid.inner());
         let ai_document_id = value
             .ai_document_id
-            .map(|id| ai::document::AIDocumentId::try_from(&id[..]))
+            .map(|id| AIDocumentId::try_from(&id[..]))
             .transpose()?;
         Ok(Self::new(
             SyncId::ServerId(uid),

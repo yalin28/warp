@@ -542,13 +542,22 @@ NSMenu *make_delegated_menu(NSString *title) {
 // Create Services, a system-defined standard menu on macOS
 // The result is autoreleased.
 NSMenuItem *make_services_menu_item() {
-    // Create the services menu. `servicesMenu` retains, so autorelease our +1 ownership.
-    NSApp.servicesMenu = [[[NSMenu alloc] init] autorelease];
+    // During a language change the old menu bar still owns the system Services submenu.
+    NSMenu *services = NSApp.servicesMenu;
+    if (services == nil) {
+        services = [[[NSMenu alloc] init] autorelease];
+        NSApp.servicesMenu = services;
+    } else if (services.supermenu != nil) {
+        NSMenu *parent = services.supermenu;
+        NSInteger index = [parent indexOfItemWithSubmenu:services];
+        if (index != -1) {
+            [parent itemAtIndex:index].submenu = nil;
+        }
+    }
 
-    // Create menu item for it
     NSMenuItem *servicesItem = [[[NSMenuItem alloc] init] autorelease];
     servicesItem.title = @"Services";
-    servicesItem.submenu = NSApp.servicesMenu;
+    servicesItem.submenu = services;
 
     return servicesItem;
 }

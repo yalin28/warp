@@ -1,13 +1,13 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ai::agent::action::{
+use agent_history::agent::action::{
     CreateDocumentsRequest, DocumentDiff, DocumentToCreate, EditDocumentsRequest,
 };
-use ai::agent::action_result::{
+use agent_history::agent::action_result::{
     AIAgentActionResultType, CreateDocumentsResult, DocumentContext, EditDocumentsResult,
 };
-use ai::document::{AIDocumentId, AIDocumentVersion};
+use agent_history::document::{AIDocumentId, AIDocumentVersion};
 use warp::tui_export::{
     AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionType, AIConversationId,
     Appearance, TaskId,

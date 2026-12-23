@@ -1,6 +1,8 @@
 use std::time::SystemTime;
 
-use ai::agent::action_result::{AIAgentActionResultType, RecordingStarted, StartRecordingResult};
+use agent_history::agent::action_result::{
+    AIAgentActionResultType, RecordingStarted, StartRecordingResult,
+};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use uuid::Uuid;

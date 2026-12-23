@@ -1,21 +1,25 @@
 pub mod iap;
 
-use std::future::Future;
-use std::pin::Pin;
+use std::fmt;
+#[cfg(feature = "eventsource")]
+use std::future;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{fmt, future};
 
 #[cfg(not(target_family = "wasm"))]
 use async_compat::{Compat, CompatExt};
+#[cfg(feature = "eventsource")]
 use async_stream::stream;
 use bytes::Bytes;
-use futures::{Stream, StreamExt};
+use futures::Stream;
+#[cfg(feature = "eventsource")]
+use futures::StreamExt;
 use http::HeaderValue;
 pub use http::header::AUTHORIZATION;
 use http::header::HeaderName;
 pub use http::{HeaderMap, StatusCode};
 use reqwest::IntoUrl;
+#[cfg(feature = "eventsource")]
 use reqwest_eventsource::RequestBuilderExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -51,6 +55,7 @@ pub mod headers {
     /// `traceparent` wire format. It is deliberately distinct from the standard
     /// `traceparent` header so the server links its request span to the client
     /// span rather than reparenting the server span under the client trace.
+    #[cfg(all(not(target_family = "wasm"), any(feature = "trace-link", test)))]
     pub(crate) const TRACE_LINK_HEADER: &str = "X-Warp-Traceparent";
 }
 
@@ -64,6 +69,7 @@ const EXTRA_HTTP_HEADERS_ENV_VAR: &str = "WARP_EXTRA_HTTP_HEADERS";
 /// run outside of a Tokio context.
 pub struct Client {
     wrapped: reqwest::Client,
+    offline: bool,
 
     /// A callback that is executed before every request is sent with a cloned
     /// version of the outbound request.  If for some reason the request cannot be
@@ -88,6 +94,7 @@ pub type RequestHookFn = Box<dyn Fn(&reqwest::Request, &Option<String>) + 'stati
 /// reference to the inbound response object.
 pub type ResponseHookFn = Box<dyn Fn(&reqwest::Response) + 'static + Send + Sync>;
 
+#[cfg(feature = "eventsource")]
 cfg_if::cfg_if! {
     if #[cfg(target_family = "wasm")] {
         // The WASM version of this type has no bound on `Send`, which is not implemented on
@@ -167,9 +174,20 @@ impl Client {
         Self::from_client_builder(client_builder).expect("should not fail to create client")
     }
 
+    /// Refuse outbound requests before a connection can be opened.
+    pub fn offline() -> Self {
+        let builder = reqwest::Client::builder();
+        #[cfg(not(target_family = "wasm"))]
+        let builder = builder.no_proxy().tls_certs_only([]);
+        let mut client = Self::from_client_builder(builder).expect("offline HTTP client");
+        client.offline = true;
+        client
+    }
+
     pub fn from_client_builder(client_builder: reqwest::ClientBuilder) -> reqwest::Result<Self> {
         client_builder.build().map(|client| Self {
             wrapped: client,
+            offline: false,
             before_request_sent: None,
             after_response_received: None,
             iap_token_provider: None,
@@ -355,6 +373,7 @@ impl Client {
         // Forward the current trace context so the server can attach a span link
         // back to this client (cloud-agent) span. Only present when a valid OTEL
         // span context exists; omitted otherwise (e.g. non-cloud-agent or wasm).
+        #[cfg(all(not(target_family = "wasm"), any(feature = "trace-link", test)))]
         if let Some(trace_link) = current_trace_link_header() {
             builder = builder.header(headers::TRACE_LINK_HEADER, trace_link);
         }
@@ -369,10 +388,15 @@ impl Client {
     /// Core request execution logic shared by all platforms.
     async fn execute_inner(&self, request: Request) -> reqwest::Result<Response> {
         let Request {
-            wrapped: request,
+            wrapped: mut request,
             serialized_payload,
             prevent_sleep_reason,
         } = request;
+
+        if self.offline {
+            // Reqwest rejects non-HTTP schemes before DNS or socket creation.
+            *request.url_mut() = reqwest::Url::parse("warp-local://disabled").unwrap();
+        }
 
         if let Some(before_response_send_fn) = &self.before_request_sent {
             before_response_send_fn(&request, &serialized_payload);
@@ -414,11 +438,7 @@ fn is_warp_server_origin(url: &reqwest::Url) -> bool {
 /// (`00-<trace-id>-<span-id>-<flags>`) for the [`headers::TRACE_LINK_HEADER`]
 /// header, or `None` when there is no valid active span context.
 ///
-/// A valid span context only exists in processes where the OpenTelemetry
-/// subscriber is installed — i.e. cloud-agent processes (see
-/// `app/src/tracing/native.rs`). Everywhere else, and on wasm, this returns
-/// `None` so the header is omitted rather than sent empty or malformed.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), any(feature = "trace-link", test)))]
 fn current_trace_link_header() -> Option<String> {
     use opentelemetry::trace::TraceContextExt as _;
     use tracing_opentelemetry::OpenTelemetrySpanExt as _;
@@ -435,11 +455,6 @@ fn current_trace_link_header() -> Option<String> {
         span_context.span_id(),
         span_context.trace_flags().to_u8(),
     ))
-}
-
-#[cfg(target_family = "wasm")]
-fn current_trace_link_header() -> Option<String> {
-    None
 }
 
 impl<'a> RequestBuilder<'a> {
@@ -496,7 +511,12 @@ impl<'a> RequestBuilder<'a> {
 
     /// Sends the request to the endpoint, which is assumed to be a streaming server-sent-events
     /// endpoint, and returns a corresponding `EventSource`.
+    #[cfg(feature = "eventsource")]
     pub fn eventsource(self) -> EventSourceStream {
+        if self.client.offline {
+            return Box::pin(futures::stream::empty());
+        }
+
         cfg_if::cfg_if! {
             if #[cfg(target_family = "wasm")] {
                 let mut stream = self
@@ -768,52 +788,6 @@ impl Response {
 
     pub fn url(&self) -> &reqwest::Url {
         self.0.url()
-    }
-}
-
-/// Adapter to use our HTTP client wrapper with [`oauth2`]. This is modeled on the [`reqwest`]
-/// implementation of [`oauth2::AsyncHttpClient`].
-impl<'c> oauth2::AsyncHttpClient<'c> for Client {
-    type Error = oauth2::HttpClientError<reqwest::Error>;
-
-    #[cfg(target_arch = "wasm32")]
-    type Future = Pin<Box<dyn Future<Output = Result<oauth2::HttpResponse, Self::Error>> + 'c>>;
-    #[cfg(not(target_arch = "wasm32"))]
-    type Future =
-        Pin<Box<dyn Future<Output = Result<oauth2::HttpResponse, Self::Error>> + Send + 'c>>;
-
-    fn call(&'c self, request: oauth2::HttpRequest) -> Self::Future {
-        Box::pin(async move {
-            let uri = request.uri().to_string();
-            let include_warp_headers = Self::include_warp_http_headers(uri.clone());
-            let iap_token = self.iap_token_for(uri);
-            let builder = reqwest::RequestBuilder::from_parts(
-                self.wrapped.clone(),
-                request.try_into().map_err(Box::new)?,
-            );
-
-            let response = self
-                .builder(builder, include_warp_headers, iap_token)
-                .send()
-                .await
-                .map_err(Box::new)?;
-
-            let mut builder = ::http::Response::builder().status(response.status());
-
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                builder = builder.version(response.0.version());
-            }
-
-            for (name, value) in response.0.headers().iter() {
-                builder = builder.header(name, value);
-            }
-
-            let response_body = response.bytes().await.map_err(Box::new)?.to_vec();
-            builder
-                .body(response_body)
-                .map_err(oauth2::HttpClientError::Http)
-        })
     }
 }
 

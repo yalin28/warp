@@ -4,6 +4,26 @@ use mockito::Server;
 use super::*;
 use crate::server::retry_strategies::is_transient_http_error;
 
+#[test]
+fn lite_offline_client_rejects_loopback_before_connecting() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let client = http_client::Client::offline();
+    let timeout = std::time::Duration::from_secs(1);
+    let request = http_client::Client::new_for_test()
+        .get(url.clone())
+        .timeout(timeout)
+        .build()
+        .unwrap();
+    assert!(block_on(client.execute(request)).is_err());
+    assert!(block_on(client.get(url).timeout(timeout).send()).is_err());
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
 /// Sends a GET request to a mock endpoint returning `status`/`headers`/`body`, then feeds the
 /// resulting response through [`ServerApi::error_from_response`].
 fn error_from_mock_response(status: usize, headers: &[(&str, &str)], body: &str) -> anyhow::Error {

@@ -22,9 +22,9 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 
-use ai::project_context::model::ProjectRulePath;
-use ai::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use chrono::{DateTime, Local, Utc};
+use codebase_context::project_context::model::ProjectRulePath;
+use codebase_context::workspace::WorkspaceMetadata as CodeWorkspaceMetadata;
 use instant::Instant;
 use lsp::supported_servers::LSPServerType;
 #[cfg(any(feature = "local_fs", feature = "integration_tests"))]
@@ -179,21 +179,6 @@ pub fn initialize(
             sqlite::initialize(ctx, scope, data_scope)
         } else {
             (None, None)
-        }
-    }
-}
-
-// Remove sqlite database as part of Logout v0.
-// TODO: Implement per user scoping of sqlite.
-#[cfg_attr(not(feature = "local_fs"), allow(unused_variables))]
-pub fn remove(sender: &Option<SyncSender<ModelEvent>>) {
-    cfg_if::cfg_if! {
-        if #[cfg(feature = "local_fs")] {
-            if let Some(sender) = sender.clone() {
-                sqlite::remove(sender);
-            }
-        } else {
-            log::info!("Local filesystem persistence is not enabled.");
         }
     }
 }
@@ -405,10 +390,7 @@ pub enum ModelEvent {
     SaveExperiments {
         experiments: Vec<ServerExperiment>,
     },
-    // `PauseAndRemoveDatabase` and `ReconstructAndResume` are used to pause and resume the writer thread.
-    // These are employed as part of Logout v0 to ensure that the writer thread
-    // does not continue writing to the DB after the user has logged out and the DB is deleted.
-    PauseAndRemoveDatabase,
+    // `ReconstructAndResume` resumes the writer thread after the database is rebuilt.
     #[cfg(feature = "local_fs")]
     ReconstructAndResume,
     InsertObjectAction {

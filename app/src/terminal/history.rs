@@ -222,6 +222,7 @@ impl LinkedWorkflowData {
     /// any.
     pub fn linked_workflow(&self, ctx: &AppContext) -> Option<(WorkflowType, WorkflowSource)> {
         match self {
+            LinkedWorkflowData::Id(_) if crate::warp_lite::is_active() => None,
             LinkedWorkflowData::Id(id) => {
                 let cloud_model = CloudModel::as_ref(ctx);
                 let workflow = cloud_model.get_workflow(id);
@@ -383,7 +384,7 @@ impl HistoryEntry {
     /// workflow using `self.workflow_command`, if any.
     pub fn linked_workflow(&self, app: &AppContext) -> Option<Workflow> {
         match (&self.workflow_id, &self.workflow_command) {
-            (Some(workflow_id), _) => CloudModel::as_ref(app)
+            (Some(workflow_id), _) if !crate::warp_lite::is_active() => CloudModel::as_ref(app)
                 .get_workflow(workflow_id)
                 .map(|workflow| workflow.model().data.clone()),
             (_, Some(workflow_command)) => LocalWorkflows::as_ref(app)
@@ -423,7 +424,9 @@ impl HistoryEntry {
     /// if any.
     pub fn linked_workflow_data(&self) -> Option<LinkedWorkflowData> {
         match (&self.workflow_id, &self.workflow_command) {
-            (Some(workflow_id), _) => Some(LinkedWorkflowData::Id(*workflow_id)),
+            (Some(workflow_id), _) if !crate::warp_lite::is_active() => {
+                Some(LinkedWorkflowData::Id(*workflow_id))
+            }
             (_, Some(workflow_command)) => {
                 Some(LinkedWorkflowData::Command(workflow_command.clone()))
             }

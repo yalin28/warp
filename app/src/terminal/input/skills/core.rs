@@ -1,4 +1,4 @@
-use ai::skills::{SkillProvider, SkillReference, SkillScope};
+use agent_history::skills::{SkillProvider, SkillReference, SkillScope};
 use fuzzy_match::{FuzzyMatchResult, match_indices_case_insensitive};
 use ordered_float::OrderedFloat;
 use warp_core::ui::icons::Icon;
@@ -33,8 +33,7 @@ pub fn query_selectable_skills(
     query_text: &str,
     app: &AppContext,
 ) -> Vec<SelectableSkill> {
-    let cli_agent_providers = CLIAgentSessionsModel::as_ref(app)
-        .session(terminal_view_id)
+    let cli_agent_providers = CLIAgentSessionsModel::for_terminal(terminal_view_id, app)
         .filter(|session| matches!(session.input_state, CLIAgentInputState::Open { .. }))
         .map(|session| session.agent.supported_skill_providers());
     let skill_manager = SkillManager::as_ref(app);

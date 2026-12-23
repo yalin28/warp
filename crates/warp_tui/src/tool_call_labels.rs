@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use ai::agent::action_result::RunAgentsAgentOutcome;
+use agent_history::agent::action_result::RunAgentsAgentOutcome;
 use warp::tui_export::{
     AIActionStatus, AIAgentAction, AIAgentActionResultType, AIAgentActionType,
     AskUserQuestionResult, FileGlobV2Result, GrepResult, RequestCommandOutputResult,

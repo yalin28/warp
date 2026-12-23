@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use ai::agent::action_result::{RecordingStopped, StopRecordingResult};
+use agent_history::agent::action_result::{RecordingStopped, StopRecordingResult};
 
 use super::*;
 use crate::ai::blocklist::action_model::RecordingTelemetryEvent;

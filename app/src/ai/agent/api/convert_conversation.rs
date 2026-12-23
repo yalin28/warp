@@ -8,12 +8,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use ai::agent::action_result::{
+use agent_history::agent::action_result::{
     AskUserQuestionAnswerItem, AskUserQuestionResult, FetchConversationResult, ReadSkillResult,
     RecordingStarted, RecordingStopped, RequestComputerUseResult, SendMessageToAgentResult,
     StartRecordingResult, StopRecordingResult, UseComputerResult,
 };
-use ai::skills::{ParsedSkill, SkillPathOrigin};
+use agent_history::skills::{ParsedSkill, SkillPathOrigin};
 use chrono::{DateTime, Local, TimeZone};
 use persistence::model::AgentConversationData;
 use warp_core::command::ExitCode;
@@ -909,43 +909,7 @@ pub(crate) fn convert_tool_call_result_to_input(
         }
         Some(ToolCallResultType::ReadMcpResource(result)) => {
             let mcp_result = match &result.result {
-                Some(api::read_mcp_resource_result::Result::Success(success)) => {
-                    let resource_contents = success
-                        .contents
-                        .iter()
-                        .map(|content| {
-                            match &content.content_type {
-                                Some(api::mcp_resource_content::ContentType::Text(text)) => {
-                                    rmcp::model::ResourceContents::TextResourceContents {
-                                        uri: content.uri.clone(),
-                                        mime_type: Some(text.mime_type.clone()),
-                                        text: text.content.clone(),
-                                        meta: None,
-                                    }
-                                }
-                                Some(api::mcp_resource_content::ContentType::Binary(binary)) => {
-                                    rmcp::model::ResourceContents::BlobResourceContents {
-                                        uri: content.uri.clone(),
-                                        mime_type: Some(binary.mime_type.clone()),
-                                        blob: String::from_utf8_lossy(&binary.data).into_owned(),
-                                        meta: None,
-                                    }
-                                }
-                                None => {
-                                    // Default to text if no content type is specified
-                                    rmcp::model::ResourceContents::TextResourceContents {
-                                        uri: content.uri.clone(),
-                                        mime_type: None,
-                                        text: "".to_string(),
-                                        meta: None,
-                                    }
-                                }
-                            }
-                        })
-                        .collect();
-
-                    ReadMCPResourceResult::Success { resource_contents }
-                }
+                Some(api::read_mcp_resource_result::Result::Success(success)) => success.into(),
                 Some(api::read_mcp_resource_result::Result::Error(error)) => {
                     ReadMCPResourceResult::Error(error.message.clone())
                 }
@@ -963,56 +927,7 @@ pub(crate) fn convert_tool_call_result_to_input(
         }
         Some(ToolCallResultType::CallMcpTool(result)) => {
             let mcp_tool_result = match &result.result {
-                Some(api::call_mcp_tool_result::Result::Success(success)) => {
-                    let results = success
-                        .results
-                        .iter()
-                        .map(|api_result| match &api_result.result {
-                            Some(api::call_mcp_tool_result::success::result::Result::Text(
-                                text,
-                            )) => rmcp::model::Content::text(text.text.clone()),
-                            Some(api::call_mcp_tool_result::success::result::Result::Image(
-                                image,
-                            )) => rmcp::model::Content::image(
-                                String::from_utf8_lossy(&image.data).to_string(),
-                                image.mime_type.clone(),
-                            ),
-                            Some(api::call_mcp_tool_result::success::result::Result::Resource(
-                                resource,
-                            )) => match &resource.content_type {
-                                Some(api::mcp_resource_content::ContentType::Text(text)) => {
-                                    rmcp::model::Content::resource(
-                                        rmcp::model::ResourceContents::text(
-                                            text.content.clone(),
-                                            resource.uri.clone(),
-                                        ),
-                                    )
-                                }
-                                Some(api::mcp_resource_content::ContentType::Binary(binary)) => {
-                                    rmcp::model::Content::resource(
-                                        rmcp::model::ResourceContents::BlobResourceContents {
-                                            uri: resource.uri.clone(),
-                                            mime_type: Some(binary.mime_type.clone()),
-                                            blob: String::from_utf8_lossy(&binary.data).to_string(),
-                                            meta: None,
-                                        },
-                                    )
-                                }
-                                None => rmcp::model::Content::resource(
-                                    rmcp::model::ResourceContents::text(
-                                        String::new(),
-                                        resource.uri.clone(),
-                                    ),
-                                ),
-                            },
-                            None => rmcp::model::Content::text(String::new()),
-                        })
-                        .collect();
-
-                    let result = rmcp::model::CallToolResult::success(results);
-
-                    CallMCPToolResult::Success { result }
-                }
+                Some(api::call_mcp_tool_result::Result::Success(success)) => success.into(),
                 Some(api::call_mcp_tool_result::Result::Error(error)) => {
                     CallMCPToolResult::Error(error.message.clone())
                 }
@@ -1561,7 +1476,7 @@ pub(crate) fn convert_tool_call_result_to_input(
             })
         }
         Some(ToolCallResultType::RunAgentsResult(result)) => {
-            use ai::agent::action_result::{
+            use agent_history::agent::action_result::{
                 RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
                 RunAgentsResult,
             };
@@ -1852,9 +1767,9 @@ fn create_cancelled_result_for_tool_call(
         ToolType::SendMessageToAgent(_) => {
             AIAgentActionResultType::SendMessageToAgent(SendMessageToAgentResult::Cancelled)
         }
-        ToolType::RunAgents(_) => {
-            AIAgentActionResultType::RunAgents(ai::agent::action_result::RunAgentsResult::Cancelled)
-        }
+        ToolType::RunAgents(_) => AIAgentActionResultType::RunAgents(
+            agent_history::agent::action_result::RunAgentsResult::Cancelled,
+        ),
         ToolType::StartRecording(_) => {
             AIAgentActionResultType::StartRecording(StartRecordingResult::Cancelled)
         }
@@ -1957,7 +1872,6 @@ fn create_exchange_from_messages(
         citations,
         api_metadata_bytes: None,
         server_output_id: server_output_id.map(|id| ServerOutputId::new(id.to_owned())),
-        suggestions: None,
         telemetry_events: vec![],
         model_info: model_used.map(|model| OutputModelInfo {
             model_id: model.model_id.clone().into(),

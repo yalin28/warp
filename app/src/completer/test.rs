@@ -574,3 +574,31 @@ pub fn test_parse_ls_script_output_truncated_mid_file_entry_fails() {
 
     assert_eq!(super::parse_ls_script_output(output), None);
 }
+
+#[test]
+fn lite_generators_keep_local_queries() {
+    for command in [
+        "git --no-optional-locks branch --no-color --sort=-committerdate",
+        "git config --get alias.co",
+        "git --no-optional-locks ls-files -z --exclude-standard --others --modified -- '中文 目录/'",
+        "cat $(npm prefix)/package.json",
+        "cargo metadata --format-version 1",
+    ] {
+        assert!(super::is_local_generator(command), "{command}");
+    }
+}
+
+#[test]
+fn lite_generators_reject_network_and_unreviewed_commands() {
+    for command in [
+        "curl -sf 'https://registry.npmjs.org/-/v1/search?text=abc&size=20'",
+        "kubectl get pods",
+        "gh pr list",
+        "git ls-remote origin",
+        "git config --get alias.co; echo extra",
+        "git --no-optional-locks ls-files -z --exclude-standard --others --modified -- 'dir/' && echo 'extra'",
+        "unknown-tool list",
+    ] {
+        assert!(!super::is_local_generator(command), "{command}");
+    }
+}

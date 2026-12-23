@@ -155,7 +155,7 @@ fn every_host_scoped_request_has_a_response_disposition() {
             // Richer responses parsed at the manager call site.
             M::ReadFileContext(_) => "manager::read_file_context",
             M::GetFragmentMetadataFromHash(_) => "manager::get_fragment_metadata_from_hash",
-            M::UploadHandoffSnapshot(_) => "manager::upload_handoff_snapshot",
+            M::UploadHandoffSnapshot(_) => "server rejects handoff snapshot upload",
             M::GetBranches(_) => "manager::get_branches",
             M::IndexCodebase(_) => "manager::index_codebase",
             M::DropCodebaseIndex(_) => "manager::drop_codebase_index",
@@ -164,7 +164,6 @@ fn every_host_scoped_request_has_a_response_disposition() {
             M::GitCommitChain(_) => "manager::commit_chain",
             M::GitPush(_) => "manager::push",
             M::GitCreatePr(_) => "manager::create_pr",
-            M::GitGenerateCommitMessage(_) => "manager::generate_commit_message",
             M::GitGetCommittedBranchFiles(_) => "manager::get_committed_branch_files",
             M::RipgrepSearch(_) => "manager::start_ripgrep_search",
         }

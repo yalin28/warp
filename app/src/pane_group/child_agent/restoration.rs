@@ -15,8 +15,6 @@ use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::task::AmbientAgentTask;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::agent_view::AgentViewEntryOrigin;
-use crate::ai::blocklist::orchestration_event_streamer::agent_task_harness;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::features::FeatureFlag;
 use crate::pane_group::{
@@ -27,9 +25,7 @@ use crate::server::retry_strategies::is_transient_http_error;
 use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::TaskListFilter;
 use crate::terminal::shared_session::IsSharedSessionCreator;
-use crate::terminal::view::load_ai_conversation::{
-    RestoreConversationEntryBehavior, RestoredAIConversation,
-};
+use crate::terminal::view::load_ai_conversation::RestoredAIConversation;
 
 /// Max direct children fetched per ancestor-list restore seed. The server
 /// caps at 100 regardless, matching the Observer-side ancestor seed fetch.
@@ -292,7 +288,7 @@ impl PaneGroup {
 
             let name = child_task.display_name().to_string();
             let fallback_title = child_task.title.trim().to_string();
-            let harness = agent_task_harness(&child_task);
+            let harness = child_task.agent_task_harness();
             BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
                 history.ensure_remote_child_conversation(
                     terminal_surface_id,
@@ -524,11 +520,7 @@ impl PaneGroup {
         } else {
             // Viewer and owner children take separate dispatches.
             if child_conversation.is_viewing_shared_session() {
-                let _ = self.create_child_loading_placeholder(
-                    child_conversation,
-                    AgentViewEntryOrigin::SharedSessionSelection,
-                    ctx,
-                );
+                let _ = self.create_child_loading_placeholder(child_conversation, ctx);
                 return;
             }
             if child_conversation.is_remote_child() {
@@ -577,13 +569,6 @@ impl PaneGroup {
                     terminal_view.restore_conversation_after_view_creation(
                         RestoredAIConversation::new(child_conversation),
                         true,
-                        RestoreConversationEntryBehavior::PreserveAgentViewState,
-                        ctx,
-                    );
-                    terminal_view.enter_agent_view(
-                        None,
-                        Some(child_id),
-                        AgentViewEntryOrigin::ChildAgent,
                         ctx,
                     );
                 });
@@ -683,17 +668,9 @@ impl PaneGroup {
         }
 
         new_terminal_view.update(ctx, |terminal_view, ctx| {
-            terminal_view.suppress_initial_conversation_details_panel_auto_open();
             terminal_view.restore_conversation_after_view_creation(
                 RestoredAIConversation::new(child_conversation),
                 true,
-                RestoreConversationEntryBehavior::PreserveAgentViewState,
-                ctx,
-            );
-            terminal_view.enter_agent_view(
-                None,
-                Some(child_conversation_id),
-                AgentViewEntryOrigin::SharedSessionSelection,
                 ctx,
             );
             // Shared-session viewer is `is_cloud_mode=false`, so

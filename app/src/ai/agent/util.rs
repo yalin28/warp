@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use ai::gfm_table::{format_gfm_table, maybe_collect_gfm_table_lines};
+use agent_history::gfm_table::{format_gfm_table, maybe_collect_gfm_table_lines};
 use itertools::Itertools;
 use lazy_static::lazy_static;
 use markdown_parser::{

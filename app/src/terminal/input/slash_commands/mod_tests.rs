@@ -64,8 +64,6 @@ fn theme_command_inserts_input_for_its_required_argument() {
 #[test]
 fn tui_commands_have_typed_identities_and_explicit_surface_support() {
     for (command, expected) in [
-        (&*commands::AGENT, SlashCommandKind::Agent),
-        (&*commands::NEW, SlashCommandKind::New),
         (&*commands::COMPACT, SlashCommandKind::Compact),
         (&commands::COST, SlashCommandKind::Cost),
         (&*commands::PLAN, SlashCommandKind::Plan),
@@ -135,22 +133,6 @@ fn logout_command_executes_immediately_and_takes_no_argument() {
         SlashCommandSelectionBehavior::Execute
     );
     assert_eq!(commands::LOGOUT.availability, Availability::ALWAYS);
-}
-
-#[test]
-fn not_cloud_agent_commands_are_only_active_outside_cloud_mode() {
-    let local_context = BASELINE_AVAILABILITY | Availability::NOT_CLOUD_AGENT;
-    assert!(commands::AGENT.is_active(local_context));
-    assert!(commands::NEW.is_active(local_context));
-
-    let cloud_context = BASELINE_AVAILABILITY;
-    assert!(!commands::AGENT.is_active(cloud_context));
-    assert!(!commands::NEW.is_active(cloud_context));
-
-    let _cloud_mode_input_v2 = FeatureFlag::CloudModeInputV2.override_enabled(true);
-    let cloud_mode_v2_context = BASELINE_AVAILABILITY | Availability::CLOUD_MODE_V2_COMPOSER;
-    assert!(!commands::AGENT.is_active(cloud_mode_v2_context));
-    assert!(!commands::NEW.is_active(cloud_mode_v2_context));
 }
 
 #[test]

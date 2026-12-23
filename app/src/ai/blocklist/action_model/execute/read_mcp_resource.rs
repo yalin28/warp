@@ -1,13 +1,13 @@
 use futures::FutureExt;
 use futures::future::BoxFuture;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use warpui::SingletonEntity;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle};
 
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use crate::ai::mcp::TemplatableMCPServerManager;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use crate::ai::{
     agent::{AIAgentActionResultType, ReadMCPResourceResult},
     blocklist::{
@@ -19,7 +19,7 @@ use crate::terminal::model::session::active_session::ActiveSession;
 
 pub struct ReadMCPResourceExecutor {
     _active_session: ModelHandle<ActiveSession>,
-    #[cfg_attr(target_family = "wasm", expect(unused))]
+    #[cfg_attr(not(native_mcp), expect(unused))]
     terminal_view_id: EntityId,
 }
 
@@ -31,18 +31,18 @@ impl ReadMCPResourceExecutor {
         }
     }
 
-    #[cfg_attr(target_family = "wasm", allow(unused_variables), allow(dead_code))]
+    #[cfg_attr(not(native_mcp), allow(unused_variables), allow(dead_code))]
     pub(super) fn should_autoexecute(
         &self,
         input: ExecuteActionInput,
         ctx: &mut ModelContext<Self>,
     ) -> bool {
-        #[cfg(target_family = "wasm")]
+        #[cfg(not(native_mcp))]
         {
             false
         }
 
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(native_mcp)]
         {
             let ExecuteActionInput {
                 action:
@@ -73,18 +73,18 @@ impl ReadMCPResourceExecutor {
         }
     }
 
-    #[cfg_attr(target_family = "wasm", allow(unused_variables))]
+    #[cfg_attr(not(native_mcp), allow(unused_variables))]
     pub(super) fn execute(
         &mut self,
         input: ExecuteActionInput,
         ctx: &mut ModelContext<Self>,
     ) -> impl Into<AnyActionExecution> + use<> {
-        #[cfg(target_family = "wasm")]
+        #[cfg(not(native_mcp))]
         {
             ActionExecution::<()>::InvalidAction
         }
 
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(native_mcp)]
         {
             let ExecuteActionInput { action, .. } = input;
             let AIAgentAction {
@@ -151,7 +151,7 @@ impl Entity for ReadMCPResourceExecutor {
 }
 
 /// Handles the result of a read_resource request, converting it to an AIAgentActionResultType.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 fn handle_read_resource_result(
     res: Result<rmcp::model::ReadResourceResult, rmcp::ServiceError>,
 ) -> AIAgentActionResultType {

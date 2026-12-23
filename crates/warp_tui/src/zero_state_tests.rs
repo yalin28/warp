@@ -2,8 +2,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use channel_versions::{Changelog, MarkdownSection, Section};
-use chrono::DateTime;
 use uuid::Uuid;
 use warp::tui_export::{
     TuiMcpConfigDiagnostic, TuiMcpServerId, TuiMcpServerSnapshot, TuiMcpServerSource,
@@ -21,7 +19,7 @@ use warpui_core::{App, AppContext};
 use super::{
     ANIMATION_PANEL_COLS, LEFT_COLUMN_COLS, ZeroStateSectionVisibility, autoupdate_status_label,
     build_zero_state_layout, build_zero_state_overlay, build_zero_state_stack_layout,
-    changelog_bullets_from_changelog, mcp_status_label, render_first_run_top_section,
+    mcp_status_label, render_first_run_top_section,
 };
 use crate::autoupdate::TuiAutoupdateStatus;
 use crate::tui_builder::TuiUiBuilder;
@@ -44,37 +42,6 @@ fn server(id: u64, status: TuiMcpServerStatus) -> TuiMcpServerSnapshot {
         can_log_out: false,
         authorization_url: None,
     }
-}
-
-fn changelog(tui_updates: Vec<&str>) -> Changelog {
-    Changelog {
-        date: DateTime::parse_from_rfc3339("2026-07-30T12:00:00+00:00").unwrap(),
-        sections: vec![Section {
-            title: "Improvements".to_owned(),
-            items: vec!["Unrelated GUI improvement".to_owned()],
-        }],
-        markdown_sections: vec![MarkdownSection {
-            title: "Improvements".to_owned(),
-            markdown: "* Unrelated GUI improvement\n".to_owned(),
-        }],
-        image_url: None,
-        oz_updates: vec!["Unrelated Oz improvement".to_owned()],
-        tui_updates: tui_updates.into_iter().map(ToOwned::to_owned).collect(),
-    }
-}
-
-#[test]
-fn changelog_bullets_use_only_the_first_three_tui_updates() {
-    let changelog = changelog(vec!["First", "Second", "Third", "Fourth"]);
-    assert_eq!(
-        changelog_bullets_from_changelog(&changelog),
-        ["First", "Second", "Third"]
-    );
-}
-
-#[test]
-fn changelog_bullets_are_empty_when_only_other_surfaces_have_updates() {
-    assert!(changelog_bullets_from_changelog(&changelog(Vec::new())).is_empty());
 }
 
 #[test]
@@ -460,7 +427,7 @@ fn zero_state_path_header_not_truncated_at_wide_terminal() {
             // when no rules are indexed; with the sandbox HOME=/root the path is
             // returned unchanged.
             let header_text = {
-                use ai::project_context::model::ProjectContextModel;
+                use codebase_context::project_context::model::ProjectContextModel;
                 use warp_util::local_or_remote_path::LocalOrRemotePath;
                 let cwd_path = LocalOrRemotePath::Local(PathBuf::from(long_cwd));
                 let rules =
@@ -566,7 +533,7 @@ fn zero_state_path_header_wraps_without_losing_content_at_narrow_terminal() {
             // Derive expected wrapped rows from header_text (the abbreviated path),
             // not from long_cwd -- so the assertion is correct even if $HOME changes.
             let header_text = {
-                use ai::project_context::model::ProjectContextModel;
+                use codebase_context::project_context::model::ProjectContextModel;
                 use warp_util::local_or_remote_path::LocalOrRemotePath;
                 let cwd_path = LocalOrRemotePath::Local(PathBuf::from(long_cwd));
                 let rules =

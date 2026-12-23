@@ -35,6 +35,9 @@ impl SyncDataSource for PlanMenuDataSource {
         query: &Query,
         app: &AppContext,
     ) -> Result<Vec<QueryResult<Self::Action>>, DataSourceRunErrorWrapper> {
+        if crate::warp_lite::is_active() {
+            return Ok(vec![]);
+        }
         let doc_model = AIDocumentModel::as_ref(app);
         let docs = doc_model.get_all_documents_for_conversation(self.conversation_id);
         let query_text = query.text.trim().to_lowercase();

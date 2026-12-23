@@ -1,4 +1,4 @@
-use ai::LLMProvider;
+use agent_history::LLMProvider;
 use ai::api_keys::ApiKeyManager;
 use warp::editor::CodeEditorModel;
 use warp::settings::AISettings;

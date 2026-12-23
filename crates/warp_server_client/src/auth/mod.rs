@@ -6,8 +6,8 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
 use cynic::{MutationBuilder, QueryBuilder};
+#[cfg(feature = "firebase_auth")]
 use firebase::FirebaseError;
-use instant::Duration;
 #[cfg(any(test, feature = "test-util"))]
 use mockall::automock;
 pub use session::*;
@@ -15,6 +15,7 @@ use thiserror::Error;
 pub use user_uid::{TEST_USER_EMAIL, TEST_USER_UID, UserUid};
 use warp_errors::{AnyhowErrorExt, ErrorExt, register_error};
 use warp_graphql::client::Operation;
+#[cfg(feature = "firebase_auth")]
 use warp_graphql::mutations::create_anonymous_user::{
     AnonymousUserType, CreateAnonymousUser, CreateAnonymousUserResult, CreateAnonymousUserVariables,
 };
@@ -24,10 +25,8 @@ use warp_graphql::mutations::expire_api_key::{
 use warp_graphql::mutations::generate_api_key::{
     GenerateApiKey, GenerateApiKeyInput, GenerateApiKeyResult, GenerateApiKeyVariables,
 };
+#[cfg(feature = "firebase_auth")]
 use warp_graphql::mutations::mint_custom_token::{MintCustomTokenResult, MintCustomTokenVariables};
-use warp_graphql::mutations::set_user_is_onboarded::{
-    SetUserIsOnboarded, SetUserIsOnboardedResult, SetUserIsOnboardedVariables,
-};
 use warp_graphql::mutations::update_user_settings::{
     UpdateUserSettings, UpdateUserSettingsInput, UpdateUserSettingsResult,
     UpdateUserSettingsVariables,
@@ -37,12 +36,11 @@ use warp_graphql::queries::api_keys::{
 };
 use warp_graphql::queries::get_user::{GetUser, GetUserVariables, UserOutput as GqlUserOutput};
 use warp_graphql::queries::get_user_settings::{GetUserSettings, GetUserSettingsVariables};
-use warp_server_auth::credentials::{AuthToken, Credentials, FirebaseToken, LoginToken};
+use warp_server_auth::credentials::{AuthToken, Credentials, LoginToken};
 pub use warp_server_auth::user_uid;
 
 use crate::base_client::BaseClient;
 use crate::graphql_helpers::send_graphql_request;
-use crate::ids::ApiKeyUid;
 
 /// Header key used to associate unauthenticated requests with an experiment identity.
 pub const EXPERIMENT_ID_HEADER: &str = "X-Warp-Experiment-Id";
@@ -84,6 +82,7 @@ pub struct FetchUserResult {
 pub trait AuthClient: Send + Sync {
     /// Creates an anonymous user who is allowed to use Warp but may lack the ability
     /// to interact with particular features.
+    #[cfg(feature = "firebase_auth")]
     async fn create_anonymous_user(
         &self,
         referral_code: Option<String>,
@@ -107,9 +106,11 @@ pub trait AuthClient: Send + Sync {
     /// Creates and fetches a new custom token for the current user from Firebase.
     ///
     /// This only works for anonymous users and surfaces an error if the user is not anonymous.
+    #[cfg(feature = "firebase_auth")]
     async fn fetch_new_custom_token(&self) -> Result<MintCustomTokenResult>;
 
     /// Handles the response from [`Self::fetch_new_custom_token`] by returning the newly minted custom token.
+    #[cfg(feature = "firebase_auth")]
     fn on_custom_token_fetched(
         &self,
         response: Result<MintCustomTokenResult>,
@@ -137,20 +138,6 @@ pub trait AuthClient: Send + Sync {
     /// Sends a request to update the user's settings on the server with values in the given input.
     async fn update_user_settings(&self, input: UpdateUserSettingsInput) -> Result<()>;
 
-    async fn set_user_is_onboarded(&self) -> Result<bool>;
-
-    /// Requests a device authorization code from the server for headless CLI or SDK authentication.
-    async fn request_device_code(
-        &self,
-    ) -> StdResult<oauth2::StandardDeviceAuthorizationResponse, UserAuthenticationError>;
-
-    /// Waits for the request to be approved or rejected and exchanges it for a short-lived custom access token.
-    async fn exchange_device_access_token(
-        &self,
-        details: &oauth2::StandardDeviceAuthorizationResponse,
-        timeout: Duration,
-    ) -> StdResult<FirebaseToken, UserAuthenticationError>;
-
     async fn list_api_keys(&self) -> Result<Vec<ApiKeyProperties>>;
 
     async fn create_api_key(
@@ -161,7 +148,7 @@ pub trait AuthClient: Send + Sync {
         expires_at: Option<warp_graphql::scalars::Time>,
     ) -> Result<GenerateApiKeyResult>;
 
-    async fn expire_api_key(&self, key_uid: &ApiKeyUid) -> Result<ExpireApiKeyResult>;
+    async fn expire_api_key(&self, key_uid: &str) -> Result<ExpireApiKeyResult>;
 
     /// Fetches the list of named agent identities for the user's team.
     async fn list_agent_identities(&self) -> Result<Vec<AgentIdentity>>;
@@ -214,6 +201,7 @@ impl AuthClientImpl {
 #[cfg_attr(not(target_family = "wasm"), async_trait)]
 #[cfg_attr(target_family = "wasm", async_trait(?Send))]
 impl AuthClient for AuthClientImpl {
+    #[cfg(feature = "firebase_auth")]
     async fn create_anonymous_user(
         &self,
         referral_code: Option<String>,
@@ -270,6 +258,7 @@ impl AuthClient for AuthClientImpl {
         })
     }
 
+    #[cfg(feature = "firebase_auth")]
     async fn fetch_new_custom_token(&self) -> Result<MintCustomTokenResult> {
         let operation = warp_graphql::mutations::mint_custom_token::MintCustomToken::build(
             MintCustomTokenVariables {
@@ -280,6 +269,7 @@ impl AuthClient for AuthClientImpl {
         Ok(response.mint_custom_token)
     }
 
+    #[cfg(feature = "firebase_auth")]
     fn on_custom_token_fetched(
         &self,
         response: Result<MintCustomTokenResult>,
@@ -383,38 +373,6 @@ impl AuthClient for AuthClientImpl {
             .await
     }
 
-    async fn set_user_is_onboarded(&self) -> Result<bool> {
-        let operation = SetUserIsOnboarded::build(SetUserIsOnboardedVariables {
-            request_context: warp_graphql::client::get_request_context(),
-        });
-        let result = send_graphql_request(self.base_client.as_ref(), operation, None)
-            .await?
-            .set_user_is_onboarded;
-        match result {
-            SetUserIsOnboardedResult::SetUserIsOnboardedOutput(_) => Ok(true),
-            SetUserIsOnboardedResult::UserFacingError(error) => Err(anyhow!(
-                warp_graphql::client::get_user_facing_error_message(error)
-            )),
-            SetUserIsOnboardedResult::Unknown => Err(anyhow!("failed to set user is onboarded")),
-        }
-    }
-
-    async fn request_device_code(
-        &self,
-    ) -> StdResult<oauth2::StandardDeviceAuthorizationResponse, UserAuthenticationError> {
-        self.auth_session.request_device_code().await
-    }
-
-    async fn exchange_device_access_token(
-        &self,
-        details: &oauth2::StandardDeviceAuthorizationResponse,
-        timeout: Duration,
-    ) -> StdResult<FirebaseToken, UserAuthenticationError> {
-        self.auth_session
-            .exchange_device_access_token(details, timeout)
-            .await
-    }
-
     async fn list_api_keys(&self) -> Result<Vec<ApiKeyProperties>> {
         let operation = ApiKeys::build(ApiKeysVariables {
             request_context: warp_graphql::client::get_request_context(),
@@ -449,7 +407,7 @@ impl AuthClient for AuthClientImpl {
         Ok(response.generate_api_key)
     }
 
-    async fn expire_api_key(&self, key_uid: &ApiKeyUid) -> Result<ExpireApiKeyResult> {
+    async fn expire_api_key(&self, key_uid: &str) -> Result<ExpireApiKeyResult> {
         let operation = ExpireApiKey::build(ExpireApiKeyVariables {
             key_uid: key_uid.into(),
             request_context: warp_graphql::client::get_request_context(),
@@ -471,10 +429,12 @@ pub enum UserAuthenticationError {
     /// The user's refresh token is invalid, which can occur after the user changes
     /// a password for Google or GitHub authentication.
     #[error("Firebase returned a token error when fetching an ID token")]
+    #[cfg(feature = "firebase_auth")]
     DeniedAccessToken(FirebaseError),
     /// The user's account is invalid, which can occur after the user requests
     /// account deletion under GDPR or CCPA.
     #[error("Firebase returned a user error when fetching an ID token")]
+    #[cfg(feature = "firebase_auth")]
     UserAccountDisabled(FirebaseError),
     #[error("Invalid state parameter in auth redirect")]
     InvalidStateParameter,
@@ -489,6 +449,7 @@ pub enum UserAuthenticationError {
 impl ErrorExt for UserAuthenticationError {
     fn is_actionable(&self) -> bool {
         match self {
+            #[cfg(feature = "firebase_auth")]
             UserAuthenticationError::DeniedAccessToken(error) => {
                 // If a request to our server failed because the user's refresh token
                 // has expired, they should reauthenticate, but there is no value in
@@ -496,6 +457,7 @@ impl ErrorExt for UserAuthenticationError {
                 log::info!("ignoring denied access token error: {error:#}");
                 false
             }
+            #[cfg(feature = "firebase_auth")]
             UserAuthenticationError::UserAccountDisabled(error) => {
                 // If the user's account is disabled, they cannot make requests.
                 log::info!("ignoring user account disabled error: {error:#}");
@@ -514,6 +476,7 @@ impl ErrorExt for UserAuthenticationError {
 }
 register_error!(UserAuthenticationError);
 
+#[cfg(feature = "firebase_auth")]
 impl From<FirebaseError> for UserAuthenticationError {
     fn from(error: FirebaseError) -> Self {
         // These Firebase errors indicate that the user's token is in an errored state
@@ -541,6 +504,7 @@ impl From<FirebaseError> for UserAuthenticationError {
 
 /// Error type when minting a new custom token for an anonymous user.
 #[derive(Error, Debug)]
+#[cfg(feature = "firebase_auth")]
 pub enum MintCustomTokenError {
     #[error("Received a user facing error: {0}")]
     UserFacingError(String),

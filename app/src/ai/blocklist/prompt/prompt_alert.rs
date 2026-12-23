@@ -1,3 +1,4 @@
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::ApiKeyManager;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use warp_core::ui::appearance::Appearance;
@@ -16,7 +17,6 @@ use crate::ai::credit_availability::{AICreditAvailability, AICreditDenialReason}
 use crate::auth::AuthStateProvider;
 use crate::network::NetworkStatus;
 use crate::server::ids::ServerId;
-use crate::settings_view::SettingsSection;
 use crate::ui_components::icons::Icon;
 use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -29,7 +29,6 @@ const ANONYMOUS_USER_REQUEST_LIMIT_HARD_GATE_PRIMARY_TEXT: &str = "At Limit -";
 const DELINQUENT_DUE_TO_PAYMENT_ISSUE_PRIMARY_TEXT: &str = "Restricted due to payment issue";
 const OUT_OF_REQUESTS_PRIMARY_TEXT: &str = "Out of credits";
 
-const ANONYMOUS_USER_REQUEST_LIMIT_ACTION_TEXT: &str = "Sign up for more AI credits";
 const DELINQUENT_DUE_TO_PAYMENT_ISSUE_ACTION_TEXT: &str = "Manage billing";
 const OVERAGES_TOGGLEABLE_BUT_NOT_ENABLED_ACTION_TEXT: &str = "Enable premium overages";
 const MONTHLY_OVERAGES_SPEND_LIMIT_REACHED_ACTION_TEXT: &str = "Increase monthly spend limit";
@@ -43,14 +42,12 @@ const NON_ADMIN_ASK_ADMIN_TO_INCREASE_OVERAGES_TEXT: &str =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptAlertAction {
-    SignUpClickedForAnonymousUser,
     OpenSettingsClicked,
     ManageBillingClicked { team_uid: ServerId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptAlertEvent {
-    SignupAnonymousUser,
     OpenBillingAndUsagePage,
     OpenBillingPortal { team_uid: ServerId },
 }
@@ -88,7 +85,6 @@ impl PromptAlertView {
         let request_usage_model = AIRequestUsageModel::handle(ctx);
         let user_workspaces = UserWorkspaces::handle(ctx);
         let network_status = NetworkStatus::handle(ctx);
-        let api_key_manager = ApiKeyManager::handle(ctx);
 
         ctx.subscribe_to_model(&request_usage_model, |me, _, _, ctx| {
             me.state = Self::determine_state(ctx);
@@ -105,10 +101,13 @@ impl PromptAlertView {
             ctx.notify();
         });
 
-        ctx.subscribe_to_model(&api_key_manager, |me, _, _, ctx| {
-            me.state = Self::determine_state(ctx);
-            ctx.notify();
-        });
+        #[cfg(any(feature = "ai_providers", test))]
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |me, _, _, ctx| {
+                me.state = Self::determine_state(ctx);
+                ctx.notify();
+            });
+        }
 
         Self {
             view_handle: ctx.handle(),
@@ -293,13 +292,7 @@ impl PromptAlertView {
         match state {
             PromptAlertState::NoConnection => {}
             PromptAlertState::AnonymousUserRequestLimitSoftGate
-            | PromptAlertState::AnonymousUserRequestLimitHardGate => {
-                text_fragments.push(FormattedTextFragment::plain_text("  "));
-                text_fragments.push(FormattedTextFragment::hyperlink_action(
-                    ANONYMOUS_USER_REQUEST_LIMIT_ACTION_TEXT,
-                    PromptAlertAction::SignUpClickedForAnonymousUser,
-                ));
-            }
+            | PromptAlertState::AnonymousUserRequestLimitHardGate => {}
             PromptAlertState::DelinquentDueToPaymentIssue => {
                 // Check if user is team admin with billing history
                 let has_billing_history = current_team
@@ -381,16 +374,6 @@ impl PromptAlertView {
                         };
                     text_fragments.push(FormattedTextFragment::hyperlink(label, upgrade_url));
                 }
-                if UserWorkspaces::as_ref(app).is_byo_api_key_enabled(app) {
-                    text_fragments.push(FormattedTextFragment::plain_text(" or "));
-                    text_fragments.push(FormattedTextFragment::hyperlink_action(
-                        "use your own API keys",
-                        WorkspaceAction::ShowSettingsPageWithSearch {
-                            search_query: "api".to_string(),
-                            section: Some(SettingsSection::WarpAgent),
-                        },
-                    ));
-                }
             }
             PromptAlertState::NoAlert => {}
         }
@@ -424,39 +407,7 @@ impl View for PromptAlertView {
         let mut text_fragments = vec![];
 
         self.primary_text(&state, &mut text_fragments);
-
-        let auth_state = AuthStateProvider::as_ref(app).get();
-        let workspaces = UserWorkspaces::as_ref(app);
-        let current_team = workspaces.team_for_view_handle(&self.view_handle, app);
-        // A teamless user can be considered the admin of their non-existent team.
-        let has_admin_permissions = current_team.is_none_or(|team| {
-            auth_state
-                .user_email()
-                .is_some_and(|email| team.has_admin_permissions(&email))
-        });
-
-        let can_purchase_addon_credits = workspaces
-            .purchase_policy()
-            .is_some_and(|policy| policy.allows_purchases());
-
-        let suggest_buy_credits = can_purchase_addon_credits
-            && has_admin_permissions
-            && matches!(
-                state,
-                PromptAlertState::RequestLimitReached
-                    | PromptAlertState::OveragesToggleableButNotEnabled
-                    | PromptAlertState::MonthlyOveragesSpendLimitReached
-            );
-
-        if suggest_buy_credits {
-            text_fragments.push(FormattedTextFragment::plain_text("  "));
-            text_fragments.push(FormattedTextFragment::hyperlink_action(
-                "Add credits",
-                WorkspaceAction::ShowSettingsPage(SettingsSection::BillingAndUsage),
-            ));
-        } else {
-            self.action_hyperlink(&state, &mut text_fragments, app);
-        }
+        self.action_hyperlink(&state, &mut text_fragments, app);
 
         let formatted_text_element = FormattedTextElement::new(
             FormattedText::new([FormattedTextLine::Line(text_fragments)]),
@@ -519,9 +470,6 @@ impl TypedActionView for PromptAlertView {
 
     fn handle_action(&mut self, action: &Self::Action, ctx: &mut ViewContext<Self>) {
         match action {
-            PromptAlertAction::SignUpClickedForAnonymousUser => {
-                ctx.emit(PromptAlertEvent::SignupAnonymousUser);
-            }
             PromptAlertAction::OpenSettingsClicked => {
                 ctx.emit(PromptAlertEvent::OpenBillingAndUsagePage);
             }

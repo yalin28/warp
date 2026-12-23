@@ -11,15 +11,16 @@ use warpui::{
     View, ViewContext, ViewHandle,
 };
 
+#[cfg(feature = "integration_tests")]
+use super::ContextChipKind;
 use super::display_chip::{DisplayChip, DisplayChipConfig, PromptDisplayChipEvent};
 use super::prompt_type::PromptType;
-use super::{ChipResult, ContextChipKind, git_line_changes_from_chips};
+use super::{ChipResult, git_line_changes_from_chips};
 use crate::ai::blocklist::agent_view::AgentViewController;
 use crate::ai::blocklist::{
     BlocklistAIContextModel, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
     BlocklistAIInputEvent, BlocklistAIInputModel,
 };
-use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentVersion};
 use crate::completer::SessionContext;
 use crate::context_chips::display_chip::{DisplayChipAction, PromptChipShellCommand};
 use crate::settings::InputSettings;
@@ -80,18 +81,12 @@ pub enum PromptDisplayAction {
 pub enum PromptDisplayEvent {
     OpenFile(String),
     OpenTextFileInCodeEditor(String),
-    ToggleMenu {
-        open: bool,
-    },
+    ToggleMenu { open: bool },
     OpenCodeReview,
     OpenConversationHistory,
     OpenCommandPaletteFiles,
     RunAgentQuery(String),
     TryExecuteCommand(PromptChipShellCommand),
-    OpenAIDocument {
-        document_id: AIDocumentId,
-        document_version: AIDocumentVersion,
-    },
 }
 
 impl PromptDisplay {
@@ -123,20 +118,22 @@ impl PromptDisplay {
         });
 
         // Subscribe todo list updates to refresh the todo list chip visibility
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                if let BlocklistAIHistoryEvent::UpdatedTodoList {
-                    terminal_surface_id,
-                } = event
-                {
-                    if *terminal_surface_id != me.terminal_view_id {
-                        return;
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |me, _, event, ctx| {
+                    if let BlocklistAIHistoryEvent::UpdatedTodoList {
+                        terminal_surface_id,
+                    } = event
+                    {
+                        if *terminal_surface_id != me.terminal_view_id {
+                            return;
+                        }
+                        ctx.notify();
                     }
-                    ctx.notify();
-                }
-            },
-        );
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&agent_view_controller, |_, _, _, ctx| {
             ctx.notify();
@@ -266,16 +263,6 @@ impl PromptDisplay {
                 }
                 PromptDisplayChipEvent::TryExecuteCommand(cmd) => {
                     ctx.emit(PromptDisplayEvent::TryExecuteCommand(cmd.clone()));
-                    ctx.notify();
-                }
-                PromptDisplayChipEvent::OpenAIDocument {
-                    document_id,
-                    document_version,
-                } => {
-                    ctx.emit(PromptDisplayEvent::OpenAIDocument {
-                        document_id: *document_id,
-                        document_version: *document_version,
-                    });
                     ctx.notify();
                 }
             });
@@ -421,14 +408,7 @@ impl View for PromptDisplay {
         };
 
         self.display_chips.iter().for_each(|display_chip| {
-            let chip = display_chip.as_ref(app);
-            // AgentPlanAndTodoList is only shown in the agent input footer
-            if matches!(chip.chip_kind(), ContextChipKind::AgentPlanAndTodoList) {
-                return;
-            }
-            if chip.should_render(app) {
-                row.add_child(ChildView::new(display_chip).finish());
-            }
+            row.add_child(ChildView::new(display_chip).finish());
         });
 
         // This is a hack to apply horizontal clipping without vertical clipping (for padding).

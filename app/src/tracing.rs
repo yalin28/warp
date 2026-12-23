@@ -1,28 +1,28 @@
-#[cfg(not(target_family = "wasm"))]
+#[cfg(cloud_tracing)]
 use std::time::Duration;
 
 use tracing::subscriber;
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(cloud_tracing)]
 mod cloud_agent_auth;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(cloud_tracing)]
 mod native;
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(cloud_tracing)]
 const DEFAULT_EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn init() -> anyhow::Result<Initialization> {
-    #[cfg(target_family = "wasm")]
+    #[cfg(not(cloud_tracing))]
     {
         install_no_subscriber()?;
         Ok(Initialization::default())
     }
 
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(cloud_tracing)]
     native::init()
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(cloud_tracing)]
 /// Starts cloud-agent trace credential refresh after authenticated application services exist.
 ///
 /// The exporter and dispatch credential are initialized earlier by [`init`]. This later lifecycle
@@ -45,18 +45,18 @@ fn install_no_subscriber() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg_attr(target_family = "wasm", derive(Default))]
+#[cfg_attr(not(cloud_tracing), derive(Default))]
 pub struct Initialization {
     initialization_warning: Option<anyhow::Error>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(cloud_tracing)]
     active_spans: Option<native::ActiveSpanRegistry>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(cloud_tracing)]
     provider: Option<opentelemetry_sdk::trace::SdkTracerProvider>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(cloud_tracing)]
     shutdown_timeout: std::time::Duration,
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(cloud_tracing)]
 impl Default for Initialization {
     fn default() -> Self {
         Self {
@@ -76,7 +76,7 @@ impl Initialization {
     }
 
     pub(crate) fn shutdown(&mut self) {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(cloud_tracing)]
         {
             match (self.active_spans.take(), self.provider.take()) {
                 (Some(active_spans), Some(provider)) => {

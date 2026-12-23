@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use codebase_context::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use settings::Setting;
 use warpui::integration::{AssertionOutcome, StepData, TestStep};
 use warpui::{App, ReadModel, SingletonEntity, UpdateModel, WindowId, async_assert};

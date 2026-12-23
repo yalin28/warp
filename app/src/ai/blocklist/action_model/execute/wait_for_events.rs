@@ -15,6 +15,7 @@ use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessA
 use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::agent::{AIAgentActionResultType, AIAgentActionType, WaitForEventsResult};
 use crate::ai::blocklist::BlocklistAIHistoryModel;
+#[cfg(feature = "agent_events")]
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 
 /// Fallback when `idle_timeout_seconds` is unset (0). Matches the worker
@@ -107,6 +108,7 @@ impl WaitForEventsExecutor {
         // Blocking on descendants is the trigger to confirm parent status
         // against the server and register for the owner-side ancestor stream,
         // so children created out-of-band (Oz CLI / web API) are delivered.
+        #[cfg(feature = "agent_events")]
         OrchestrationEventStreamer::handle(ctx).update(ctx, |streamer, ctx| {
             streamer.register_parent_on_wait(conversation_id, ctx);
         });

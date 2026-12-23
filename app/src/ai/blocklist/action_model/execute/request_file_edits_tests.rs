@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ai::diff_validation::{AIRequestedCodeDiff, DiffType};
+use agent_history::diff_validation::{AIRequestedCodeDiff, DiffType};
 use async_channel::unbounded;
 use futures::FutureExt;
 use warpui::{App, AppContext, EntityId};

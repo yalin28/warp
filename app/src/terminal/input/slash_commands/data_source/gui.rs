@@ -64,6 +64,9 @@ impl GuiSlashCommandDataSource {
         is_cloud_mode_v2: bool,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
+        if !crate::warp_lite::is_active() {
+            Self::subscribe_to_command_changes(&args, ctx);
+        }
         let GuiDataSourceArgs {
             active_session,
             agent_view_controller,
@@ -72,38 +75,6 @@ impl GuiSlashCommandDataSource {
             ambient_agent_view_model,
             team_context_resolver,
         } = args;
-
-        subscribe_to_shared_dependencies(
-            &active_session,
-            &cli_subagent_controller,
-            terminal_view_id,
-            Self::recompute_active_commands,
-            ctx,
-        );
-        ctx.subscribe_to_model(&agent_view_controller, |me, _, event, ctx| match event {
-            AgentViewControllerEvent::EnteredAgentView { .. }
-            | AgentViewControllerEvent::ExitedAgentView { .. } => {
-                me.recompute_active_commands(ctx);
-            }
-            _ => (),
-        });
-        // Preserve the existing GUI subscriptions whose settings affect GUI-only command gates.
-        ctx.subscribe_to_model(&PrivacySettings::handle(ctx), |me, _, event, ctx| {
-            if matches!(
-                event,
-                PrivacySettingsChangedEvent::UpdateIsCloudConversationStorageEnabled { .. }
-            ) {
-                me.recompute_active_commands(ctx);
-            }
-        });
-        ctx.subscribe_to_model(&InputSettings::handle(ctx), |me, _, event, ctx| {
-            if matches!(
-                event,
-                InputSettingsChangedEvent::EnableSlashCommandsInTerminal { .. }
-            ) {
-                me.recompute_active_commands(ctx);
-            }
-        });
 
         let mut me = Self {
             state: SlashCommandDataSourceState::new(
@@ -124,6 +95,43 @@ impl GuiSlashCommandDataSource {
             me.recompute_active_commands(ctx);
         }
         me
+    }
+
+    fn subscribe_to_command_changes(args: &GuiDataSourceArgs, ctx: &mut ModelContext<Self>) {
+        subscribe_to_shared_dependencies(
+            &args.active_session,
+            &args.cli_subagent_controller,
+            args.terminal_view_id,
+            Self::recompute_active_commands,
+            ctx,
+        );
+        ctx.subscribe_to_model(
+            &args.agent_view_controller,
+            |me, _, event, ctx| match event {
+                AgentViewControllerEvent::EnteredAgentView { .. }
+                | AgentViewControllerEvent::ExitedAgentView { .. } => {
+                    me.recompute_active_commands(ctx);
+                }
+                _ => (),
+            },
+        );
+        // Preserve the existing GUI subscriptions whose settings affect GUI-only command gates.
+        ctx.subscribe_to_model(&PrivacySettings::handle(ctx), |me, _, event, ctx| {
+            if matches!(
+                event,
+                PrivacySettingsChangedEvent::UpdateIsCloudConversationStorageEnabled { .. }
+            ) {
+                me.recompute_active_commands(ctx);
+            }
+        });
+        ctx.subscribe_to_model(&InputSettings::handle(ctx), |me, _, event, ctx| {
+            if matches!(
+                event,
+                InputSettingsChangedEvent::EnableSlashCommandsInTerminal { .. }
+            ) {
+                me.recompute_active_commands(ctx);
+            }
+        });
     }
 
     /// Attaches an ambient agent view model after construction. Used on the shared-session viewer
@@ -161,6 +169,9 @@ impl GuiSlashCommandDataSource {
     }
 
     pub(crate) fn command_is_active(&self, command: &StaticCommand, ctx: &AppContext) -> bool {
+        if crate::warp_lite::is_active() {
+            return false;
+        }
         let availability = self.availability(ctx);
         let gates = self.common_command_gates(ctx);
         command.supports_gui()
@@ -174,6 +185,9 @@ impl GuiSlashCommandDataSource {
     }
 
     fn recompute_active_commands(&mut self, ctx: &mut ModelContext<Self>) {
+        if crate::warp_lite::is_active() {
+            return;
+        }
         let availability = self.availability(ctx);
         let gates = self.common_command_gates(ctx);
         let commands = HashMap::from_iter(

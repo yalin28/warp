@@ -1,20 +1,26 @@
 pub(crate) mod convert_conversation;
 mod convert_from;
+#[cfg(feature = "agent_mode")]
 mod convert_to;
+#[cfg(feature = "agent_mode")]
 mod r#impl;
 
+#[cfg(native_mcp)]
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
-pub use ai::agent::convert::ConvertToAPITypeError;
+pub use agent_history::agent::convert::ConvertToAPITypeError;
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::ApiKeyManager;
 pub use convert_from::{
     ConversionParams, ConvertAPIMessageToClientOutputMessage, MaybeAIAgentOutputMessage,
     MessageToAIAgentOutputMessageError, user_inputs_from_messages,
 };
 use futures_lite::Stream;
+#[cfg(feature = "agent_mode")]
 pub use r#impl::generate_multi_agent_output;
+#[cfg(native_mcp)]
 use mcp::TemplatableMCPServerInfo;
 use serde::Serialize;
 use warp_core::channel::{Channel, ChannelState};
@@ -23,16 +29,22 @@ use warp_core::features::FeatureFlag;
 use warp_core::user_preferences::GetUserPreferences;
 use warpui::{AppContext, EntityId, SingletonEntity as _};
 
-use super::{AIAgentInput, MCPContext, MCPServer, RequestMetadata, ServerOutputId, Suggestions};
+#[cfg(feature = "mcp_server")]
+use super::MCPContext;
+#[cfg(native_mcp)]
+use super::MCPServer;
+use super::{AIAgentInput, RequestMetadata, ServerOutputId};
 use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::{BlocklistAIPermissions, RequestInput, SessionContext};
 use crate::ai::execution_profiles::AIExecutionProfileAppExt;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::LLMId;
+#[cfg(native_mcp)]
 use crate::ai::mcp::TemplatableMCPServerManager;
 use crate::server::server_api::AIApiError;
 use crate::settings::AISettings;
+#[cfg(feature = "agent_mode")]
 use crate::terminal::safe_mode_settings::get_secret_obfuscation_mode;
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
@@ -125,7 +137,6 @@ pub struct RequestParams {
     pub forked_from_conversation_token: Option<ServerConversationToken>,
     pub ambient_agent_task_id: Option<AmbientAgentTaskId>,
     pub tasks: Vec<warp_multi_agent_api::Task>,
-    pub existing_suggestions: Option<Suggestions>,
     pub metadata: Option<RequestMetadata>,
     pub session_context: SessionContext,
     pub model: LLMId,
@@ -136,8 +147,10 @@ pub struct RequestParams {
     pub is_memory_enabled: bool,
     pub warp_drive_context_enabled: bool,
     pub context_window_limit: Option<u32>,
+    #[cfg(feature = "mcp_server")]
     pub mcp_context: Option<MCPContext>,
     pub planning_enabled: bool,
+    #[cfg(feature = "agent_mode")]
     should_redact_secrets: bool,
 
     /// Whether `scope`'s team allows members to use their own provider credentials.
@@ -180,6 +193,16 @@ pub type ResponseStream = Pin<Box<dyn Stream<Item = Event> + Send + 'static>>;
 #[cfg(target_family = "wasm")]
 pub type ResponseStream = Pin<Box<dyn Stream<Item = Event>>>;
 
+#[cfg(not(feature = "agent_mode"))]
+pub async fn generate_multi_agent_output(
+    _: Arc<crate::server::server_api::ServerApi>,
+    _: RequestParams,
+    _: crate::server::team_scope::RequestTeamScope,
+    _: futures::channel::oneshot::Receiver<()>,
+) -> Result<ResponseStream, ConvertToAPITypeError> {
+    Err(ConvertToAPITypeError::Unimplemented("Agent Mode".into()))
+}
+
 #[derive(Debug, Clone)]
 pub struct ConversationData {
     pub id: AIConversationId,
@@ -187,7 +210,6 @@ pub struct ConversationData {
     pub server_conversation_token: Option<ServerConversationToken>,
     pub forked_from_conversation_token: Option<ServerConversationToken>,
     pub ambient_agent_task_id: Option<AmbientAgentTaskId>,
-    pub existing_suggestions: Option<Suggestions>,
 }
 
 impl RequestParams {
@@ -199,7 +221,6 @@ impl RequestParams {
             forked_from_conversation_token: None,
             ambient_agent_task_id: None,
             tasks: vec![],
-            existing_suggestions: None,
             metadata: None,
             session_context: SessionContext::new_for_test(),
             model: LLMId::from("test-model"),
@@ -209,8 +230,10 @@ impl RequestParams {
             is_memory_enabled: false,
             warp_drive_context_enabled: false,
             context_window_limit: None,
+            #[cfg(feature = "mcp_server")]
             mcp_context: None,
             planning_enabled: false,
+            #[cfg(feature = "agent_mode")]
             should_redact_secrets: false,
             member_byo_credentials_allowed: false,
             api_keys: None,
@@ -243,6 +266,9 @@ impl RequestParams {
         let is_memory_enabled = ai_settings.is_memory_enabled(app);
         let warp_drive_context_enabled = ai_settings.is_warp_drive_context_enabled(app);
 
+        #[cfg(all(feature = "mcp_server", not(native_mcp)))]
+        let mcp_context = None;
+        #[cfg(native_mcp)]
         // Build MCP context - either grouped by server or flat lists based on feature flag
         let mcp_context = if FeatureFlag::MCPGroupedServerContext.is_enabled() {
             // Group MCP tools and resources by server
@@ -312,34 +338,35 @@ impl RequestParams {
             })
         };
 
+        #[cfg(feature = "agent_mode")]
         let should_redact_secrets = get_secret_obfuscation_mode(app).should_redact_secret();
 
         let user_workspaces = UserWorkspaces::as_ref(app);
-        let api_key_manager = ApiKeyManager::as_ref(app);
-        // Bedrock and Gemini Enterprise are admin-configured host credentials rather than member
-        // BYO keys, so they deliberately skip this gate; scoping them to the team is P2 (#15447).
         let member_byo_credentials_allowed = user_workspaces.are_member_byo_keys_allowed(scope);
-        let is_byo_enabled =
-            user_workspaces.is_byo_api_key_enabled(app) && member_byo_credentials_allowed;
-        #[cfg(not(target_family = "wasm"))]
-        let geap_binding = crate::ai::geap_credentials::current_geap_policy(app).mint_binding();
-        #[cfg(target_family = "wasm")]
-        let geap_binding: Option<::ai::api_keys::GeapMintBinding> = None;
-        let api_keys = api_key_manager.api_keys_for_request(
-            is_byo_enabled,
-            user_workspaces.is_aws_bedrock_credentials_enabled(app),
-            geap_binding,
-        );
-        let is_custom_inference_enabled = user_workspaces.is_byo_endpoint_enabled(app)
-            && user_workspaces.are_member_byo_endpoints_allowed(scope);
-        let custom_model_providers =
-            api_key_manager.custom_model_providers_for_request(is_custom_inference_enabled);
-        let custom_model_routers = FeatureFlag::CustomModelRouters.is_enabled().then(|| {
-            LLMPreferences::as_ref(app).custom_model_routers_for_request(
-                &request_input.model_id,
-                &request_input.coding_model_id,
-            )
-        });
+        #[cfg(any(feature = "ai_providers", test))]
+        let (api_keys, custom_model_providers) = {
+            let api_key_manager = ApiKeyManager::as_ref(app);
+            // Bedrock and Gemini Enterprise are admin-configured host credentials rather than member
+            // BYO keys, so they deliberately skip this gate; scoping them to the team is P2 (#15447).
+            let is_byo_enabled =
+                user_workspaces.is_byo_api_key_enabled(app) && member_byo_credentials_allowed;
+            #[cfg(geap_credentials)]
+            let geap_binding = crate::ai::geap_credentials::current_geap_policy(app).mint_binding();
+            #[cfg(not(geap_credentials))]
+            let geap_binding: Option<::ai::api_keys::GeapMintBinding> = None;
+            let api_keys = api_key_manager.api_keys_for_request(
+                is_byo_enabled,
+                user_workspaces.is_aws_bedrock_credentials_enabled(app),
+                geap_binding,
+            );
+            let is_custom_inference_enabled = user_workspaces.is_byo_endpoint_enabled(app)
+                && user_workspaces.are_member_byo_endpoints_allowed(scope);
+            let custom_model_providers =
+                api_key_manager.custom_model_providers_for_request(is_custom_inference_enabled);
+            (api_keys, custom_model_providers)
+        };
+        #[cfg(not(any(feature = "ai_providers", test)))]
+        let (api_keys, custom_model_providers) = (None, None);
         let allow_use_of_warp_credits = *AISettings::as_ref(app).can_use_warp_credits_for_fallback;
 
         let app_execution_mode = AppExecutionMode::as_ref(app);
@@ -401,7 +428,6 @@ impl RequestParams {
             forked_from_conversation_token: conversation.forked_from_conversation_token,
             ambient_agent_task_id: conversation.ambient_agent_task_id,
             tasks: conversation.tasks,
-            existing_suggestions: conversation.existing_suggestions,
             context_window_limit,
             metadata,
             session_context,
@@ -411,13 +437,15 @@ impl RequestParams {
             computer_use_model: request_input.computer_use_model_id.clone(),
             is_memory_enabled,
             warp_drive_context_enabled,
+            #[cfg(feature = "mcp_server")]
             mcp_context,
             planning_enabled: true,
+            #[cfg(feature = "agent_mode")]
             should_redact_secrets,
             member_byo_credentials_allowed,
             api_keys,
             custom_model_providers,
-            custom_model_routers,
+            custom_model_routers: None,
             allow_use_of_warp_credits,
             autonomy_level,
             isolation_level,

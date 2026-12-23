@@ -6,7 +6,7 @@
 //! depending on any GUI view.
 use std::ops::Range;
 
-use ai::diff_validation::{DiffDelta, DiffType};
+use agent_history::diff_validation::{DiffDelta, DiffType};
 use warp_core::HostId;
 
 /// The base content and file path for a diff.

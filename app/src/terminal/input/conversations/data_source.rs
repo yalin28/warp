@@ -34,6 +34,9 @@ impl ConversationMenuDataSource {
     }
 
     fn entries(&self, app: &AppContext) -> Vec<(AgentConversationEntry, bool)> {
+        if crate::warp_lite::is_active() {
+            return Vec::new();
+        }
         let policy = self.conversation_selection.as_ref(app);
         AgentConversationsModel::as_ref(app)
             .get_entries(&AgentManagementFilters::default(), app)

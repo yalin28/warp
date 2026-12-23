@@ -25,11 +25,13 @@ use super::network::{
     command_execution_failure_reason_string, control_action_failure_reason_string,
     session_ended_reason_string, viewer_removed_reason_string, write_to_pty_failure_reason_string,
 };
+#[cfg(feature = "agent_events")]
 use super::orchestration_viewer_model::OrchestrationViewerModel;
 use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
 use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::blocklist::agent_view::{AgentViewController, AgentViewControllerEvent};
+#[cfg(feature = "agent_events")]
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::ai::blocklist::{
     BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIHistoryEvent,
@@ -104,6 +106,7 @@ pub struct TerminalManager {
     /// ambient session join. `Arc<FairMutex<Option<...>>>` matches
     /// `current_network` so the network-event closure can write into it
     /// without `&mut self`.
+    #[cfg(feature = "agent_events")]
     orchestration_viewer_model: Arc<FairMutex<Option<ModelHandle<OrchestrationViewerModel>>>>,
     /// `true` for the root viewer pane of an orchestrator, `false` for
     /// per-child viewer panes. Skipping polling on children avoids
@@ -363,6 +366,7 @@ impl TerminalManager {
             current_network: Arc::new(FairMutex::new(None)),
             viewer_remote_update_guard: RemoteUpdateGuard::new(),
             outbound_handlers_registered: false,
+            #[cfg(feature = "agent_events")]
             orchestration_viewer_model: Arc::new(FairMutex::new(None)),
             enable_orchestration_polling,
             orchestration_child_conversation_id,
@@ -569,6 +573,7 @@ impl TerminalManager {
             self.current_network.clone(),
             self.network_resources.prompt_type.clone(),
             self.viewer_remote_update_guard.clone(),
+            #[cfg(feature = "agent_events")]
             self.orchestration_viewer_model.clone(),
             self.enable_orchestration_polling,
             self.orchestration_child_conversation_id,
@@ -813,7 +818,9 @@ impl TerminalManager {
         current_network: Arc<FairMutex<Option<ModelHandle<Network>>>>,
         prompt_type: ModelHandle<PromptType>,
         viewer_remote_update_guard: RemoteUpdateGuard,
-        orchestration_viewer_model: Arc<FairMutex<Option<ModelHandle<OrchestrationViewerModel>>>>,
+        #[cfg(feature = "agent_events")] orchestration_viewer_model: Arc<
+            FairMutex<Option<ModelHandle<OrchestrationViewerModel>>>,
+        >,
         enable_orchestration_polling: bool,
         orchestration_child_conversation_id: Option<AIConversationId>,
         ctx: &mut AppContext,
@@ -892,6 +899,7 @@ impl TerminalManager {
                     }
                 }
 
+                #[cfg(feature = "agent_events")]
                 if enable_orchestration_polling
                     && orchestration_viewer_model.lock().is_none()
                     && let Some(task_id) = ambient_task_id {
@@ -954,6 +962,7 @@ impl TerminalManager {
                     model.clone(),
                     &current_network,
                     &network,
+                    #[cfg(feature = "agent_events")]
                     &orchestration_viewer_model,
                     is_ambient_agent,
                     ctx,
@@ -1001,6 +1010,7 @@ impl TerminalManager {
                     model.clone(),
                     &current_network,
                     &network,
+                    #[cfg(feature = "agent_events")]
                     &orchestration_viewer_model,
                     is_ambient_agent,
                     ctx,
@@ -1063,6 +1073,7 @@ impl TerminalManager {
                     model.clone(),
                     &current_network,
                     &network,
+                    #[cfg(feature = "agent_events")]
                     &orchestration_viewer_model,
                     is_ambient_agent,
                     ctx,
@@ -1771,6 +1782,7 @@ impl TerminalManager {
     /// [`OrchestrationEventStreamer`]; we unregister explicitly here so
     /// the streamer can refcount-tear-down the ancestor SSE on the last
     /// pane close. The unregister API is idempotent.
+    #[cfg(feature = "agent_events")]
     fn stop_orchestration_polling(
         orchestration_viewer_model: &Arc<FairMutex<Option<ModelHandle<OrchestrationViewerModel>>>>,
         ctx: &mut AppContext,
@@ -1811,7 +1823,9 @@ impl TerminalManager {
         model: Arc<FairMutex<TerminalModel>>,
         current_network: &Arc<FairMutex<Option<ModelHandle<Network>>>>,
         ended_network: &ModelHandle<Network>,
-        orchestration_viewer_model: &Arc<FairMutex<Option<ModelHandle<OrchestrationViewerModel>>>>,
+        #[cfg(feature = "agent_events")] orchestration_viewer_model: &Arc<
+            FairMutex<Option<ModelHandle<OrchestrationViewerModel>>>,
+        >,
         is_ambient_agent: bool,
         ctx: &mut AppContext,
     ) -> bool {
@@ -1829,13 +1843,16 @@ impl TerminalManager {
             // owners may handoff via `attach_execution_session` (same
             // `TerminalManager`, same orchestrator `task_id`), so keep their
             // model.
+            #[cfg(feature = "agent_events")]
             let is_owner = terminal_view.read(ctx, |terminal_view, app| {
                 terminal_view.owned_ambient_agent_task_id(app).is_some()
             });
+            #[cfg(feature = "agent_events")]
             if !is_owner {
                 Self::stop_orchestration_polling(orchestration_viewer_model, ctx);
             }
         } else {
+            #[cfg(feature = "agent_events")]
             Self::stop_orchestration_polling(orchestration_viewer_model, ctx);
             Self::shared_session_ended(terminal_view, model, ctx);
         }
@@ -1972,6 +1989,7 @@ impl crate::terminal::TerminalManager for TerminalManager {
         // through them — without this, the SSE leaks until the app exits.
         // `stop_orchestration_polling` is idempotent, so a later
         // network-event-driven call is a no-op.
+        #[cfg(feature = "agent_events")]
         Self::stop_orchestration_polling(&self.orchestration_viewer_model, app);
 
         if let NetworkState::Active(ref network) = self.network_state {

@@ -2,7 +2,15 @@
 
 这是基于 [Warp](https://github.com/warpdotdev/warp) 的个人版本，用于持续进行本地化、功能裁剪和界面调整。
 
-本项目不是官方 Warp 产品，也不代表 Warp 官方立场。当前目标是先保留稳定的终端能力，再逐步减少不需要的云端功能，建立适合个人使用的版本。
+本项目不是官方 Warp 产品，也不代表 Warp 官方立场。当前自用版本是 macOS 上的 Warp Lite：打开后直接进入本地终端，不依赖账户和云端服务。
+
+## 当前状态
+
+- 上游基线是 `personal/main` 的 `2e69a1d33`。当前开发分支是 `cursor/warp-lite-0582`，独立应用身份在 `9dba51ce2` 落地。
+- macOS 应用名是 Warp Lite，标识是 `dev.warp.WarpLite`，链接协议是 `warplite://`。数据库在 `~/Library/Application Support/dev.warp.WarpLite`，配置在 `~/.warp-lite`，日志是 `~/Library/Logs/warp-lite.log`。
+- 内部仍使用 `Channel::Oss` 和程序名 `warp-oss`，便于继续合并上游。图标沿用 OSS 图标。
+- 本机已用正式包安装到 `/Applications/Warp Lite.app`，并完成导入旧数据、日常输入、历史、补全和拼音验收。自用阶段不上传、不公证、不公开发布。
+- 已知限制：依赖和源码清理还没结束；空闲 10 分钟、睡眠唤醒等长周期网络验收还没做完；Linux 和 Windows 打包脚本仍写着 WarpOss；TUI 打包仍启用已删除的 `voice_input`。
 
 ## 当前目标
 
@@ -11,7 +19,7 @@
 - 完成简体中文界面，优先覆盖菜单、设置、命令面板和常用提示。
 - 按“隐藏入口 → 停止行为 → 清理状态 → 删除实现”的顺序裁剪功能。
 - 减少不必要的登录、云同步、团队、托管 AI、反馈和后台网络行为。
-- 在功能稳定后，再处理应用名称、图标、Bundle ID、数据目录和发布流程。
+- 继续清理无用依赖和资源，并补齐维护说明。
 
 ## 分支关系
 
@@ -49,11 +57,7 @@ personal/main
 | `personal/main` | 个人版本的长期主线 | 集成已验证的个人修改 |
 | `codex/*` | 单个功能、修复或重构的短期分支 | 从 `personal/main` 创建，完成后合并回主线 |
 
-当前 `personal/main` 由上游基线派生，包含个人版本的两次 Metal 构建相关提交。它目前尚未关联远端分支；首次发布时使用：
-
-```bash
-git push -u origin personal/main
-```
+当前 `personal/main` 已推送到 `origin/personal/main`。Warp Lite 的开发在 `cursor/warp-lite-0582` 上进行，完成后合并回 `personal/main`。
 
 ### 同步上游
 
@@ -103,8 +107,8 @@ git switch -c codex/feat/short-description
 
 - [x] 建立功能清单，分为“必须保留、暂时隐藏、完全删除、待定”（见 [M1_FEATURE_INVENTORY.md](M1_FEATURE_INVENTORY.md)）。
 - [x] 盘点 AI、Drive、团队、账户、Billing、Feedback 和 onboarding 入口（见 [M1_FEATURE_INVENTORY.md](M1_FEATURE_INVENTORY.md)）。
-- [ ] 隐藏不需要的菜单、按钮、设置页、快捷命令和命令面板入口。（第一批低风险入口已完成，剩余旁路待审计）
-- [ ] 检查被隐藏功能是否仍会初始化后台服务或订阅事件。
+- [x] 隐藏不需要的菜单、按钮、设置页、快捷命令和命令面板入口。
+- [x] 检查被隐藏功能是否仍会初始化后台服务或订阅事件。
 
 #### M1 参考案例（GitHub forks）
 
@@ -128,38 +132,38 @@ git switch -c codex/feat/short-description
 
 ### M2：本地优先与网络行为
 
-- [ ] 停止不需要的认证、云同步和后台任务初始化。
-- [ ] 审查遥测、崩溃报告、反馈和自动更新行为。
-- [ ] 验证退出登录、断网和首次启动场景。
-- [ ] 确认离线状态下可以创建终端、打开标签页、分屏、搜索和恢复会话。
-- [ ] 为个人版本建立网络请求与后台服务检查清单。
+- [x] 停止不需要的认证、云同步和后台任务初始化。
+- [x] 审查遥测、崩溃报告、反馈和自动更新行为。
+- [x] 验证首次启动、断网和本地会话恢复。Lite 不再提供登录和退出登录。
+- [x] 确认离线状态下可以创建终端、打开标签页、分屏、搜索和恢复会话。
+- [ ] 完成空闲、睡眠唤醒和长周期任务的网络请求检查。
 
 ### M3：简体中文
 
-- [ ] 确定 i18n 资源格式和 fallback 规则。
-- [ ] 先翻译菜单、右键菜单、设置页和命令面板。
-- [ ] 再翻译常用提示、错误信息和保留的 onboarding。
-- [ ] 保留命令、路径、快捷键、模型名和代码片段的原文。
-- [ ] 检查占位符、复数、长文本和中文字体 fallback。
-- [ ] 覆盖中文输入法组合输入和键盘导航。
+- [x] 确定 i18n 资源格式和 fallback 规则。
+- [x] 先翻译菜单、右键菜单、设置页和命令面板。
+- [x] 再翻译常用提示、错误信息和关闭确认。Lite 不再保留 onboarding。
+- [x] 保留命令、路径、快捷键、模型名和代码片段的原文。
+- [x] 检查占位符、复数、长文本和中文字体 fallback。
+- [x] 覆盖中文输入法组合输入和键盘导航。
 
 ### M4：界面调整
 
-- [ ] 整理颜色、字体、圆角和间距等设计 token。
-- [ ] 调整设置页、菜单、侧栏和常用终端界面的布局。
-- [ ] 验证浅色/深色、高 DPI、窗口缩放和长中文文本。
-- [ ] 保持鼠标、键盘、快捷键和辅助功能行为正常。
-- [ ] 对交互变化补充针对性测试或截图回归记录。
+- [x] 整理颜色、字体、圆角和间距等设计 token。
+- [x] 调整设置页、菜单、侧栏和常用终端界面的布局。
+- [x] 验证浅色界面、窗口缩放和长中文文本。Lite 固定浅色显示，保留原主题偏好。
+- [x] 保持鼠标、键盘、快捷键行为正常。
+- [x] 对交互变化补充针对性测试或截图回归记录。
 
 ### M5：个人身份与发布
 
 - [x] 初步确定本机个人版本名称为 `Warp Lite`，当前沿用 OSS icon。
 - [ ] 在公开分发前确认 Warp 名称与 OSS icon 的品牌使用边界。
-- [ ] 修改应用显示名称、Bundle ID、数据目录和 URL scheme。
-- [ ] 评估自动更新、日志、崩溃报告和遥测目标。
-- [ ] 配置 macOS 代码签名和 notarization 流程。
-- [ ] 不将证书、私钥、provisioning profile、API key 或 notarization 凭据提交到仓库。
-- [ ] 验证构建产物可以与官方 Warp 并行安装，不共用用户数据目录。
+- [x] 修改应用显示名称、Bundle ID、数据目录和 URL scheme。
+- [x] 评估自动更新、日志、崩溃报告和遥测目标。Lite 只保留本地日志。
+- [ ] 配置面向公开发布的 macOS 代码签名和 notarization 流程。自用包使用本机临时签名。
+- [x] 不将证书、私钥、provisioning profile、API key 或 notarization 凭据提交到仓库。
+- [x] 验证构建产物可以与旧 WarpOss 并行安装，不共用用户数据目录。
 
 ### M6：长期维护
 
@@ -181,9 +185,21 @@ git switch -c codex/feat/short-description
 
 ```bash
 ./script/run
-# 或
-cargo run
 ```
+
+没有 `warp-channel-config` 时，这个脚本会构建 `warp-oss`，并启用 `gui,warp_lite`。单独编译 Lite 使用：
+
+```bash
+cargo build -p warp --bin warp-oss --no-default-features --features gui,warp_lite
+```
+
+从旧 WarpOss 迁到 Warp Lite 时，先退出旧应用，再在首次打开 Warp Lite 前运行：
+
+```bash
+./script/macos/import_warposs_data
+```
+
+脚本只复制数据库、配置和系统偏好，旧数据留在原处。回退时直接打开旧的 WarpOss。
 
 常用验证：
 
@@ -193,11 +209,13 @@ cargo check -p warpui
 ./script/presubmit
 ```
 
-构建 macOS bundle：
+构建 macOS 正式包和 DMG：
 
 ```bash
-cargo bundle --bin warp
+./script/macos/bundle --channel oss --artifact app --arch aarch64 --selfsign
 ```
+
+产物在 `target/release-lto/bundle/osx/Warp Lite.app` 和 `Warp Lite.dmg`。
 
 如果本机的 `sccache` 无法启动，可以临时使用：
 

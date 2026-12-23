@@ -19,7 +19,7 @@ use warp::tui_export::{
     AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionType, AIAgentExchangeId,
     AIAgentOutputMessageType, AIAgentText, AIAgentTextSection, AIAgentTodo, AIBlockModel,
     AIBlockModelHelper, AIBlockOutputStatus, AIConversationId, AuthStateProvider, BlockId,
-    BlocklistAIActionEvent, BlocklistAIActionModel, BlocklistAIHistoryModel, CancellationReason,
+    BlocklistAIActionEvent, BlocklistAIActionModel, BlocklistAIHistoryModel,
     FAILED_OUTPUT_USAGE_NOTICE_TEXT, FailedOutputPresentation, MessageId, ModelEvent,
     ModelEventDispatcher, ReceivedMessageDisplay, RenderableAIError, SummarizationType,
     TelemetryEvent, TerminalModel, TodoOperation, TodoStatus, TuiOnboardingMarker,
@@ -47,7 +47,6 @@ use crate::agent_block_sections::{
     render_summarization_section, render_thinking_section, render_todo_list_section,
 };
 use crate::agent_message::render_agent_message;
-use crate::orchestration_block::{TuiOrchestrationBlock, TuiOrchestrationBlockEvent};
 use crate::orchestration_model::{TuiOrchestrationEvent, TuiOrchestrationModel};
 use crate::terminal_session_view::BlockingInputSource;
 use crate::transcript_view::BLOCK_TOP_PADDING_ROWS;
@@ -359,7 +358,6 @@ enum TuiToolCallView {
     Generic(ViewHandle<TuiGenericToolCallView>),
     Plan(ViewHandle<TuiPlanView>),
     ShellCommand(ViewHandle<TuiShellCommandView>),
-    OrchestrationBlock(ViewHandle<TuiOrchestrationBlock>),
 }
 
 impl TuiToolCallView {
@@ -371,7 +369,6 @@ impl TuiToolCallView {
             Self::Generic(view) => view.id(),
             Self::Plan(view) => view.id(),
             Self::ShellCommand(view) => view.id(),
-            Self::OrchestrationBlock(view) => view.id(),
         }
     }
 
@@ -383,7 +380,6 @@ impl TuiToolCallView {
             Self::Generic(view) => TuiChildView::new(view),
             Self::Plan(view) => TuiChildView::new(view),
             Self::ShellCommand(view) => TuiChildView::new(view),
-            Self::OrchestrationBlock(view) => TuiChildView::new(view),
         }
     }
 }
@@ -659,7 +655,6 @@ impl TuiAIBlock {
         let mut generic_actions = Vec::new();
         let mut plan_actions = Vec::new();
         let mut shell_command_actions = Vec::new();
-        let mut run_agents_actions = Vec::new();
         if let Some(output) = status.output_to_render() {
             for message in &output.get().messages {
                 if matches!(&message.message, AIAgentOutputMessageType::TodoOperation(_)) {
@@ -686,8 +681,6 @@ impl TuiAIBlock {
                     AIAgentActionType::RequestCommandOutput { .. }
                 ) {
                     shell_command_actions.push(action.clone());
-                } else if matches!(&action.action, AIAgentActionType::RunAgents(_)) {
-                    run_agents_actions.push(action.clone());
                 } else if action_model
                     .as_ref(ctx)
                     .get_action_status(&action.id)
@@ -707,8 +700,7 @@ impl TuiAIBlock {
                     TuiToolCallView::FileEdits(_)
                     | TuiToolCallView::Generic(_)
                     | TuiToolCallView::Plan(_)
-                    | TuiToolCallView::ShellCommand(_)
-                    | TuiToolCallView::OrchestrationBlock(_),
+                    | TuiToolCallView::ShellCommand(_),
                 )
                 | None => true,
             };
@@ -869,92 +861,10 @@ impl TuiAIBlock {
             ctx.notify();
         }
 
-        // Create or update the interactive orchestration card for each
-        // streamed RunAgents tool call.
-        for action in run_agents_actions {
-            let AIAgentActionType::RunAgents(request) = &action.action else {
-                continue;
-            };
-
-            // Existing block: re-sync its edit state from the latest streamed
-            // chunk (the request may have grown since the view was created).
-            if let Some(TuiToolCallView::OrchestrationBlock(view)) =
-                self.action_views.get(&action.id)
-            {
-                let request = request.clone();
-                view.update(ctx, |view, ctx| view.update_request(&request, ctx));
-                continue;
-            }
-            // Read the active orchestration config for plan-inherited
-            // resolution from the conversation, mirroring the GUI's
-            // `ensure_run_agents_card_view`.
-            let active_config = if request.plan_id.is_empty() {
-                None
-            } else {
-                BlocklistAIHistoryModel::as_ref(ctx)
-                    .conversation(&self.conversation_id)
-                    .and_then(|conversation| {
-                        conversation
-                            .orchestration_config_for_plan(&request.plan_id)
-                            .map(|(config, status)| (config.clone(), status))
-                    })
-            };
-
-            let action_id = action.id.clone();
-            let request = request.clone();
-            let card_action_model = action_model.clone();
-            let run_agents_executor = action_model.as_ref(ctx).run_agents_executor(ctx);
-            let fallback_base_model_id = self.block_model.base_model(ctx).map(|id| id.to_string());
-            let is_restored = self.is_restored_for_telemetry;
-            let conversation_id = self.conversation_id;
-            let view = ctx.add_typed_action_tui_view(move |ctx| {
-                TuiOrchestrationBlock::new(
-                    conversation_id,
-                    action,
-                    &request,
-                    active_config,
-                    card_action_model,
-                    run_agents_executor,
-                    fallback_base_model_id,
-                    is_restored,
-                    ctx,
-                )
-            });
-
-            let action_id_for_events = action_id.clone();
-            ctx.subscribe_to_view(&view, move |me, _, event, ctx| match event {
-                TuiOrchestrationBlockEvent::RejectRequested => {
-                    me.cancel_action(&action_id_for_events, ctx);
-                }
-                TuiOrchestrationBlockEvent::BlockingStateChanged => {
-                    ctx.emit(TuiAIBlockEvent::BlockingStateChanged);
-                    me.invalidate_layout(ctx);
-                }
-                TuiOrchestrationBlockEvent::LayoutInvalidated => me.invalidate_layout(ctx),
-            });
-            materialized_active_blocker |= view.as_ref(ctx).is_awaiting_confirmation(ctx);
-            self.action_views
-                .insert(action_id, TuiToolCallView::OrchestrationBlock(view));
-            ctx.notify();
-        }
         if materialized_active_blocker {
             ctx.emit(TuiAIBlockEvent::BlockingStateChanged);
         }
         materialized_active_blocker
-    }
-
-    /// Cancels a pending or running action as manually cancelled — the
-    /// TUI counterpart of the GUI `AIBlock::cancel_action` reject path.
-    fn cancel_action(&self, action_id: &AIAgentActionId, ctx: &mut ViewContext<Self>) {
-        let conversation_id = self.conversation_id;
-        self.action_model.update(ctx, |action_model, ctx| {
-            action_model.cancel_action_with_id(
-                conversation_id,
-                action_id,
-                CancellationReason::ManuallyCancelled,
-                ctx,
-            );
-        });
     }
 
     /// The front-of-queue blocking interaction owned by this block, if any:
@@ -983,10 +893,6 @@ impl TuiAIBlock {
                 .as_ref(ctx)
                 .is_awaiting_answers(ctx)
                 .then(|| BlockingInputSource::AskQuestion(view.clone())),
-            TuiToolCallView::OrchestrationBlock(view) => view
-                .as_ref(ctx)
-                .is_awaiting_confirmation(ctx)
-                .then(|| BlockingInputSource::Orchestration(view.clone())),
             TuiToolCallView::Generic(view) => view
                 .as_ref(ctx)
                 .active_permission_prompt(ctx)
@@ -1241,8 +1147,7 @@ impl TuiAIBlock {
                 TuiToolCallView::AskQuestion(_)
                 | TuiToolCallView::FileEdits(_)
                 | TuiToolCallView::Generic(_)
-                | TuiToolCallView::Plan(_)
-                | TuiToolCallView::OrchestrationBlock(_) => false,
+                | TuiToolCallView::Plan(_) => false,
                 TuiToolCallView::ShellCommand(view) => {
                     view.as_ref(app).needs_continuous_height_measurement()
                 }
@@ -1433,8 +1338,7 @@ impl TuiAIBlock {
                                 | TuiToolCallView::FileEdits(_)
                                 | TuiToolCallView::Generic(_)
                                 | TuiToolCallView::Plan(_)
-                                | TuiToolCallView::ShellCommand(_)
-                                | TuiToolCallView::OrchestrationBlock(_) => return None,
+                                | TuiToolCallView::ShellCommand(_) => return None,
                             }
                         }
                         render_fallback_tool_call_section(
@@ -1673,8 +1577,7 @@ impl TuiAIBlock {
                 TuiToolCallView::AskQuestion(_)
                 | TuiToolCallView::FileEdits(_)
                 | TuiToolCallView::Generic(_)
-                | TuiToolCallView::Plan(_)
-                | TuiToolCallView::OrchestrationBlock(_) => false,
+                | TuiToolCallView::Plan(_) => false,
             })
     }
 

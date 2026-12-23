@@ -6,22 +6,23 @@ publish.workspace = true
 license.workspace = true
 
 [features]
+eventsource = ["dep:async-stream", "dep:reqwest-eventsource"]
 test-util = []
+trace-link = ["dep:opentelemetry", "dep:tracing", "dep:tracing-opentelemetry"]
 
 [dependencies]
 anyhow.workspace = true
 async-compat.workspace = true
-async-stream.workspace = true
+async-stream = { workspace = true, optional = true }
 bytes.workspace = true
 cfg-if.workspace = true
 futures.workspace = true
 http.workspace = true
 log.workspace = true
-oauth2.workspace = true
 prevent_sleep.workspace = true
 prost.workspace = true
 reqwest.workspace = true
-reqwest-eventsource.workspace = true
+reqwest-eventsource = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded.workspace = true
@@ -31,9 +32,9 @@ warp_errors.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Used to read the current OTEL span context and inject it as a trace-link
 # header on cloud-agent requests. Native-only so the wasm build is unaffected.
-opentelemetry.workspace = true
-tracing.workspace = true
-tracing-opentelemetry.workspace = true
+opentelemetry = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+tracing-opentelemetry = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 gloo.workspace = true
@@ -42,5 +43,8 @@ wasm-bindgen-futures.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # Install a real OTEL tracer/subscriber in tests so an active span produces a
 # valid span context for the trace-link header.
+opentelemetry.workspace = true
+tracing.workspace = true
+tracing-opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true
 tracing-subscriber.workspace = true

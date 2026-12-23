@@ -15,7 +15,7 @@ use warpui::{AppContext, Element, SingletonEntity};
 use crate::util::traffic_lights::windows::RendererState;
 use crate::util::traffic_lights::windows_only::WINDOWS_BRIGHT_RED;
 use crate::util::traffic_lights::{TrafficLightData, TrafficLightMouseStates};
-use crate::workspace::TOTAL_TAB_BAR_HEIGHT;
+use crate::workspace::total_tab_bar_height;
 
 /// Possible window traffic light icons.
 #[derive(Copy, Clone)]
@@ -151,7 +151,7 @@ fn render_tab_row_with_glyph_icons(
         .finish();
 
     ConstrainedBox::new(flex)
-        .with_height(TOTAL_TAB_BAR_HEIGHT)
+        .with_height(total_tab_bar_height())
         .finish()
 }
 
@@ -235,7 +235,7 @@ impl TrafficLightData {
             )
             .finish(),
         )
-        .with_max_height(TOTAL_TAB_BAR_HEIGHT)
+        .with_max_height(total_tab_bar_height())
         .with_width(self.width)
         .finish()
     }

@@ -1,9 +1,12 @@
+#[cfg(feature = "firebase_auth")]
 use anyhow::Result;
 
+#[cfg(feature = "firebase_auth")]
 use crate::auth::credentials::{FirebaseToken, RefreshToken};
 #[cfg(feature = "skip_login")]
 use crate::server::server_api::ServerApi;
 
+#[cfg(feature = "firebase_auth")]
 #[test]
 fn test_firebase_token_urls() -> Result<()> {
     let custom_token = FirebaseToken::Custom("ct".to_string());

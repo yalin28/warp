@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use ai::index::Symbol;
+use codebase_context::index::Symbol;
 
 #[cfg(test)]
 use super::*;

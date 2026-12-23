@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use ai_types::AIConversationId;
 use chrono::{DateTime, Local};
 use session_sharing_protocol::common::SessionId;
 use warp_core::channel::ChannelState;
@@ -8,7 +9,6 @@ use warpui::color::ColorU;
 use warpui::ui_components::components::{UiComponent, UiComponentStyles};
 use warpui::{AppContext, SingletonEntity, WeakViewHandle};
 
-use crate::ai::agent::conversation::AIConversationId;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::server::ids::ServerId;

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ai::agent::FileLocations;
-use ai::agent::action_result::AnyFileContent;
+use agent_history::agent::FileLocations;
+use agent_history::agent::action_result::AnyFileContent;
 use futures::FutureExt as _;
 use warpui::{App, Entity, ModelHandle};
 

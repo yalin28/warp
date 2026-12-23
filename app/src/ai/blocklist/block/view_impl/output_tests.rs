@@ -1,7 +1,7 @@
 use std::time::{Duration, SystemTime};
 
-use ai::agent::action::{UploadArtifactRequest, UseComputerRequest};
-use ai::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
+use agent_history::agent::action::{UploadArtifactRequest, UseComputerRequest};
+use agent_history::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope};
 use computer_use::{Action, ScreenshotParams, Target, TargetedAction};
 use repo_metadata::repositories::DetectedRepositories;
 use repo_metadata::{DirectoryWatcher, RepoMetadataModel};

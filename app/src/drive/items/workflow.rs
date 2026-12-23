@@ -8,7 +8,7 @@ use super::{WarpDriveItem, WarpDriveItemId};
 use crate::appearance::Appearance;
 use crate::cloud_object::CloudObjectMetadata;
 use crate::cloud_object::model::actions::{ObjectActionType, ObjectActions};
-use crate::drive::index::DriveIndexAction;
+use crate::drive::index_types::DriveIndexAction;
 use crate::drive::{CloudObjectTypeAndId, DriveObjectType};
 use crate::themes::theme::Fill;
 use crate::workflows::{CloudWorkflow, WorkflowViewMode};

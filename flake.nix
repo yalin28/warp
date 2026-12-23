@@ -125,6 +125,7 @@
 
           buildFeatures = [
             "release_bundle"
+            "warp_lite"
             "gui"
           ];
 
@@ -156,6 +157,7 @@
               "--bin"
               "warp-oss"
             ];
+            buildNoDefaultFeatures = true;
             inherit buildFeatures;
 
             # The application test suite is large and GUI/integration-heavy; this

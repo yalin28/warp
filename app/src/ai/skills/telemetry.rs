@@ -1,4 +1,4 @@
-use ai::skills::{SkillProvider, SkillReference, SkillScope};
+use agent_history::skills::{SkillProvider, SkillReference, SkillScope};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use strum_macros::{EnumDiscriminants, EnumIter};

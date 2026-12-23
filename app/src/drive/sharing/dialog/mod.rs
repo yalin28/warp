@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use ai_types::AIConversationId;
 use email_address::EmailAddress;
 use inheritance::{InheritanceDetails, InheritanceState};
 use itertools::Itertools;
@@ -37,7 +38,9 @@ use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 use crate::auth::AuthStateProvider;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::cloud_object::model::view::CloudViewModel;
-use crate::cloud_object::{CloudObject, Owner, ServerGuestSubject};
+use crate::cloud_object::{
+    CloudObject, Owner, ServerGuestSubject, ServerLinkSharing, ServerPermissions,
+};
 use crate::editor::PropagateAndNoOpNavigationKeys;
 use crate::menu::{self, Menu, MenuItem, MenuItemFields};
 use crate::server::cloud_objects::update_manager::{
@@ -255,12 +258,14 @@ impl SharingDialog {
             },
         );
 
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            |me, _, event, ctx| {
-                me.handle_ai_history_event(event, ctx);
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                |me, _, event, ctx| {
+                    me.handle_ai_history_event(event, ctx);
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&UserWorkspaces::handle(ctx), |me, _, event, ctx| {
             me.handle_user_workspaces_event(event, ctx);
@@ -1248,29 +1253,93 @@ impl SharingDialog {
         self.set_open_menu(OpenMenuState::None, ctx);
     }
 
+    fn conversation_server_id(
+        conversation_id: AIConversationId,
+        ctx: &AppContext,
+    ) -> Option<ServerId> {
+        let Some(metadata) =
+            BlocklistAIHistoryModel::as_ref(ctx).get_server_conversation_metadata(&conversation_id)
+        else {
+            log::warn!(
+                "AI conversation {conversation_id:?} has no server_id for permission update"
+            );
+            return None;
+        };
+        Some(ServerId::from_string_lossy(metadata.metadata.uid.uid()))
+    }
+
+    fn replace_conversation_permissions(
+        conversation_id: AIConversationId,
+    ) -> impl Fn(ServerPermissions, &mut AppContext) {
+        move |permissions, ctx| {
+            Self::edit_conversation_permissions(
+                conversation_id,
+                |current| *current = permissions,
+                ctx,
+            );
+        }
+    }
+
+    fn edit_conversation_permissions(
+        conversation_id: AIConversationId,
+        edit: impl FnOnce(&mut ServerPermissions),
+        ctx: &mut AppContext,
+    ) {
+        BlocklistAIHistoryModel::handle(ctx).update(ctx, |model, ctx| {
+            let Some(mut metadata) = model
+                .get_server_conversation_metadata(&conversation_id)
+                .cloned()
+            else {
+                return;
+            };
+            edit(&mut metadata.permissions);
+            model.set_server_metadata_for_conversation(conversation_id, metadata, ctx);
+        });
+    }
+
+    fn set_conversation_link_permissions(
+        conversation_id: AIConversationId,
+        access_level: Option<SharingAccessLevel>,
+        ctx: &mut AppContext,
+    ) {
+        let Some(server_id) = Self::conversation_server_id(conversation_id, ctx) else {
+            return;
+        };
+        UpdateManager::handle(ctx).update(ctx, |manager, ctx| {
+            manager.set_ai_conversation_link_permissions(
+                server_id,
+                access_level,
+                move |ctx| {
+                    // The link API only acknowledges success. Preserve guest changes made in flight.
+                    Self::edit_conversation_permissions(
+                        conversation_id,
+                        |permissions| {
+                            permissions.anyone_link_sharing =
+                                access_level.map(|level| ServerLinkSharing {
+                                    access_level: level.into(),
+                                    source: None,
+                                });
+                        },
+                        ctx,
+                    );
+                },
+                ctx,
+            );
+        });
+    }
+
     fn remove_targeted_guest_for_conversation(
         &mut self,
         guest_idx: usize,
-        conversation_id: crate::ai::agent::conversation::AIConversationId,
+        conversation_id: AIConversationId,
         ctx: &mut ViewContext<Self>,
     ) {
         let Some(guest) = self.guest_states.get(guest_idx) else {
             return;
         };
 
-        // Get the conversation's server_id from metadata
-        let server_id = match BlocklistAIHistoryModel::as_ref(ctx)
-            .get_server_conversation_metadata(&conversation_id)
-            .map(|m| ServerId::from_string_lossy(m.metadata.uid.uid()))
-        {
-            Some(id) => id,
-            None => {
-                log::warn!(
-                    "AI conversation {:?} has no server_id for permission update",
-                    conversation_id
-                );
-                return;
-            }
+        let Some(server_id) = Self::conversation_server_id(conversation_id, ctx) else {
+            return;
         };
 
         let guest_identifier = guest.subject.to_guest_identifier(ctx);
@@ -1282,8 +1351,8 @@ impl SharingDialog {
         UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
             update_manager.remove_ai_conversation_guest(
                 server_id,
-                conversation_id,
                 guest_identifier,
+                Self::replace_conversation_permissions(conversation_id),
                 ctx,
             );
         });
@@ -1293,7 +1362,7 @@ impl SharingDialog {
         &mut self,
         guest_idx: usize,
         access_level: SharingAccessLevel,
-        conversation_id: crate::ai::agent::conversation::AIConversationId,
+        conversation_id: AIConversationId,
         ctx: &mut ViewContext<Self>,
     ) {
         let guest_email = match self.guest_states.get(guest_idx) {
@@ -1304,28 +1373,17 @@ impl SharingDialog {
             None => return,
         };
 
-        // Get the conversation's server_id from metadata
-        let server_id = match BlocklistAIHistoryModel::as_ref(ctx)
-            .get_server_conversation_metadata(&conversation_id)
-            .map(|m| ServerId::from_string_lossy(m.metadata.uid.uid()))
-        {
-            Some(id) => id,
-            None => {
-                log::warn!(
-                    "AI conversation {:?} has no server_id for permission update",
-                    conversation_id
-                );
-                return;
-            }
+        let Some(server_id) = Self::conversation_server_id(conversation_id, ctx) else {
+            return;
         };
 
         // Call UpdateManager to update the guest's access level
         UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
             update_manager.update_ai_conversation_guests(
                 server_id,
-                conversation_id,
                 vec![guest_email],
                 access_level.into(),
+                Self::replace_conversation_permissions(conversation_id),
                 ctx,
             );
         });
@@ -1335,31 +1393,20 @@ impl SharingDialog {
         &mut self,
         guest_emails: Vec<String>,
         access_level: SharingAccessLevel,
-        conversation_id: crate::ai::agent::conversation::AIConversationId,
+        conversation_id: AIConversationId,
         ctx: &mut ViewContext<Self>,
     ) {
-        // Get the conversation's server_id from metadata
-        let server_id = match BlocklistAIHistoryModel::as_ref(ctx)
-            .get_server_conversation_metadata(&conversation_id)
-            .map(|m| ServerId::from_string_lossy(m.metadata.uid.uid()))
-        {
-            Some(id) => id,
-            None => {
-                log::warn!(
-                    "AI conversation {:?} has no server_id for permission update",
-                    conversation_id
-                );
-                return;
-            }
+        let Some(server_id) = Self::conversation_server_id(conversation_id, ctx) else {
+            return;
         };
 
         // Call UpdateManager to add guests
         UpdateManager::handle(ctx).update(ctx, |update_manager, ctx| {
             update_manager.add_ai_conversation_guests(
                 server_id,
-                conversation_id,
                 guest_emails,
                 access_level.into(),
+                Self::replace_conversation_permissions(conversation_id),
                 ctx,
             );
         });
@@ -1700,15 +1747,6 @@ impl SharingDialog {
         self.invite_form
             .access_level_menu
             .update(ctx, |menu, ctx| menu.set_selected_by_index(0, ctx))
-    }
-
-    pub fn add_invitee_email(&mut self, invitee_email: String, ctx: &mut ViewContext<Self>) {
-        self.invite_form.email_editor.update(ctx, |editor, ctx| {
-            editor.clear_list_of_words(ctx);
-            editor.set_editor_buffer_text(&invitee_email, ctx);
-            ctx.notify();
-        });
-        ctx.focus(&self.invite_form.email_editor);
     }
 
     fn handle_menu_event(
@@ -2978,25 +3016,7 @@ impl TypedActionView for SharingDialog {
                 } else if let Some(ShareableObject::AIConversation(conversation_id)) =
                     self.target.as_ref()
                 {
-                    // Get the conversation's server_id from metadata
-                    if let Some(server_id) = BlocklistAIHistoryModel::as_ref(ctx)
-                        .get_server_conversation_metadata(conversation_id)
-                        .map(|m| ServerId::from_string_lossy(m.metadata.uid.uid()))
-                    {
-                        UpdateManager::handle(ctx).update(ctx, move |update_manager, ctx| {
-                            update_manager.set_ai_conversation_link_permissions(
-                                server_id,
-                                *conversation_id,
-                                *access_level,
-                                ctx,
-                            );
-                        });
-                    } else {
-                        log::warn!(
-                            "AI conversation {:?} has no server_id for link permission update",
-                            conversation_id
-                        );
-                    }
+                    Self::set_conversation_link_permissions(*conversation_id, *access_level, ctx);
                 }
                 ctx.notify();
             }

@@ -5,6 +5,7 @@ use warpui::{Entity, ModelContext, ModelHandle, SingletonEntity};
 
 use crate::ai::agent::conversation::{AIConversationId, ConversationStatus};
 use crate::ai::agent::{LifecycleEventType, StartAgentExecutionMode};
+#[cfg(feature = "agent_events")]
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::ai::blocklist::{BlocklistAIHistoryEvent, BlocklistAIHistoryModel};
 
@@ -42,6 +43,7 @@ pub struct StartAgentRequest {
 }
 
 struct PendingStartAgent {
+    #[cfg(feature = "agent_events")]
     parent_conversation_id: AIConversationId,
     /// Set once the child conversation is synchronously created.
     child_conversation_id: Option<AIConversationId>,
@@ -111,6 +113,7 @@ impl StartAgentExecutor {
                 let _ = pending.sender.try_send(StartAgentOutcome::Started {
                     agent_id: id.clone(),
                 });
+                #[cfg(feature = "agent_events")]
                 OrchestrationEventStreamer::handle(ctx).update(ctx, |streamer, ctx| {
                     streamer.register_watched_run_id(pending.parent_conversation_id, id, ctx);
                 });
@@ -230,7 +233,6 @@ impl StartAgentExecutor {
             | BlocklistAIHistoryEvent::RemoveConversation { .. }
             | BlocklistAIHistoryEvent::DeletedConversation { .. }
             | BlocklistAIHistoryEvent::RestoredConversations { .. }
-            | BlocklistAIHistoryEvent::UpdatedConversationTitle { .. }
             | BlocklistAIHistoryEvent::UpdatedConversationMetadata { .. }
             | BlocklistAIHistoryEvent::UpdatedConversationArtifacts { .. }
             | BlocklistAIHistoryEvent::ConversationTransferredBetweenTerminalSurfaces { .. } => {}
@@ -258,6 +260,7 @@ impl StartAgentExecutor {
         self.pending.insert(
             request_id,
             PendingStartAgent {
+                #[cfg(feature = "agent_events")]
                 parent_conversation_id,
                 child_conversation_id: None,
                 sender,

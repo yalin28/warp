@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use ai::agent::action_result::RequestFileEditsResult;
+use agent_history::agent::action_result::RequestFileEditsResult;
 use itertools::Itertools;
 use ordered_float::OrderedFloat;
 use warpui::{AppContext, Entity, SingletonEntity};
@@ -91,6 +91,9 @@ impl SyncDataSource for RewindDataSource {
         query: &Query,
         app: &AppContext,
     ) -> Result<Vec<QueryResult<Self::Action>>, DataSourceRunErrorWrapper> {
+        if crate::warp_lite::is_active() {
+            return Ok(vec![]);
+        }
         let history_model = BlocklistAIHistoryModel::as_ref(app);
         let Some(conversation) = history_model.conversation(&self.conversation_id) else {
             return Ok(vec![]);

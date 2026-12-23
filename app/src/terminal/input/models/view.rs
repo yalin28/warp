@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
@@ -19,7 +20,6 @@ use crate::ai::llms::{LLMId, LLMPreferences, LLMPreferencesEvent};
 use crate::features::FeatureFlag;
 use crate::search::data_source::{Query, QueryFilter};
 use crate::search::mixer::{SearchMixer, SearchMixerEvent};
-use crate::settings_view::SettingsSection;
 use crate::terminal::input::buffer_model::InputBufferModel;
 use crate::terminal::input::inline_menu::{
     InlineMenuEvent, InlineMenuHeaderConfig, InlineMenuModel, InlineMenuPositioner,
@@ -33,7 +33,6 @@ use crate::terminal::view::ambient_agent::AmbientAgentViewModel;
 use crate::ui_components::icons::Icon;
 use crate::view_components::action_button::{ActionButton, ActionButtonTheme, ButtonSize};
 use crate::view_components::alert::{Alert, AlertConfig};
-use crate::workspace::WorkspaceAction;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 struct ManageDefaultsTheme;
@@ -163,12 +162,7 @@ impl InlineModelSelectorView {
                 ActionButton::new("Manage defaults", ManageDefaultsTheme)
                     .with_icon(Icon::Settings)
                     .with_size(ButtonSize::Small)
-                    .on_click(|ctx| {
-                        ctx.dispatch_typed_action(WorkspaceAction::ShowSettingsPageWithSearch {
-                            search_query: String::new(),
-                            section: Some(SettingsSection::WarpAgent),
-                        });
-                    })
+                    .on_click(|_ctx| {})
             });
             let header_config = InlineMenuHeaderConfig {
                 label: "/model".to_string(),
@@ -196,10 +190,7 @@ impl InlineModelSelectorView {
                         .as_ref(app)
                         .active_tab_id()
                         .unwrap_or(InlineModelSelectorTab::BaseAgent);
-                    let history = BlocklistAIHistoryModel::as_ref(app);
-
-                    let main_agent_in_progress = history
-                        .active_conversation(terminal_view_id)
+                    let main_agent_in_progress = BlocklistAIHistoryModel::active_for_terminal(terminal_view_id,app)
                         .is_some_and(|c| !c.is_empty() && c.status().is_in_progress());
                     let is_cli_agent_in_control_or_tagged_in =
                         cli_ctrl.as_ref(app).is_agent_in_control_or_tagged_in();
@@ -318,22 +309,25 @@ impl InlineModelSelectorView {
                 _ => (),
             },
         );
-        ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |me, _, event, ctx| {
-            if !matches!(event, ApiKeyManagerEvent::KeysUpdated) {
-                return;
-            }
-            if me
-                .suggestions_mode_model
-                .as_ref(ctx)
-                .is_inline_model_selector()
-            {
-                me.mixer.update(ctx, |mixer, ctx| {
-                    if let Some(query) = mixer.current_query().cloned() {
-                        mixer.run_query(query, ctx);
-                    }
-                });
-            }
-        });
+        #[cfg(any(feature = "ai_providers", test))]
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |me, _, event, ctx| {
+                if !matches!(event, ApiKeyManagerEvent::KeysUpdated) {
+                    return;
+                }
+                if me
+                    .suggestions_mode_model
+                    .as_ref(ctx)
+                    .is_inline_model_selector()
+                {
+                    me.mixer.update(ctx, |mixer, ctx| {
+                        if let Some(query) = mixer.current_query().cloned() {
+                            mixer.run_query(query, ctx);
+                        }
+                    });
+                }
+            });
+        }
 
         ctx.subscribe_to_model(&cli_subagent_controller, |me, _, event, ctx| match event {
             CLISubagentEvent::SpawnedSubagent { .. }
@@ -347,19 +341,21 @@ impl InlineModelSelectorView {
             | CLISubagentEvent::ControlHandedBackAfterTransfer => {}
         });
 
-        ctx.subscribe_to_model(
-            &BlocklistAIHistoryModel::handle(ctx),
-            move |me, _, event, ctx| {
-                if let BlocklistAIHistoryEvent::UpdatedConversationStatus {
-                    terminal_surface_id: event_terminal_surface_id,
-                    ..
-                } = event
-                    && *event_terminal_surface_id == terminal_view_id
-                {
-                    me.menu_view.update(ctx, |_, ctx| ctx.notify());
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &BlocklistAIHistoryModel::handle(ctx),
+                move |me, _, event, ctx| {
+                    if let BlocklistAIHistoryEvent::UpdatedConversationStatus {
+                        terminal_surface_id: event_terminal_surface_id,
+                        ..
+                    } = event
+                        && *event_terminal_surface_id == terminal_view_id
+                    {
+                        me.menu_view.update(ctx, |_, ctx| ctx.notify());
+                    }
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&mixer, |me, _, event, ctx| {
             let SearchMixerEvent::ResultsChanged = event;

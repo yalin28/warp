@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ai::project_context::model::ProjectContextModel;
+use codebase_context::project_context::model::ProjectContextModel;
 use parking_lot::FairMutex;
 use warp_core::features::FeatureFlag;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
@@ -13,7 +13,9 @@ use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle,
 };
 
-use super::agent_view::{AgentViewEntryOrigin, EnterAgentViewError};
+use super::agent_view::AgentViewEntryOrigin;
+#[cfg(test)]
+use super::agent_view::EnterAgentViewError;
 use super::block::DirectoryContext;
 use super::{ConversationSelectionEvent, ConversationSelectionHandle};
 use crate::ai::agent::conversation::{
@@ -679,6 +681,7 @@ impl BlocklistAIContextModel {
     }
 
     /// Starts and selects a new conversation, entering Agent View when this is a GUI selection.
+    #[cfg(test)]
     pub(crate) fn try_start_new_conversation(
         &mut self,
         origin: AgentViewEntryOrigin,

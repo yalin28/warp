@@ -1,16 +1,16 @@
 use futures::FutureExt;
 use futures::future::BoxFuture;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use itertools::Itertools;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use warpui::SingletonEntity;
 use warpui::{Entity, EntityId, ModelContext, ModelHandle};
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use super::get_server_output_id;
 use super::{ActionExecution, AnyActionExecution, ExecuteActionInput, PreprocessActionInput};
 use crate::terminal::model::session::active_session::ActiveSession;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 use crate::{
     TelemetryEvent,
     ai::{
@@ -35,18 +35,18 @@ impl CallMCPToolExecutor {
         }
     }
 
-    #[cfg_attr(target_family = "wasm", allow(unused_variables), allow(dead_code))]
+    #[cfg_attr(not(native_mcp), allow(unused_variables), allow(dead_code))]
     pub(super) fn should_autoexecute(
         &self,
         input: ExecuteActionInput,
         ctx: &mut ModelContext<Self>,
     ) -> bool {
-        #[cfg(target_family = "wasm")]
+        #[cfg(not(native_mcp))]
         {
             false
         }
 
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(native_mcp)]
         {
             let ExecuteActionInput {
                 action:
@@ -73,18 +73,18 @@ impl CallMCPToolExecutor {
         }
     }
 
-    #[cfg_attr(target_family = "wasm", allow(unused_variables), allow(dead_code))]
+    #[cfg_attr(not(native_mcp), allow(unused_variables), allow(dead_code))]
     pub(super) fn execute(
         &mut self,
         input: ExecuteActionInput,
         ctx: &mut ModelContext<Self>,
     ) -> impl Into<AnyActionExecution> + use<> {
-        #[cfg(target_family = "wasm")]
+        #[cfg(not(native_mcp))]
         {
             ActionExecution::<()>::InvalidAction
         }
 
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(native_mcp)]
         {
             let server_output_id = get_server_output_id(input.conversation_id, ctx);
             let AIAgentAction {
@@ -178,6 +178,7 @@ impl Entity for CallMCPToolExecutor {
 /// Walks the schema recursively so integer fields nested inside objects, arrays,
 /// or `oneOf`/`anyOf`/`allOf` branches are all coerced. `$ref` is not resolved
 /// (the root schema would be required) and is skipped.
+#[cfg(any(native_mcp, test))]
 pub(crate) fn coerce_integer_args(
     args: &mut serde_json::Map<String, serde_json::Value>,
     input_schema: &serde_json::Map<String, serde_json::Value>,
@@ -196,6 +197,7 @@ pub(crate) fn coerce_integer_args(
 
 /// Returns true if the schema's `type` declares `"integer"`, including the
 /// nullable form `"type": ["integer", "null"]`.
+#[cfg(any(native_mcp, test))]
 fn schema_declares_integer(schema: &serde_json::Value) -> bool {
     match schema.get("type") {
         Some(serde_json::Value::String(s)) => s == "integer",
@@ -207,6 +209,7 @@ fn schema_declares_integer(schema: &serde_json::Value) -> bool {
 }
 
 /// In-place coerces a whole-number `f64` `Number` to `i64`.
+#[cfg(any(native_mcp, test))]
 fn coerce_number_to_int(n: &mut serde_json::Number) {
     let Some(f) = n.as_f64() else { return };
     if n.is_i64() || n.is_u64() {
@@ -224,6 +227,7 @@ fn coerce_number_to_int(n: &mut serde_json::Number) {
 /// i64 wherever the schema declares `"type": "integer"`. Safe to call against
 /// multiple `oneOf`/`anyOf`/`allOf` branches: coercion is a no-op on values
 /// the schema does not match.
+#[cfg(any(native_mcp, test))]
 fn coerce_value_against_schema(value: &mut serde_json::Value, schema: &serde_json::Value) {
     if schema_declares_integer(schema)
         && let serde_json::Value::Number(n) = value
@@ -291,7 +295,7 @@ fn coerce_value_against_schema(value: &mut serde_json::Value, schema: &serde_jso
 mod tests;
 
 /// Handles the result of a call_tool request, converting it to an AIAgentActionResultType.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(native_mcp)]
 fn handle_call_tool_result(
     res: Result<rmcp::model::CallToolResult, rmcp::ServiceError>,
     server_output_id: Option<crate::ai::blocklist::action_model::execute::ServerOutputId>,

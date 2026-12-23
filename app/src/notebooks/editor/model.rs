@@ -48,8 +48,8 @@ use super::interaction_state_model::InteractionStateModel;
 use super::notebook_command::NotebookCommand;
 use crate::cloud_object::model::persistence::{CloudModel, CloudModelEvent};
 use crate::editor::InteractionState;
+use crate::notebooks::editor::MarkdownDisplayMode;
 use crate::notebooks::editor::interaction_state_model::InteractionStateModelEvent;
-use crate::notebooks::file::MarkdownDisplayMode;
 use crate::notebooks::telemetry::BlockInfo;
 use crate::terminal::ShellLaunchData;
 
@@ -149,6 +149,7 @@ fn render_mermaid_clipboard_html(source: &str) -> Option<String> {
     Some(mermaid_image_html(&svg))
 }
 
+#[allow(dead_code)]
 impl NotebooksEditorModel {
     fn editable_markdown_mermaid_enabled() -> bool {
         FeatureFlag::MarkdownMermaid.is_enabled()
@@ -237,10 +238,6 @@ impl NotebooksEditorModel {
 
     pub fn render_state(&self) -> &ModelHandle<RenderState> {
         &self.render_state
-    }
-
-    pub fn markdown_table_count(&self, ctx: &impl ModelAsRef) -> usize {
-        self.render_state.as_ref(ctx).markdown_table_count()
     }
 
     pub fn set_interaction_state(
@@ -1560,14 +1557,6 @@ impl NotebooksEditorModel {
         had_command_selection
     }
 
-    /// Returns true if any of the subviews store on any of the NotebookCommand models are focused
-    /// (such as the dropdown view for picking different block types)
-    pub fn any_notebook_command_submodel_focused(&self, ctx: &AppContext) -> bool {
-        self.child_models
-            .models::<NotebookCommand>(ctx)
-            .any(|command| command.is_dropdown_focused(ctx))
-    }
-
     /// The currently-selected command blocks and their starting offsets.
     fn selected_commands<'a>(
         &'a self,
@@ -1809,7 +1798,7 @@ impl NotebooksEditorModel {
     /// This gets the current markdown, applies the diffs, and then resets the editor with the new markdown.
     pub fn apply_diffs(
         &mut self,
-        diffs: Vec<ai::diff_validation::DiffDelta>,
+        diffs: Vec<agent_history::diff_validation::DiffDelta>,
         ctx: &mut ModelContext<Self>,
     ) {
         // Get current markdown content
@@ -2139,14 +2128,6 @@ impl ChildModels {
                 .downcast_ref::<ModelHandle<T>>()?
                 .clone(),
         )
-    }
-
-    /// Iterate over all child models of the given type.
-    pub fn models<'a, T: Entity>(
-        &'a self,
-        ctx: &'a AppContext,
-    ) -> impl Iterator<Item = &'a T> + 'a {
-        self.model_handles().map(|handle| handle.as_ref(ctx))
     }
 
     /// Iterates over all child model handles of the given type.

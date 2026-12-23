@@ -1,6 +1,6 @@
 //! SearchItem implementation for plan menu items.
 
-use ai::document::AIDocumentId;
+use agent_history::document::AIDocumentId;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 use warp_core::ui::Icon;

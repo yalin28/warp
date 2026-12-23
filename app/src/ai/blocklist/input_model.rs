@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Local};
 use futures::stream::AbortHandle;
+#[cfg(feature = "input_classifier")]
 use input_classifier::util::{is_agent_follow_up_input, is_one_off_natural_language_word};
-pub use input_classifier::{InputClassifierDecisionSource, InputType};
 use instant::Instant;
 use parking_lot::FairMutex;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ use settings::Setting as _;
 use warp_completer::completer::CompletionContext;
 use warp_core::features::FeatureFlag;
 use warpui::{AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity};
+
+pub use crate::input_classifier::{InputClassifierDecisionSource, InputType};
 
 /// The source of the final input type decision applied to the user input.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,8 +50,6 @@ pub enum InputTypeAutoDetectionSource {
     AgentQueryAutosuggestionAccepted,
     /// Empty-buffer conversation context render forced AI so conversation context renders.
     ConversationContextRender,
-    /// "Continue conversation" button forced AI mode.
-    ContinueConversation,
     /// Onboarding tutorial agent prompt forced AI mode.
     OnboardingAgentPrompt,
     /// Locking the input for a CLI subagent's terminal-control handoff.
@@ -57,10 +57,6 @@ pub enum InputTypeAutoDetectionSource {
     /// post-agent reset only restores autodetection when the lock was installed
     /// for agent terminal control.
     AgentTerminalControl,
-    /// Starting a new agent conversation forced AI mode.
-    StartNewConversation,
-    /// Ask-AI flow (text/block selection, programmatic Ask-AI lock) forced AI mode.
-    AskAi,
     /// Detected/composing slash or skill command forced AI mode.
     SlashCommand,
     /// Entering inline agent view force-locked AI without an explicit user toggle.
@@ -81,8 +77,6 @@ pub enum InputTypeAutoDetectionSource {
     RestoreSavedConfig,
     /// `set_input_config_for_classic_mode` reset (CtrlC, delete-all-left, etc.).
     ClassicModeReset,
-    /// Toggling voice input forced AI mode.
-    VoiceInputToggle,
     /// Inserting from the AI `@` context menu forced AI mode.
     AtContextMenuInsert,
 }
@@ -93,13 +87,13 @@ impl From<InputClassifierDecisionSource> for InputTypeAutoDetectionSource {
     }
 }
 
-use warp_errors::report_if_error;
-
 use super::ConversationSelectionHandle;
 use super::context_model::BlocklistAIContextModel;
 use super::history_model::BlocklistAIHistoryModel;
 use super::input_mode_policy::{InputModePolicyHandle, PolicyConfigUpdate};
+#[cfg(feature = "input_classifier")]
 use super::telemetry_banner::should_collect_ai_ugc_telemetry;
+#[cfg(feature = "input_classifier")]
 use crate::input_classifier::InputClassifierModel;
 use crate::settings::{AISettings, AISettingsChangedEvent, InputBoxType, InputSettings};
 use crate::terminal::cli_agent_sessions::{
@@ -109,9 +103,11 @@ use crate::terminal::input::decorations::ParsedTokensSnapshot;
 use crate::terminal::model::rich_content::RichContentType;
 use crate::terminal::model::session::SessionId;
 use crate::terminal::{History, TerminalModel};
+#[cfg(feature = "input_classifier")]
 use crate::{PrivacySettings, TelemetryEvent, send_telemetry_from_ctx};
 
 /// Cutoff score for deciding an user input matches a history command entry.
+#[cfg(feature = "input_classifier")]
 const HISTORY_ENTRY_MATCH_CUTOFF: f32 = 0.9;
 
 /// Duration to temporarily disable autodetection during operations like history selection.
@@ -245,36 +241,38 @@ impl BlocklistAIInputModel {
         ctx: &mut ModelContext<Self>,
     ) -> Self {
         // Reactively restore input config when CLI agent rich input closes.
-        ctx.subscribe_to_model(
-            &CLIAgentSessionsModel::handle(ctx),
-            move |me, _, event, ctx| {
-                let CLIAgentSessionsModelEvent::InputSessionChanged {
-                    terminal_view_id: event_view_id,
-                    previous_input_state,
-                    ..
-                } = event
-                else {
-                    return;
-                };
-                // CLI agent sessions are keyed by terminal view id; GUI surfaces use the
-                // view id as their surface id, so this filters events to our surface.
-                if *event_view_id != terminal_surface_id {
-                    return;
-                }
-                if let CLIAgentInputState::Open {
-                    previous_input_config,
-                    previous_was_lock_set_with_empty_buffer,
-                    ..
-                } = previous_input_state
-                {
-                    me.restore_input_config(
-                        *previous_input_config,
-                        *previous_was_lock_set_with_empty_buffer,
-                        ctx,
-                    );
-                }
-            },
-        );
+        if !crate::warp_lite::is_active() {
+            ctx.subscribe_to_model(
+                &CLIAgentSessionsModel::handle(ctx),
+                move |me, _, event, ctx| {
+                    let CLIAgentSessionsModelEvent::InputSessionChanged {
+                        terminal_view_id: event_view_id,
+                        previous_input_state,
+                        ..
+                    } = event
+                    else {
+                        return;
+                    };
+                    // CLI agent sessions are keyed by terminal view id; GUI surfaces use the
+                    // view id as their surface id, so this filters events to our surface.
+                    if *event_view_id != terminal_surface_id {
+                        return;
+                    }
+                    if let CLIAgentInputState::Open {
+                        previous_input_config,
+                        previous_was_lock_set_with_empty_buffer,
+                        ..
+                    } = previous_input_state
+                    {
+                        me.restore_input_config(
+                            *previous_input_config,
+                            *previous_was_lock_set_with_empty_buffer,
+                            ctx,
+                        );
+                    }
+                },
+            );
+        }
 
         ctx.subscribe_to_model(&AISettings::handle(ctx), move |me, _, event, ctx| {
             // Computing the guarded autodetection state takes the terminal-model
@@ -455,6 +453,10 @@ impl BlocklistAIInputModel {
         decision_source: Option<InputTypeAutoDetectionSource>,
         ctx: &mut ModelContext<Self>,
     ) -> bool {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return false;
+        }
+
         // Locking the input to AI is only allowed when the view's policy permits it (e.g. the
         // GUI only allows it inside an agent view or an open CLI agent rich input session).
         if new_config.input_type.is_ai()
@@ -475,17 +477,6 @@ impl BlocklistAIInputModel {
             self.last_ai_autodetection_ts = Some(Instant::now());
         } else {
             self.last_ai_autodetection_ts = None;
-        }
-
-        if new_config.input_type.is_ai() {
-            AISettings::handle(ctx).update(ctx, |settings, ctx| {
-                let new_num_times = *settings.entered_agent_mode_num_times + 1;
-                report_if_error!(
-                    settings
-                        .entered_agent_mode_num_times
-                        .set_value(new_num_times, ctx)
-                );
-            });
         }
 
         self.input_config = new_config;
@@ -544,6 +535,9 @@ impl BlocklistAIInputModel {
     /// Returns whether autodetection is enabled for the current context, layering view-agnostic
     /// guards (agent in control, pending attachments) over the view policy's setting lookup.
     pub fn is_autodetection_enabled_for_current_context(&self, app: &AppContext) -> bool {
+        if FeatureFlag::WarpLite.is_enabled() {
+            return false;
+        }
         // If the agent is in control or tagged in, don't run autodetection.
         if self.is_terminal_use_active_or_pending() {
             return false;
@@ -722,139 +716,160 @@ impl BlocklistAIInputModel {
             }
         };
 
-        let classifier = InputClassifierModel::as_ref(ctx).classifier();
-        let handle = ctx
-            .spawn(
-                async move {
-                    // First check if the token is a natural language word, if current input type is AI
-                    if matches!(current_input_type, InputType::AI)
-                        && is_one_off_natural_language_word(first_token_str.to_lowercase().as_str())
-                    {
-                        return (
-                            InputType::AI,
-                            InputClassifierDecisionSource::NaturalLanguageOneOffAllowlist.into(),
-                        );
-                    }
+        #[cfg(feature = "input_classifier")]
+        {
+            let classifier = InputClassifierModel::as_ref(ctx).classifier();
+            let handle = ctx
+                .spawn(
+                    async move {
+                        // First check if the token is a natural language word, if current input type is AI
+                        if matches!(current_input_type, InputType::AI)
+                            && is_one_off_natural_language_word(
+                                first_token_str.to_lowercase().as_str(),
+                            )
+                        {
+                            return (
+                                InputType::AI,
+                                InputClassifierDecisionSource::NaturalLanguageOneOffAllowlist
+                                    .into(),
+                            );
+                        }
 
-                    // If this is clearly intended to be a follow-up to an AI block, classify it as AI.
-                    if is_agent_follow_up
-                        && is_agent_follow_up_input(&buffer_cloned.trim().to_lowercase())
-                    {
-                        return (
-                            InputType::AI,
-                            InputTypeAutoDetectionSource::NaturalLanguageAgentFollowUpAllowList,
-                        );
-                    }
+                        // If this is clearly intended to be a follow-up to an AI block, classify it as AI.
+                        if is_agent_follow_up
+                            && is_agent_follow_up_input(&buffer_cloned.trim().to_lowercase())
+                        {
+                            return (
+                                InputType::AI,
+                                InputTypeAutoDetectionSource::NaturalLanguageAgentFollowUpAllowList,
+                            );
+                        }
 
-                    // If we have history entries (i.e., a live session), check for
-                    // close matches against command history and agent prompt history.
-                    if let Some(history_entries) = history_entries {
-                        // Iterate commands newest-first so the first match is the
-                        // most-recent matching command.
-                        let command_match = most_recent_close_match(
-                            &buffer_cloned,
-                            history_entries
-                                .iter()
-                                .rev()
-                                .map(|(command, start_ts)| (command.as_str(), *start_ts)),
-                            HISTORY_ENTRY_MATCH_CUTOFF,
-                        )
-                        .await;
-
-                        if let Some(prompt_entries) = &prompt_entries {
-                            // `prompt_entries` is ascending (oldest-first); reverse it so the
-                            // matcher iterates newest-first and the first match is most-recent.
-                            let prompt_match = most_recent_close_match(
+                        // If we have history entries (i.e., a live session), check for
+                        // close matches against command history and agent prompt history.
+                        if let Some(history_entries) = history_entries {
+                            // Iterate commands newest-first so the first match is the
+                            // most-recent matching command.
+                            let command_match = most_recent_close_match(
                                 &buffer_cloned,
-                                prompt_entries
+                                history_entries
                                     .iter()
                                     .rev()
-                                    .map(|entry| (&*entry.text, Some(entry.start_ts))),
+                                    .map(|(command, start_ts)| (command.as_str(), *start_ts)),
                                 HISTORY_ENTRY_MATCH_CUTOFF,
                             )
                             .await;
 
-                            if let Some(decision) =
-                                resolve_history_match(command_match, prompt_match)
+                            if let Some(prompt_entries) = &prompt_entries {
+                                // `prompt_entries` is ascending (oldest-first); reverse it so the
+                                // matcher iterates newest-first and the first match is most-recent.
+                                let prompt_match = most_recent_close_match(
+                                    &buffer_cloned,
+                                    prompt_entries
+                                        .iter()
+                                        .rev()
+                                        .map(|entry| (&*entry.text, Some(entry.start_ts))),
+                                    HISTORY_ENTRY_MATCH_CUTOFF,
+                                )
+                                .await;
+
+                                if let Some(decision) =
+                                    resolve_history_match(command_match, prompt_match)
+                                {
+                                    return decision;
+                                }
+                            } else if let Some(decision) =
+                                resolve_history_match(command_match, HistoryMatch::NoMatch)
                             {
+                                // Feature disabled: preserve the command-only behavior.
                                 return decision;
                             }
-                        } else if let Some(decision) =
-                            resolve_history_match(command_match, HistoryMatch::NoMatch)
-                        {
-                            // Feature disabled: preserve the command-only behavior.
-                            return decision;
                         }
-                    }
 
-                    // Yield so that an attempt to abort the classification is handled.  We do this periodically
-                    // so that we can skip doing additional expensive work if the classification is aborted.
-                    futures_lite::future::yield_now().await;
+                        // Yield so that an attempt to abort the classification is handled.  We do this periodically
+                        // so that we can skip doing additional expensive work if the classification is aborted.
+                        futures_lite::future::yield_now().await;
 
-                    let input =
-                        warp_completer::util::expand_aliases(input, &completion_context).await;
+                        let input =
+                            warp_completer::util::expand_aliases(input, &completion_context).await;
 
-                    futures_lite::future::yield_now().await;
+                        futures_lite::future::yield_now().await;
 
-                    let context = input_classifier::Context {
-                        current_input_type,
-                        is_agent_follow_up,
-                    };
-                    let classification =
-                        classifier.detect_input_type(input.clone(), &context).await;
+                        let context = input_classifier::Context {
+                            current_input_type,
+                            is_agent_follow_up,
+                        };
+                        let classification =
+                            classifier.detect_input_type(input.clone(), &context).await;
 
-                    futures_lite::future::yield_now().await;
-                    (classification.input_type, classification.source.into())
-                },
-                move |me, (new_input_type, decision_source), ctx| {
-                    // In theory, we shouldn't need to check this, as we only run autodetection if the input
-                    // is not locked, and we should abort the autodetect future if the input is locked, but
-                    // we do it anyway out of an abundance of caution.
-                    if !me.should_run_input_autodetection(ctx) {
-                        return;
-                    }
-                    // If the autodetect abort handle is none, it means we aborted autodetection.
-                    // It's possible that the future already completed before we aborted, and then we reach this callback after abort.
-                    // In this case, don't set the input type.
-                    if me.autodetect_abort_handle.is_none() {
-                        return;
-                    }
-                    me.set_input_config_internal(
-                        InputConfig {
-                            input_type: new_input_type,
-                            ..me.input_config()
-                        },
-                        Some(decision_source),
-                        ctx,
-                    );
-                    if current_input_type != new_input_type {
-                        let buffer_length = other_buffer_cloned.len();
-                        let input_buffer_text_for_telemetry = should_collect_ai_ugc_telemetry(
-                            ctx,
-                            PrivacySettings::as_ref(ctx).is_telemetry_enabled,
-                        )
-                        .then_some(other_buffer_cloned);
-                        send_telemetry_from_ctx!(
-                            TelemetryEvent::AgentModeChangedInputType {
-                                input: input_buffer_text_for_telemetry,
-                                buffer_length,
-                                is_manually_changed: false,
-                                new_input_type,
-                                active_block_id: me
-                                    .model
-                                    .lock()
-                                    .block_list()
-                                    .active_block_id()
-                                    .clone(),
-                                is_udi_enabled,
+                        futures_lite::future::yield_now().await;
+                        (classification.input_type, classification.source.into())
+                    },
+                    move |me, (new_input_type, decision_source), ctx| {
+                        // In theory, we shouldn't need to check this, as we only run autodetection if the input
+                        // is not locked, and we should abort the autodetect future if the input is locked, but
+                        // we do it anyway out of an abundance of caution.
+                        if !me.should_run_input_autodetection(ctx) {
+                            return;
+                        }
+                        // If the autodetect abort handle is none, it means we aborted autodetection.
+                        // It's possible that the future already completed before we aborted, and then we reach this callback after abort.
+                        // In this case, don't set the input type.
+                        if me.autodetect_abort_handle.is_none() {
+                            return;
+                        }
+                        me.set_input_config_internal(
+                            InputConfig {
+                                input_type: new_input_type,
+                                ..me.input_config()
                             },
-                            ctx
+                            Some(decision_source),
+                            ctx,
                         );
-                    }
-                },
-            )
-            .abort_handle();
-        self.autodetect_abort_handle = Some(handle);
+                        if current_input_type != new_input_type {
+                            let buffer_length = other_buffer_cloned.len();
+                            let input_buffer_text_for_telemetry = should_collect_ai_ugc_telemetry(
+                                ctx,
+                                PrivacySettings::as_ref(ctx).is_telemetry_enabled,
+                            )
+                            .then_some(other_buffer_cloned);
+                            send_telemetry_from_ctx!(
+                                TelemetryEvent::AgentModeChangedInputType {
+                                    input: input_buffer_text_for_telemetry,
+                                    buffer_length,
+                                    is_manually_changed: false,
+                                    new_input_type,
+                                    active_block_id: me
+                                        .model
+                                        .lock()
+                                        .block_list()
+                                        .active_block_id()
+                                        .clone(),
+                                    is_udi_enabled,
+                                },
+                                ctx
+                            );
+                        }
+                    },
+                )
+                .abort_handle();
+            self.autodetect_abort_handle = Some(handle);
+        }
+        #[cfg(not(feature = "input_classifier"))]
+        {
+            let _ = (
+                input,
+                completion_context,
+                first_token_str,
+                history_entries,
+                prompt_entries,
+                buffer_cloned,
+                other_buffer_cloned,
+                current_input_type,
+                is_udi_enabled,
+                is_agent_follow_up,
+            );
+        }
     }
 }
 
@@ -892,6 +907,7 @@ impl Entity for BlocklistAIInputModel {
     type Event = BlocklistAIInputEvent;
 }
 
+#[cfg(feature = "input_classifier")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HistoryMatch {
     /// No entry in this source closely matched the input.
@@ -907,6 +923,7 @@ enum HistoryMatch {
 /// the provided word, using the given similarity threshold, or
 /// [`HistoryMatch::NoMatch`] if no entry matches. The possibilities must be
 /// ordered newest-first.
+#[cfg(feature = "input_classifier")]
 async fn most_recent_close_match<'a>(
     word: &str,
     possibilities: impl Iterator<Item = (&'a str, Option<DateTime<Local>>)>,
@@ -949,6 +966,7 @@ async fn most_recent_close_match<'a>(
 /// - both matched: the entry with the later timestamp wins. When the command
 ///   has no timestamp (e.g. a history-file entry) but the prompt does, the
 ///   prompt is treated as more recent (AI).
+#[cfg(feature = "input_classifier")]
 fn resolve_history_match(
     command_match: HistoryMatch,
     prompt_match: HistoryMatch,
@@ -992,6 +1010,6 @@ fn resolve_history_match(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "input_classifier"))]
 #[path = "input_model_tests.rs"]
 mod tests;
