@@ -479,8 +479,8 @@ agent_mode = [
     "dep:aws-sdk-sts",
     "dep:warp_multi_agent_client",
 ]
-agent_mode_computer_use = []
-background_computer_use = []
+agent_mode_computer_use = ["computer_use/native"]
+background_computer_use = ["computer_use/native"]
 agent_mode_debug = []
 agent_mode_primary_xml = []
 agent_mode_pre_plan_xml = []
