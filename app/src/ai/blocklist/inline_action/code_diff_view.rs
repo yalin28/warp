@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::diff_validation::{
+use agent_history::diff_validation::{
     DiffDelta, DiffType, ParsedDiff, SearchAndReplace, V4AHunk, fuzzy_match_diffs,
     fuzzy_match_v4a_diffs, parse_line_numbers,
 };
@@ -2847,7 +2847,7 @@ pub fn convert_file_edits_to_file_diffs(
             if !search_and_replace_diffs.is_empty() {
                 let fuzzy_match_result =
                     fuzzy_match_diffs(&path, &search_and_replace_diffs, &dummy_content);
-                if let ai::diff_validation::DiffType::Update { deltas, .. } =
+                if let agent_history::diff_validation::DiffType::Update { deltas, .. } =
                     fuzzy_match_result.diff_type
                 {
                     applied_diffs.extend(deltas);
@@ -2858,7 +2858,7 @@ pub fn convert_file_edits_to_file_diffs(
             if !v4a_hunks.is_empty() && !show_as_deleted {
                 let v4a_match_result =
                     fuzzy_match_v4a_diffs(&path, &v4a_hunks, v4a_move_to.clone(), &dummy_content);
-                if let ai::diff_validation::DiffType::Update { deltas, .. } =
+                if let agent_history::diff_validation::DiffType::Update { deltas, .. } =
                     v4a_match_result.diff_type
                 {
                     applied_diffs.extend(deltas);

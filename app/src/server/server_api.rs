@@ -528,6 +528,7 @@ impl ServerApi {
     /// The stream is served by warp-server-rtc (not the main warp-server pool),
     /// so the URL is built from `ChannelState::rtc_http_url()` rather than
     /// `server_root_url()`.
+    #[cfg(feature = "agent_events")]
     pub async fn stream_agent_events(
         &self,
         run_ids: &[String],
@@ -562,6 +563,7 @@ impl ServerApi {
     }
 
     /// Opens an SSE stream against the ancestor-scoped agent event endpoint.
+    #[cfg(feature = "agent_events")]
     pub async fn stream_agent_events_for_ancestor(
         &self,
         ancestor_run_id: &str,
@@ -600,6 +602,7 @@ impl ServerApi {
         Ok(self.wrap_eventsource_with_iap_detection(request.eventsource()))
     }
 
+    #[cfg(feature = "agent_events")]
     pub async fn stream_agent_events_for_task(
         &self,
         task_id: &AmbientAgentTaskId,
@@ -749,6 +752,7 @@ impl ServerApi {
     }
 
     /// Sends a PATCH request to a public API endpoint that returns no response body.
+    #[cfg(feature = "agent_events")]
     async fn patch_public_api_unit<B>(&self, path: &str, body: &B) -> Result<()>
     where
         B: Serialize,

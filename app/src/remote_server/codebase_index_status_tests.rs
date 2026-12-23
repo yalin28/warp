@@ -1,4 +1,4 @@
-use ::ai::index::full_source_code_embedding::manager::CodebaseIndexingError;
+use codebase_context::index::full_source_code_embedding::manager::CodebaseIndexingError;
 
 use super::*;
 

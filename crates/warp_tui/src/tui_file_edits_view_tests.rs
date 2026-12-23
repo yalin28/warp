@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use ai::diff_validation::{DiffDelta, DiffType};
+use agent_history::diff_validation::{DiffDelta, DiffType};
 use futures::channel::oneshot;
 use warp::appearance::Appearance;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};

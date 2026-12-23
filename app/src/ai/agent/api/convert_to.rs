@@ -1,6 +1,6 @@
 //! Conversions from application types to MAA API types.
 
-use ai::agent::convert::ConvertToAPITypeError;
+use agent_history::agent::convert::ConvertToAPITypeError;
 use anyhow::anyhow;
 use chrono::{DateTime, Local, Timelike};
 use warp_multi_agent_api as api;

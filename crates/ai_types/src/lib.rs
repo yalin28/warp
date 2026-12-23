@@ -6,10 +6,15 @@
 
 mod agent;
 mod ambient_agent;
+mod document;
 mod execution_context;
+pub mod llm_id;
+pub mod locations;
 
 pub use agent::{
     AIAgentActionId, AIConversationId, EntrypointType, PassiveSuggestionTriggerType, TaskId,
 };
 pub use ambient_agent::{AmbientAgentTaskId, ParseAmbientAgentTaskIdError};
+pub use document::AIDocumentId;
 pub use execution_context::{WarpAiExecutionContext, WarpAiOsContext};
+pub use llm_id::LLMId;

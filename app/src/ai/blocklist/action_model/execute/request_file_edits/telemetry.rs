@@ -2,7 +2,7 @@
 ///
 /// This distinguishes the legacy search/replace edit format from the structured
 /// V4A patch format used by `apply_patch`.
-use ai::diff_validation::DiffMatchFailures;
+use agent_history::diff_validation::DiffMatchFailures;
 use serde::Serialize;
 use serde_json::json;
 use strum_macros::{EnumDiscriminants, EnumIter};

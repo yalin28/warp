@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use ai::agent::action_result::{AIAgentActionResultType, RequestComputerUseResult};
+use agent_history::agent::action_result::{AIAgentActionResultType, RequestComputerUseResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warpui::{Entity, EntityId, ModelContext, SingletonEntity};

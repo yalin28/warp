@@ -3,14 +3,14 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use ::ai::index::full_source_code_embedding::search_shaping::{
+use codebase_context::index::full_source_code_embedding::search_shaping::{
     build_fragments_from_file_contents, fragments_to_context_locations,
 };
-use ::ai::index::full_source_code_embedding::store_client::StoreClient;
-use ::ai::index::full_source_code_embedding::{
+use codebase_context::index::full_source_code_embedding::store_client::StoreClient;
+use codebase_context::index::full_source_code_embedding::{
     ContentHash, FragmentMetadata as AiFragmentMetadata, FragmentMetadataLocation, RepoMetadata,
 };
-use ::ai::index::locations::CodeContextLocation;
+use codebase_context::index::locations::CodeContextLocation;
 use itertools::Itertools;
 use remote_server::proto::{
     FragmentMetadata as ProtoFragmentMetadata, LineRange, ReadFileContextFile,

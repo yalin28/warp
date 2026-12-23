@@ -2,12 +2,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ai::index::full_source_code_embedding::RetrievalID;
-use ai::index::full_source_code_embedding::manager::{
+use anyhow::{Context as _, anyhow};
+use codebase_context::index::full_source_code_embedding::RetrievalID;
+use codebase_context::index::full_source_code_embedding::manager::{
     CodebaseIndexManager, CodebaseIndexManagerEvent,
 };
-use ai::index::locations::CodeContextLocation;
-use anyhow::{Context as _, anyhow};
+use codebase_context::index::locations::CodeContextLocation;
 use futures_util::stream::AbortHandle;
 use instant::Instant;
 use warp_core::features::FeatureFlag;

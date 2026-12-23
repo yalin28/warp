@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
+use agent_history::skills::{ParsedSkill, SkillPathOrigin, SkillReference};
 use anyhow::anyhow;
 use chrono::{DateTime, Local};
 use input_context::{input_context_for_request, parse_context_attachments};
@@ -34,6 +34,7 @@ use super::action_model::{BlocklistAIActionEvent, BlocklistAIActionModel};
 use super::context_model::{BlocklistAIContextModel, PendingAttachment, PendingFile};
 use super::conversation_selection::{ConversationSelectionEvent, ConversationSelectionHandle};
 use super::history_model::BlocklistAIHistoryModel;
+#[cfg(feature = "agent_events")]
 use super::orchestration_events::{OrchestrationEventService, OrchestrationEventServiceEvent};
 use super::queued_query::{QueuedQueryId, QueuedQueryModel};
 use super::{BlocklistAIInputModel, ResponseStreamId};
@@ -571,6 +572,7 @@ impl BlocklistAIController {
                 );
             }
         });
+        #[cfg(feature = "agent_events")]
         if !crate::warp_lite::is_active() {
             // Subscribe to the orchestration event service to inject events
             // (e.g. MessagesReceivedFromAgents) into conversations that receive inter-agent messages.
@@ -1558,9 +1560,11 @@ impl BlocklistAIController {
         // subagent for LRC), or if one is already active. If so, we must not
         // piggyback orchestration events because the subagent cannot interpret
         // them and inserting events breaks tool_use/tool_result ordering.
+        #[cfg(feature = "agent_events")]
         let will_trigger_server_subagent = finished_results
             .iter()
             .any(|r| r.result.triggers_server_subagent());
+        #[cfg(feature = "agent_events")]
         let has_active_subagent = BlocklistAIHistoryModel::as_ref(ctx)
             .conversation(&conversation_id)
             .is_some_and(|c| c.has_active_subagent());
@@ -1573,7 +1577,7 @@ impl BlocklistAIController {
             vec![],
             ctx,
         );
-        let mut request_input = RequestInput::for_actions_results(
+        let request_input = RequestInput::for_actions_results(
             finished_results,
             context,
             &self.active_session,
@@ -1583,11 +1587,16 @@ impl BlocklistAIController {
             ctx,
         );
 
+        #[cfg(feature = "agent_events")]
+        let mut request_input = request_input;
+
         // Include any pending orchestration events in this follow-up rather
         // than waiting for a separate idle injection turn. Skip when a server
         // subagent is or will be active — events will be delivered via the idle
         // path once the subagent session ends.
+        #[cfg(feature = "agent_events")]
         let mut has_piggybacked_events = false;
+        #[cfg(feature = "agent_events")]
         if will_trigger_server_subagent || has_active_subagent {
             log::debug!(
                 "Skipping event piggyback for conversation {conversation_id:?}: \
@@ -1619,6 +1628,9 @@ impl BlocklistAIController {
             ctx,
         );
 
+        #[cfg(not(feature = "agent_events"))]
+        let _ = result;
+        #[cfg(feature = "agent_events")]
         if has_piggybacked_events && result.is_err() {
             OrchestrationEventService::handle(ctx).update(ctx, |svc, ctx| {
                 svc.requeue_awaiting_events(conversation_id, ctx);
@@ -1628,6 +1640,7 @@ impl BlocklistAIController {
         self.pending_passive_follow_ups.remove(&conversation_id);
     }
 
+    #[cfg(feature = "agent_events")]
     fn conversation_ready_for_pending_events(
         &self,
         conversation_id: AIConversationId,
@@ -1670,6 +1683,7 @@ impl BlocklistAIController {
         true
     }
 
+    #[cfg(feature = "agent_events")]
     fn inject_pending_events_for_request(
         &mut self,
         conversation_id: AIConversationId,
@@ -1726,6 +1740,7 @@ impl BlocklistAIController {
 
     /// Handles the EventsReady signal. Checks readiness, drains
     /// pending events from the service, and injects them into the conversation.
+    #[cfg(feature = "agent_events")]
     fn handle_pending_events_ready(
         &mut self,
         conversation_id: AIConversationId,
@@ -2938,6 +2953,7 @@ impl BlocklistAIController {
 
                     // Now that the stream is cleaned up, re-check for pending
                     // orchestration events that couldn't be drained earlier.
+                    #[cfg(feature = "agent_events")]
                     self.handle_pending_events_ready(conversation_id, ctx);
                 }
 

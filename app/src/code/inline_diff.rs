@@ -1,7 +1,7 @@
 #[cfg(not(target_family = "wasm"))]
 use std::sync::Arc;
 
-use ai::diff_validation::DiffType;
+use agent_history::diff_validation::DiffType;
 #[cfg(not(target_family = "wasm"))]
 use futures::FutureExt;
 #[cfg(not(target_family = "wasm"))]

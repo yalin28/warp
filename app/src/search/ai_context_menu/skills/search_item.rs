@@ -1,4 +1,4 @@
-use ai::skills::SkillProvider;
+use agent_history::skills::SkillProvider;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 use warp_core::ui::icons::Icon;

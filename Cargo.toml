@@ -29,6 +29,8 @@ publish = false
 
 [workspace.dependencies]
 # Local workspace crates. This lets us reference them in other crates without specifying a path.
+agent_history = { path = "crates/agent_history" }
+codebase_context = { path = "crates/codebase_context" }
 ai = { path = "crates/ai", default-features = false }
 ai_types = { path = "crates/ai_types" }
 app-installation-detection = { path = "crates/app-installation-detection" }
@@ -94,8 +96,8 @@ warp_managed_secrets = { path = "crates/managed_secrets", default-features = fal
 warp_multi_agent_client = { path = "crates/warp_multi_agent_client" }
 warp_ripgrep = { path = "crates/warp_ripgrep" }
 warp_search_core = { path = "crates/warp_search_core" }
-warp_server_auth = { path = "crates/warp_server_auth" }
-warp_server_client = { path = "crates/warp_server_client" }
+warp_server_auth = { path = "crates/warp_server_auth", default-features = false }
+warp_server_client = { path = "crates/warp_server_client", default-features = false }
 warp_terminal = { path = "crates/warp_terminal" }
 warp_util = { path = "crates/warp_util" }
 warp_web_event_bus = { path = "crates/warp_web_event_bus" }

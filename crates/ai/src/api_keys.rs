@@ -128,6 +128,25 @@ impl CustomEndpointModel {
 }
 
 impl ApiKeys {
+    pub fn api_key(&self, provider: LLMProvider) -> Option<&str> {
+        match provider {
+            LLMProvider::OpenAI => self.openai.as_deref(),
+            LLMProvider::Anthropic => self.anthropic.as_deref(),
+            LLMProvider::Google => self.google.as_deref(),
+            LLMProvider::Xai | LLMProvider::Unknown => None,
+        }
+    }
+
+    fn set_api_key(&mut self, provider: LLMProvider, key: Option<String>) -> bool {
+        match provider {
+            LLMProvider::OpenAI => self.openai = key,
+            LLMProvider::Anthropic => self.anthropic = key,
+            LLMProvider::Google => self.google = key,
+            LLMProvider::Xai | LLMProvider::Unknown => return false,
+        }
+        true
+    }
+
     pub fn has_any_key(&self) -> bool {
         self.openai.is_some()
             || self.anthropic.is_some()
@@ -369,9 +388,9 @@ impl ApiKeyManager {
         key: Option<String>,
         ctx: &mut ModelContext<Self>,
     ) -> anyhow::Result<()> {
-        let was_present = provider.api_key(&self.keys).is_some();
+        let was_present = self.keys.api_key(provider).is_some();
         let mut keys = self.keys.clone();
-        if !provider.set_api_key(&mut keys, key) {
+        if !keys.set_api_key(provider, key) {
             return Err(anyhow::anyhow!(
                 "{} does not support pasted API keys",
                 provider.display_name()
@@ -385,7 +404,7 @@ impl ApiKeyManager {
                 anyhow::Error::new(error).context("Failed to write API keys to secure storage")
             })?;
         if self.keys != keys {
-            let is_present = provider.api_key(&keys).is_some();
+            let is_present = keys.api_key(provider).is_some();
             self.keys = keys;
             ctx.emit(ApiKeyManagerEvent::KeysUpdated);
             if was_present != is_present {
@@ -449,13 +468,13 @@ impl ApiKeyManager {
         key: Option<String>,
         ctx: &mut ModelContext<Self>,
     ) {
-        let was_present = provider.api_key(&self.keys).is_some();
-        if !provider.set_api_key(&mut self.keys, key) {
+        let was_present = self.keys.api_key(provider).is_some();
+        if !self.keys.set_api_key(provider, key) {
             return;
         }
         ctx.emit(ApiKeyManagerEvent::KeysUpdated);
         self.write_keys_to_secure_storage(ctx);
-        let is_present = provider.api_key(&self.keys).is_some();
+        let is_present = self.keys.api_key(provider).is_some();
         if was_present != is_present {
             send_provider_credential_telemetry(
                 provider,

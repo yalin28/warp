@@ -1,6 +1,6 @@
 //! Stateful `/api-keys` inline menu backed by the shared TUI input editor.
 
-use ai::LLMProvider;
+use agent_history::LLMProvider;
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use ai::grok_subscription::oauth::OauthAttempt;
 use warp::editor::{CodeEditorModel, CodeEditorModelEvent};
@@ -518,8 +518,9 @@ impl TuiApiKeysMenuModel {
             }
             return;
         }
-        let key = provider
-            .api_key(ApiKeyManager::as_ref(ctx).keys())
+        let key = ApiKeyManager::as_ref(ctx)
+            .keys()
+            .api_key(provider)
             .unwrap_or_default()
             .to_owned();
         self.set_input(&key, ctx);
@@ -650,8 +651,9 @@ fn provider_connected(provider: LLMProvider, ctx: &AppContext) -> bool {
     if provider == LLMProvider::Xai {
         ApiKeyManager::as_ref(ctx).has_grok_subscription()
     } else {
-        provider
-            .api_key(ApiKeyManager::as_ref(ctx).keys())
+        ApiKeyManager::as_ref(ctx)
+            .keys()
+            .api_key(provider)
             .is_some_and(|key| !key.is_empty())
     }
 }

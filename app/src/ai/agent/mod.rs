@@ -19,11 +19,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 // Re-export types that were moved to the ai and ai_types crates.
-pub use ai::agent::action::*;
-pub use ai::agent::action_result::*;
-use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-pub use ai::agent::{AIAgentCitation, FileLocations};
-use ai::skills::ParsedSkill;
+pub use agent_history::agent::action::*;
+pub use agent_history::agent::action_result::*;
+use agent_history::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
+pub use agent_history::agent::{AIAgentCitation, FileLocations};
+use agent_history::skills::ParsedSkill;
 pub use ai_types::{AIAgentActionId, EntrypointType, PassiveSuggestionTriggerType};
 use chrono::{DateTime, Local, TimeDelta};
 use comment::ReviewComment;
@@ -2943,7 +2943,7 @@ pub enum AIAgentInput {
         ambient_run_id: String,
         context: Arc<[AIAgentContext]>,
         /// Optional skill to use as base context (content hidden from user in UI).
-        runtime_skill: Option<ai::skills::ParsedSkill>,
+        runtime_skill: Option<agent_history::skills::ParsedSkill>,
         /// Optional directory path where the client downloaded task attachments.
         /// Passed to the server so it can construct correct file paths for the LLM.
         attachments_dir: Option<String>,

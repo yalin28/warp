@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use ai::skills::{ParsedSkill, SkillProvider, SkillScope};
+use agent_history::skills::{ParsedSkill, SkillProvider, SkillScope};
 use warp_util::host_id::HostId;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warp_util::remote_path::RemotePath;

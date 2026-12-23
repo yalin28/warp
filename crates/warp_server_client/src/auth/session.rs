@@ -3,18 +3,24 @@ use std::result::Result as StdResult;
 use std::sync::Arc;
 
 use anyhow::{Result, bail};
+#[cfg(feature = "firebase_auth")]
 use firebase::FetchAccessTokenResponse;
+#[cfg(feature = "firebase_auth")]
 use instant::Duration;
+#[cfg(feature = "firebase_auth")]
 use warp_core::channel::ChannelState;
 use warp_server_auth::auth_state::AuthState;
-use warp_server_auth::credentials::{
-    AuthToken, Credentials, FirebaseToken, LoginToken, RefreshToken,
-};
+use warp_server_auth::credentials::{AuthToken, Credentials, LoginToken};
+#[cfg(feature = "firebase_auth")]
+use warp_server_auth::credentials::{FirebaseToken, RefreshToken};
+#[cfg(feature = "firebase_auth")]
 use warp_server_auth::user::FirebaseAuthTokens;
+#[cfg(feature = "firebase_auth")]
 use warpui_core::r#async::BoxFuture;
 
 use super::UserAuthenticationError;
 
+#[cfg(feature = "firebase_auth")]
 const FETCH_ACCESS_TOKEN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Authentication and authenticated-transport conditions observed by shared client code.
@@ -56,28 +62,34 @@ impl fmt::Debug for AuthEvent {
 /// exchange credentials and refresh access tokens. Changes in authentication state that
 /// may require reactions from application logic are emitted through an [`AuthEvent`] channel.
 pub struct AuthSession {
+    #[cfg(feature = "firebase_auth")]
     client: Arc<http_client::Client>,
     auth_state: Arc<AuthState>,
+    #[cfg(feature = "firebase_auth")]
     event_sender: async_channel::Sender<AuthEvent>,
 }
 
 impl AuthSession {
     pub fn new(
-        client: Arc<http_client::Client>,
+        #[cfg(feature = "firebase_auth")] client: Arc<http_client::Client>,
         auth_state: Arc<AuthState>,
-        event_sender: async_channel::Sender<AuthEvent>,
+        #[cfg(feature = "firebase_auth")] event_sender: async_channel::Sender<AuthEvent>,
     ) -> Self {
         Self {
+            #[cfg(feature = "firebase_auth")]
             client,
             auth_state,
+            #[cfg(feature = "firebase_auth")]
             event_sender,
         }
     }
 
     pub fn allowed_to_refresh_token(&self) -> bool {
-        self.auth_state
-            .credentials()
-            .is_none_or(|credentials| !credentials.is_externally_managed())
+        self.auth_state.credentials().is_none_or(|credentials| {
+            !credentials.is_externally_managed()
+                && (cfg!(feature = "firebase_auth")
+                    || !matches!(credentials, Credentials::Firebase(_)))
+        })
     }
 
     pub async fn get_or_refresh_access_token(&self) -> Result<AuthToken> {
@@ -92,6 +104,7 @@ impl AuthSession {
         match credentials {
             Credentials::ApiKey { key, .. } => Ok(AuthToken::ApiKey(key)),
             Credentials::Bearer(token) => Ok(AuthToken::Bearer(token)),
+            #[cfg(feature = "firebase_auth")]
             Credentials::Firebase(auth_tokens) => {
                 let expiration_time = auth_tokens.expiration_time;
 
@@ -121,6 +134,10 @@ impl AuthSession {
                     Ok(AuthToken::Firebase(auth_tokens.id_token))
                 }
             }
+            #[cfg(not(feature = "firebase_auth"))]
+            Credentials::Firebase(_) => {
+                bail!("Firebase authentication is unavailable in this build")
+            }
             Credentials::SessionCookie => Ok(AuthToken::NoAuth),
             #[cfg(any(feature = "integration_tests", feature = "skip_login"))]
             Credentials::Test => Ok(AuthToken::NoAuth),
@@ -133,9 +150,14 @@ impl AuthSession {
         token: LoginToken,
     ) -> StdResult<Credentials, UserAuthenticationError> {
         match token {
+            #[cfg(feature = "firebase_auth")]
             LoginToken::Firebase(firebase_token) => {
                 let tokens = self.fetch_auth_tokens(firebase_token).await?;
                 Ok(Credentials::Firebase(tokens))
+            }
+            #[cfg(not(feature = "firebase_auth"))]
+            LoginToken::Firebase(_) => {
+                Err(anyhow::anyhow!("Firebase authentication is unavailable in this build").into())
             }
             LoginToken::ApiKey(key) => Ok(Credentials::ApiKey {
                 key,
@@ -145,6 +167,7 @@ impl AuthSession {
         }
     }
 
+    #[cfg(feature = "firebase_auth")]
     fn fetch_auth_tokens(
         &self,
         token: FirebaseToken,
@@ -200,6 +223,7 @@ impl AuthSession {
         })
     }
 
+    #[cfg(feature = "firebase_auth")]
     fn fetch_access_token_via_proxy<'a>(
         client: Arc<http_client::Client>,
         request_body: &'a [(&'a str, &'a str)],

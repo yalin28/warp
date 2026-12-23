@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ai::agent::action_result::{
+use agent_history::agent::action_result::{
     RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
     RunAgentsResult,
 };

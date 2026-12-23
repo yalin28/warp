@@ -15,7 +15,6 @@ use crate::ai::agent_conversations_model::AgentConversationsModel;
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::ambient_agents::task::AmbientAgentTask;
 use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::orchestration_event_streamer::agent_task_harness;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::features::FeatureFlag;
 use crate::pane_group::{
@@ -289,7 +288,7 @@ impl PaneGroup {
 
             let name = child_task.display_name().to_string();
             let fallback_title = child_task.title.trim().to_string();
-            let harness = agent_task_harness(&child_task);
+            let harness = child_task.agent_task_harness();
             BlocklistAIHistoryModel::handle(ctx).update(ctx, |history, ctx| {
                 history.ensure_remote_child_conversation(
                     terminal_surface_id,

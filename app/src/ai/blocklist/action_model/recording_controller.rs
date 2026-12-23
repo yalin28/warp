@@ -4,7 +4,7 @@ use std::mem;
 use std::path::Path;
 use std::time::Duration;
 
-use ai::agent::action_result::StopRecordingResult;
+use agent_history::agent::action_result::StopRecordingResult;
 use futures::channel::oneshot;
 use instant::Instant;
 use thiserror::Error;

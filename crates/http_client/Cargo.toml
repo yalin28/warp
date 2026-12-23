@@ -6,24 +6,23 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-oauth2 = ["dep:oauth2"]
+eventsource = ["dep:async-stream", "dep:reqwest-eventsource"]
 test-util = []
 trace-link = ["dep:opentelemetry", "dep:tracing", "dep:tracing-opentelemetry"]
 
 [dependencies]
 anyhow.workspace = true
 async-compat.workspace = true
-async-stream.workspace = true
+async-stream = { workspace = true, optional = true }
 bytes.workspace = true
 cfg-if.workspace = true
 futures.workspace = true
 http.workspace = true
 log.workspace = true
-oauth2 = { workspace = true, optional = true }
 prevent_sleep.workspace = true
 prost.workspace = true
 reqwest.workspace = true
-reqwest-eventsource.workspace = true
+reqwest-eventsource = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 serde_urlencoded.workspace = true

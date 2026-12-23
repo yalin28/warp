@@ -2,14 +2,18 @@
 
 mod history;
 
-pub use ::ai::agent::action::{AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType};
-pub use ::ai::agent::action_result::AskUserQuestionAnswerItem;
-pub use ::ai::agent::{
+pub use agent_history::agent::action::{
+    AskUserQuestionItem, AskUserQuestionOption, AskUserQuestionType, RunAgentsAgentRunConfig,
+    RunAgentsExecutionMode, RunAgentsRequest,
+};
+pub use agent_history::agent::action_result::AskUserQuestionAnswerItem;
+pub use agent_history::agent::orchestration_config::{
+    OrchestrationConfig, OrchestrationConfigStatus,
+};
+pub use agent_history::agent::{
     AskUserQuestionAction, AskUserQuestionEffect, AskUserQuestionPhase, AskUserQuestionSession,
     QuestionDraft,
 };
-pub use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
-pub use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
 pub use repo_metadata::repositories::RepoDetectionSource;
 pub use warp_cli::agent::Harness;
 use warp_completer::completer::{CompletionContext as _, TopLevelCommandCaseSensitivity};

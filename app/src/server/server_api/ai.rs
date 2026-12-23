@@ -3,14 +3,16 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
-use ai::index::full_source_code_embedding::store_client::{IntermediateNode, StoreClient};
-use ai::index::full_source_code_embedding::{
-    self, CodebaseContextConfig, ContentHash, EmbeddingConfig, NodeHash, RepoMetadata,
-};
 use anyhow::anyhow;
 use async_trait::async_trait;
 use base64::Engine;
 use chrono::{DateTime, Utc};
+use codebase_context::index::full_source_code_embedding::store_client::{
+    IntermediateNode, StoreClient,
+};
+use codebase_context::index::full_source_code_embedding::{
+    self, CodebaseContextConfig, ContentHash, EmbeddingConfig, NodeHash, RepoMetadata,
+};
 use cynic::{MutationBuilder, QueryBuilder};
 use itertools::Itertools;
 #[cfg(test)]
@@ -263,6 +265,7 @@ pub struct SendAgentMessageResponse {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg(any(feature = "agent_events", test))]
 pub struct AgentRunEvent {
     pub event_type: String,
     pub run_id: String,
@@ -321,6 +324,7 @@ impl AgentRunClientEventRequest {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg(any(feature = "agent_events", test))]
 pub struct ReadAgentMessageResponse {
     pub message_id: String,
     pub sender_run_id: String,
@@ -857,6 +861,7 @@ pub trait AIClient: 'static + Send + Sync {
     /// server. Used to keep the server-side cursor in sync with the client so
     /// that driver/cloud restores can resume without replaying events the
     /// parent has already acted on.
+    #[cfg(feature = "agent_events")]
     async fn update_event_sequence_on_server(
         &self,
         run_id: &str,
@@ -869,8 +874,10 @@ pub trait AIClient: 'static + Send + Sync {
         request: AgentRunClientEventRequest,
     ) -> anyhow::Result<(), anyhow::Error>;
 
+    #[cfg(feature = "agent_events")]
     async fn mark_message_delivered(&self, message_id: &str) -> anyhow::Result<(), anyhow::Error>;
 
+    #[cfg(feature = "agent_events")]
     async fn read_agent_message(
         &self,
         message_id: &str,
@@ -901,6 +908,7 @@ impl ServerApi {
         Ok(response)
     }
 
+    #[cfg(feature = "agent_events")]
     pub(crate) async fn mark_message_delivered_for_task(
         &self,
         task_id: &AmbientAgentTaskId,
@@ -915,6 +923,7 @@ impl ServerApi {
         Ok(())
     }
 
+    #[cfg(feature = "agent_events")]
     pub(crate) async fn read_agent_message_for_task(
         &self,
         task_id: &AmbientAgentTaskId,
@@ -1644,6 +1653,7 @@ impl AIClient for ServerApi {
         Ok(response)
     }
 
+    #[cfg(feature = "agent_events")]
     async fn update_event_sequence_on_server(
         &self,
         run_id: &str,
@@ -1675,11 +1685,13 @@ impl AIClient for ServerApi {
         Ok(())
     }
 
+    #[cfg(feature = "agent_events")]
     async fn mark_message_delivered(&self, message_id: &str) -> anyhow::Result<(), anyhow::Error> {
         self.post_public_api_unit(&format!("agent/messages/{message_id}/delivered"), &())
             .await
     }
 
+    #[cfg(feature = "agent_events")]
     async fn read_agent_message(
         &self,
         message_id: &str,

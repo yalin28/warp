@@ -1,4 +1,4 @@
-use ai::document::AIDocumentId;
+use ai_types::AIDocumentId;
 use cloud_object_persistence::{
     CloudObjectReadContext, id_from_metadata, to_cloud_object_metadata, upsert_cloud_object,
 };

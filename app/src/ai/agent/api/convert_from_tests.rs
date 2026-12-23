@@ -1,5 +1,5 @@
-use ai::agent::action::AskUserQuestionType;
-use ai::skills::SkillPathOrigin;
+use agent_history::agent::action::AskUserQuestionType;
+use agent_history::skills::SkillPathOrigin;
 use warp_multi_agent_api as api;
 
 use super::{

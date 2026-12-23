@@ -1,23 +1,12 @@
 //! Unit tests for the pure helpers in `wait_for_events`, plus an App-based
 //! test of the executor's parent-registration wiring.
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use warp_core::features::FeatureFlag;
-use warpui::{App, EntityId};
-
 use super::{
-    AnyActionExecution, CLIENT_WATCHDOG_SAFETY_MARGIN, DEFAULT_ORCHESTRATED_IDLE_TIMEOUT_SECONDS,
-    ExecuteActionInput, HARD_FLOOR, WaitForEventsExecutor, watchdog_timeout_for_stamped_seconds,
+    CLIENT_WATCHDOG_SAFETY_MARGIN, DEFAULT_ORCHESTRATED_IDLE_TIMEOUT_SECONDS, HARD_FLOOR,
+    watchdog_timeout_for_stamped_seconds,
 };
-use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
-use crate::ai::agent::task::TaskId;
-use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionType};
-use crate::ai::blocklist::BlocklistAIHistoryModel;
-use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
-use crate::server::server_api::ServerApiProvider;
-use crate::server::server_api::ai::{AIClient, MockAIClient};
 
 #[test]
 fn watchdog_timeout_constants_match_documented_values() {
@@ -80,8 +69,23 @@ fn watchdog_timeout_preserves_large_stamped_value() {
     );
 }
 
+#[cfg(feature = "agent_events")]
 #[test]
 fn execute_invokes_parent_registration_for_child_conversations() {
+    use std::sync::Arc;
+
+    use warp_core::features::FeatureFlag;
+    use warpui::{App, EntityId};
+
+    use super::{AnyActionExecution, ExecuteActionInput, WaitForEventsExecutor};
+    use crate::ai::agent::conversation::{AIConversation, ConversationStatus};
+    use crate::ai::agent::task::TaskId;
+    use crate::ai::agent::{AIAgentAction, AIAgentActionId, AIAgentActionType};
+    use crate::ai::blocklist::BlocklistAIHistoryModel;
+    use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
+    use crate::server::server_api::ServerApiProvider;
+    use crate::server::server_api::ai::{AIClient, MockAIClient};
+
     // `execute()` must route into the orchestration streamer behind the flag.
     // A child conversation is eligible for wait-time parent registration —
     // with multi-level orchestration a mid-tree node may have children of

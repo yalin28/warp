@@ -38,7 +38,7 @@ pub enum SlashCommandRequest {
     },
     /// Invoke a skill.
     InvokeSkill {
-        skill: ai::skills::ParsedSkill,
+        skill: agent_history::skills::ParsedSkill,
         user_query: Option<String>,
     },
 }

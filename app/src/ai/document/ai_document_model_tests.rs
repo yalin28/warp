@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use ai::diff_validation::DiffDelta;
+use agent_history::diff_validation::DiffDelta;
 use chrono::Local;
 use warpui::{App, SingletonEntity};
 

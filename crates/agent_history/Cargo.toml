@@ -1,0 +1,49 @@
+[package]
+name = "agent_history"
+version = "0.1.0"
+edition = "2024"
+publish.workspace = true
+license.workspace = true
+
+[features]
+mcp = ["dep:rmcp"]
+test-util = []
+
+[dependencies]
+ai_types.workspace = true
+bytes.workspace = true
+cfg-if.workspace = true
+computer_use.workspace = true
+prost-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+typed-path.workspace = true
+anyhow.workspace = true
+itertools.workspace = true
+log.workspace = true
+shellexpand.workspace = true
+strum.workspace = true
+strum_macros.workspace = true
+warpui_core.workspace = true
+warp_graphql.workspace = true
+warp_multi_agent_api.workspace = true
+dirs.workspace = true
+lazy_static.workspace = true
+regex.workspace = true
+rmcp = { workspace = true, optional = true }
+strsim.workspace = true
+thiserror.workspace = true
+derivative.workspace = true
+warp_core.workspace = true
+warp_errors.workspace = true
+warp_terminal.workspace = true
+warp_util.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+serial_test = "0.8.0"
+tempfile.workspace = true
+warp_core = { workspace = true, features = ["test-util"] }

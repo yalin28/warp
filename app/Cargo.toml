@@ -51,7 +51,9 @@ test = false
 
 [dependencies]
 addr = "0.15.6"
-ai.workspace = true
+agent_history.workspace = true
+ai = { workspace = true, optional = true }
+codebase_context.workspace = true
 ai_types.workspace = true
 alphanumeric-sort = "1.5.7"
 anyhow.workspace = true
@@ -233,7 +235,7 @@ wgpu = { workspace = true, optional = true }
 aho-corasick = "1.1.3"
 strum.workspace = true
 strum_macros.workspace = true
-reqwest-eventsource = { workspace = true }
+reqwest-eventsource = { workspace = true, optional = true }
 counter = "0.6.0"
 typed-path.workspace = true
 urlencoding = "2.1.3"
@@ -321,11 +323,8 @@ warp_files.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 console_error_panic_hook = { version = "0.1.6" }
-# We only have an indirect dependency on this crate; we depend on reqwest-eventsource@0.6.0 which depends on
-# futures-timer@3.0.2. For whatever unfortunate reason, this crate doesn't automatically enable its feature
-# required for wasm-compatibility when targeting wasm. So we need to explicitly specify this dependency when
-# targeting wasm and leverage the fact that cargo enables the superset of enabled features for a given crate.
-futures-timer = { version = "3.0.2", features = ["wasm-bindgen"] }
+# EventSource needs the WASM timer backend.
+futures-timer = { version = "3.0.2", features = ["wasm-bindgen"], optional = true }
 js-sys = "0.3.63"
 # Make sure we embed the data into the wasm binary even when running in debug
 # mode, as it cannot be read directly from the filesystem.
@@ -389,10 +388,11 @@ windows-result = { workspace = true }
 winreg.workspace = true
 
 [dev-dependencies]
-ai = { workspace = true, features = ["test-util"] }
+agent_history = { workspace = true, features = ["test-util"] }
+ai.workspace = true
+codebase_context = { workspace = true, features = ["test-util"] }
 async-process.workspace = true
 computer_use = { workspace = true, features = ["test-util"] }
-firebase.workspace = true
 jsonschema = { workspace = true, default-features = false }
 async-executor = "1.5.1"
 command = { workspace = true, features = ["test-util"] }
@@ -435,6 +435,9 @@ embed-resource = "3.0"
 # Note that we support channel-specific enables for these features
 [features]
 tui = [
+    "firebase_auth",
+    "agent_events",
+    "ai_providers",
     "ai/grok_subscription",
     "dep:input_classifier",
     "warp_managed_secrets",
@@ -445,9 +448,16 @@ tui = [
 ai_resume_button = []
 figma_detection = []
 bundled_skills = []
-supergrok = ["ai/grok_subscription"]
+supergrok = ["ai_providers", "ai/grok_subscription"]
 gemini_enterprise = ["warp_managed_secrets"]
+agent_events = [
+    "dep:futures-timer",
+    "dep:reqwest-eventsource",
+    "warp_server_client/eventsource",
+]
 agent_mode = [
+    "agent_events",
+    "ai_providers",
     "ai/grok_subscription",
     "dep:input_classifier",
     "warp_managed_secrets",
@@ -463,7 +473,7 @@ agent_mode_primary_xml = []
 agent_mode_pre_plan_xml = []
 agent_onboarding = []
 account_first_onboarding = []
-agent_shared_sessions = []
+agent_shared_sessions = ["agent_events"]
 ask_user_question = []
 async_find = []
 clear_autosuggestion_on_escape = []
@@ -485,7 +495,7 @@ crash_reporting = [
     "warp_logging/crash_reporting",
     "warp_errors/crash_reporting",
     "warp_terminal/crash_reporting",
-    "ai/crash_reporting",
+    "ai?/crash_reporting",
 ]
 creating_shared_sessions = []
 cross_repo_context = []
@@ -534,7 +544,9 @@ warp_lite = [
     "terminal_lifecycle_recovery",
     "ime_marked_text",
 ]
+firebase_auth = ["warp_server_client/firebase_auth"]
 default = [
+    "firebase_auth",
     "agent_mode",
     "osc_hyperlinks",
     "viewing_shared_sessions",
@@ -805,7 +817,7 @@ inline_slash_commands = ["agent_view"]
 heap_usage_tracking = ["jemalloc_pprof", "crash_reporting"]
 image_as_context = []
 in_band_generators_ssh = []
-jemalloc = ["dep:tikv-jemallocator", "ai/jemalloc"]
+jemalloc = ["dep:tikv-jemallocator", "codebase_context/jemalloc"]
 jemalloc_with_profiling = ["jemalloc", "tikv-jemallocator/profiling"]
 jemalloc_auto_heap_profiling = ["jemalloc_with_profiling"]
 jemalloc_pprof = ["jemalloc_with_profiling", "dep:jemalloc_pprof"]
@@ -829,7 +841,7 @@ local_claude_codex_child_harnesses = []
 # environments.
 local_http_server = ["dep:http_server", "dep:app-installation-detection"]
 local_fs = [
-    "ai/local_fs",
+    "codebase_context/local_fs",
     "lsp/local_fs",
     "persistence/local_fs",
     "repo_metadata/local_fs",
@@ -840,7 +852,7 @@ log_expensive_frames_in_sentry = []
 jupyter_notebook_rendering = []
 markdown_tables = []
 markdown_mermaid = []
-mcp_server = ["dep:mcp", "ai/mcp", "dep:rmcp"]
+mcp_server = ["dep:mcp", "agent_history/mcp", "dep:rmcp"]
 mcp_oauth = []
 mcp_debugging_ids = []
 notebook_parameter = []
@@ -894,7 +906,9 @@ test-util = [
     "http_client/test-util",
     "warp_core/test-util",
     "warp_terminal/test-util",
-    "ai/test-util",
+    "agent_history/test-util",
+    "codebase_context/test-util",
+    "ai_providers",
     "warp_server_client/test-util",
 ]
 team_workflows = ["team_features_override"]
@@ -1006,7 +1020,12 @@ revert_to_checkpoints = []
 rewind_slash_command = []
 agent_view = []
 agent_view_block_context = ["agent_view"]
-warp_managed_secrets = ["warp_managed_secrets/manager"]
+ai_providers = ["dep:ai"]
+warp_managed_secrets = [
+    "ai_providers",
+    "warp_managed_secrets/manager",
+    "warp_server_auth/managed_secrets",
+]
 v4a_file_diffs = []
 agent_tips = []
 agent_toolbar_editor = ["agent_view"]

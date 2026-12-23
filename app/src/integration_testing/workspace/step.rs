@@ -179,7 +179,9 @@ pub fn check_lite_local_entries() -> TestStep {
     use crate::ai::active_agent_views_model::ActiveAgentViewsModel;
     use crate::ai::agent_conversations_model::AgentConversationsModel;
     use crate::ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel;
+    #[cfg(feature = "agent_events")]
     use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
+    #[cfg(feature = "agent_events")]
     use crate::ai::blocklist::orchestration_events::OrchestrationEventService;
     use crate::ai::blocklist::{BlocklistAIHistoryModel, BlocklistAIPermissions, QueuedQueryModel};
     use crate::ai::cloud_environments::CloudEnvironmentCatalog;
@@ -289,6 +291,7 @@ type = "{mode}"
 
             app.update(|ctx| {
                 assert!(!ctx.has_singleton_model::<crate::auth::auth_manager::AuthManager>());
+                #[cfg(any(feature = "ai_providers", test))]
                 assert!(!ctx.has_singleton_model::<::ai::api_keys::ApiKeyManager>());
                 #[cfg(feature = "warp_managed_secrets")]
                 assert!(!ctx.has_singleton_model::<warp_managed_secrets::ManagedSecretManager>());
@@ -329,7 +332,9 @@ type = "{mode}"
                 assert!(!ctx.has_singleton_model::<CloudEnvironmentCatalog>());
                 assert!(!ctx.has_singleton_model::<BlocklistAIHistoryModel>());
                 assert!(!ctx.has_singleton_model::<QueuedQueryModel>());
+                #[cfg(feature = "agent_events")]
                 assert!(!ctx.has_singleton_model::<OrchestrationEventService>());
+                #[cfg(feature = "agent_events")]
                 assert!(!ctx.has_singleton_model::<OrchestrationEventStreamer>());
                 assert!(!ctx.has_singleton_model::<LocalAgentTaskSyncModel>());
                 assert!(!ctx.has_singleton_model::<FileMCPWatcher>());

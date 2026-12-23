@@ -25,6 +25,7 @@ use crate::ai::ambient_agents::AmbientAgentTaskId;
 #[cfg(feature = "local_fs")]
 use crate::ai::blocklist::BlocklistAIHistoryEvent;
 use crate::ai::blocklist::agent_view::AgentViewControllerEvent;
+#[cfg(feature = "agent_events")]
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::ai::blocklist::{BlocklistAIHistoryModel, StartAgentRequest};
 use crate::ai::conversation_utils;
@@ -826,6 +827,7 @@ fn kill_agent_conversation(
 ) {
     let state = agent_conversation_action_state(conversation_id, ctx);
     // Tombstone every Kill so late events cannot restore a removed child.
+    #[cfg(feature = "agent_events")]
     OrchestrationEventStreamer::handle(ctx).update(ctx, |streamer, ctx| {
         streamer.mark_conversation_killed(conversation_id, ctx);
     });

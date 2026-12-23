@@ -1,5 +1,7 @@
 use anyhow::{Result, anyhow};
-use chrono::{DateTime, FixedOffset, Local};
+#[cfg(feature = "firebase_auth")]
+use chrono::Local;
+use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use warp_graphql::queries::get_user::FirebaseProfile;
 use warp_graphql::scalars::time::ServerTimestamp;
@@ -7,6 +9,7 @@ use warp_graphql::scalars::time::ServerTimestamp;
 use super::UserUid;
 pub use super::user_uid::{TEST_USER_EMAIL, TEST_USER_UID};
 
+#[cfg(feature = "firebase_auth")]
 pub mod persistence;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -136,6 +139,7 @@ pub struct FirebaseAuthTokens {
     pub expiration_time: DateTime<FixedOffset>,
 }
 
+#[cfg(feature = "firebase_auth")]
 impl FirebaseAuthTokens {
     pub fn from_response(
         id_token: String,

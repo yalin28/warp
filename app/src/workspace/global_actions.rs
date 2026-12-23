@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use ::settings::ToggleableSetting;
 use warp_core::execution_mode::AppExecutionMode;
 use warp_errors::report_error;
+#[cfg(feature = "firebase_auth")]
 use warp_graphql::mutations::create_anonymous_user::AnonymousUserType;
 use warpui::windowing::WindowManager;
 use warpui::{AppContext, SingletonEntity, TypedActionView};
@@ -14,6 +15,7 @@ use crate::app_state::get_app_state;
 use crate::network::NetworkStatus;
 use crate::persistence::ModelEvent;
 use crate::root_view::OpenPath;
+#[cfg(feature = "firebase_auth")]
 use crate::server::server_api::ServerApiProvider;
 use crate::terminal::alt_screen_reporting::AltScreenReporting;
 use crate::terminal::general_settings::GeneralSettings;
@@ -93,6 +95,7 @@ pub fn init_global_actions(app: &mut AppContext) {
         "workspace:toggle_debug_network_status",
         toggle_debug_network_status,
     );
+    #[cfg(feature = "firebase_auth")]
     if !crate::warp_lite::is_active() {
         app.add_global_action(
             "workspace:debug_create_anonymous_user",
@@ -182,6 +185,7 @@ fn toggle_debug_network_status(_: &(), ctx: &mut AppContext) {
     });
 }
 
+#[cfg(feature = "firebase_auth")]
 fn create_anonymous_user(_: &(), ctx: &mut AppContext) {
     log::info!("Creating anonymous user");
     let anonymous_user_type = AnonymousUserType::NativeClientAnonymousUser;

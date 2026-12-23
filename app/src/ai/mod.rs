@@ -5,6 +5,7 @@
 pub(crate) mod active_agent_views_model;
 pub(crate) mod agent;
 pub(crate) mod agent_conversations_model;
+#[cfg(feature = "agent_events")]
 pub(crate) mod agent_events;
 pub(crate) mod ai_document_view;
 pub mod ambient_agents;
@@ -41,7 +42,7 @@ pub(crate) mod remote_context_files;
 pub mod request_usage_model;
 pub(crate) mod restored_conversations;
 pub(crate) mod skills;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), any(feature = "ai_providers", test)))]
 pub(crate) mod tui_api_keys;
 pub use credit_availability::*;
 pub use request_usage_model::*;
@@ -58,7 +59,7 @@ pub(crate) mod loading;
 pub mod mcp;
 pub mod outline;
 
-pub(crate) use ai::paths;
+pub(crate) use agent_history::paths;
 
 pub fn init(app: &mut AppContext) {
     blocklist::keyboard_navigable_buttons::init(app);

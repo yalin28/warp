@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ::ai::index::full_source_code_embedding::SyncProgress;
-use ::ai::index::full_source_code_embedding::manager::{
+use codebase_context::index::full_source_code_embedding::SyncProgress;
+use codebase_context::index::full_source_code_embedding::manager::{
     CodebaseIndexFinishedStatus, CodebaseIndexStatus as LocalCodebaseIndexStatus,
 };
 

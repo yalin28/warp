@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::future::Future;
 use std::sync::Arc;
 
-use ai::diff_validation::{
+use agent_history::diff_validation::{
     AIRequestedCodeDiff, DiffDelta, DiffMatchFailure, DiffMatchFailures, DiffType, ParsedDiff,
     SearchAndReplace, V4AHunk, fuzzy_match_diffs, fuzzy_match_v4a_diffs,
 };

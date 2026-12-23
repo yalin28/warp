@@ -8,12 +8,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use ai::agent::action_result::{
+use agent_history::agent::action_result::{
     AskUserQuestionAnswerItem, AskUserQuestionResult, FetchConversationResult, ReadSkillResult,
     RecordingStarted, RecordingStopped, RequestComputerUseResult, SendMessageToAgentResult,
     StartRecordingResult, StopRecordingResult, UseComputerResult,
 };
-use ai::skills::{ParsedSkill, SkillPathOrigin};
+use agent_history::skills::{ParsedSkill, SkillPathOrigin};
 use chrono::{DateTime, Local, TimeZone};
 use persistence::model::AgentConversationData;
 use warp_core::command::ExitCode;
@@ -1476,7 +1476,7 @@ pub(crate) fn convert_tool_call_result_to_input(
             })
         }
         Some(ToolCallResultType::RunAgentsResult(result)) => {
-            use ai::agent::action_result::{
+            use agent_history::agent::action_result::{
                 RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
                 RunAgentsResult,
             };
@@ -1767,9 +1767,9 @@ fn create_cancelled_result_for_tool_call(
         ToolType::SendMessageToAgent(_) => {
             AIAgentActionResultType::SendMessageToAgent(SendMessageToAgentResult::Cancelled)
         }
-        ToolType::RunAgents(_) => {
-            AIAgentActionResultType::RunAgents(ai::agent::action_result::RunAgentsResult::Cancelled)
-        }
+        ToolType::RunAgents(_) => AIAgentActionResultType::RunAgents(
+            agent_history::agent::action_result::RunAgentsResult::Cancelled,
+        ),
         ToolType::StartRecording(_) => {
             AIAgentActionResultType::StartRecording(StartRecordingResult::Cancelled)
         }

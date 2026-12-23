@@ -1,23 +1,25 @@
 pub mod iap;
 
-#[cfg(feature = "oauth2")]
-use std::future::Future;
-#[cfg(feature = "oauth2")]
-use std::pin::Pin;
+use std::fmt;
+#[cfg(feature = "eventsource")]
+use std::future;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{fmt, future};
 
 #[cfg(not(target_family = "wasm"))]
 use async_compat::{Compat, CompatExt};
+#[cfg(feature = "eventsource")]
 use async_stream::stream;
 use bytes::Bytes;
-use futures::{Stream, StreamExt};
+use futures::Stream;
+#[cfg(feature = "eventsource")]
+use futures::StreamExt;
 use http::HeaderValue;
 pub use http::header::AUTHORIZATION;
 use http::header::HeaderName;
 pub use http::{HeaderMap, StatusCode};
 use reqwest::IntoUrl;
+#[cfg(feature = "eventsource")]
 use reqwest_eventsource::RequestBuilderExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -92,6 +94,7 @@ pub type RequestHookFn = Box<dyn Fn(&reqwest::Request, &Option<String>) + 'stati
 /// reference to the inbound response object.
 pub type ResponseHookFn = Box<dyn Fn(&reqwest::Response) + 'static + Send + Sync>;
 
+#[cfg(feature = "eventsource")]
 cfg_if::cfg_if! {
     if #[cfg(target_family = "wasm")] {
         // The WASM version of this type has no bound on `Send`, which is not implemented on
@@ -508,6 +511,7 @@ impl<'a> RequestBuilder<'a> {
 
     /// Sends the request to the endpoint, which is assumed to be a streaming server-sent-events
     /// endpoint, and returns a corresponding `EventSource`.
+    #[cfg(feature = "eventsource")]
     pub fn eventsource(self) -> EventSourceStream {
         if self.client.offline {
             return Box::pin(futures::stream::empty());
@@ -784,53 +788,6 @@ impl Response {
 
     pub fn url(&self) -> &reqwest::Url {
         self.0.url()
-    }
-}
-
-/// Adapter to use our HTTP client wrapper with [`oauth2`]. This is modeled on the [`reqwest`]
-/// implementation of [`oauth2::AsyncHttpClient`].
-#[cfg(feature = "oauth2")]
-impl<'c> oauth2::AsyncHttpClient<'c> for Client {
-    type Error = oauth2::HttpClientError<reqwest::Error>;
-
-    #[cfg(target_arch = "wasm32")]
-    type Future = Pin<Box<dyn Future<Output = Result<oauth2::HttpResponse, Self::Error>> + 'c>>;
-    #[cfg(not(target_arch = "wasm32"))]
-    type Future =
-        Pin<Box<dyn Future<Output = Result<oauth2::HttpResponse, Self::Error>> + Send + 'c>>;
-
-    fn call(&'c self, request: oauth2::HttpRequest) -> Self::Future {
-        Box::pin(async move {
-            let uri = request.uri().to_string();
-            let include_warp_headers = Self::include_warp_http_headers(uri.clone());
-            let iap_token = self.iap_token_for(uri);
-            let builder = reqwest::RequestBuilder::from_parts(
-                self.wrapped.clone(),
-                request.try_into().map_err(Box::new)?,
-            );
-
-            let response = self
-                .builder(builder, include_warp_headers, iap_token)
-                .send()
-                .await
-                .map_err(Box::new)?;
-
-            let mut builder = ::http::Response::builder().status(response.status());
-
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                builder = builder.version(response.0.version());
-            }
-
-            for (name, value) in response.0.headers().iter() {
-                builder = builder.header(name, value);
-            }
-
-            let response_body = response.bytes().await.map_err(Box::new)?.to_vec();
-            builder
-                .body(response_body)
-                .map_err(oauth2::HttpClientError::Http)
-        })
     }
 }
 

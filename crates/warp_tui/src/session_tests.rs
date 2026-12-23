@@ -1,6 +1,6 @@
 use std::io;
 
-use ai::LLMProvider;
+use agent_history::LLMProvider;
 use clap::Parser;
 use warp::tui_export::register_tui_session_view_test_singletons;
 use warpui::platform::WindowStyle;

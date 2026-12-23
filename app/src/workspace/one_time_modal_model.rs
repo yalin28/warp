@@ -1,5 +1,6 @@
 use std::future::Future;
 
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::ApiKeyManager;
 use settings::Setting as _;
 use warp_core::features::FeatureFlag;
@@ -557,7 +558,10 @@ impl OneTimeModalModel {
             .current_workspace()
             .map(|workspace| workspace.billing_metadata.customer_type);
         let is_warp_ai_enabled = *AISettings::as_ref(ctx).is_any_ai_enabled;
+        #[cfg(any(feature = "ai_providers", test))]
         let has_byok_or_byoe = ApiKeyManager::as_ref(ctx).has_any_key();
+        #[cfg(not(any(feature = "ai_providers", test)))]
+        let has_byok_or_byoe = false;
         let has_zero_base_credits = AIRequestUsageModel::as_ref(ctx).request_limit() == 0;
 
         let decision = free_ai_removal_modal_decision(

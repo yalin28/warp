@@ -98,6 +98,7 @@ fn is_transient_status(status: u16) -> bool {
 /// invalid" (for example, a cloud-agent task whose token stops working once the
 /// task ends) from generic permanent errors, so they can stop retrying instead
 /// of reconnecting forever.
+#[cfg(feature = "agent_events")]
 pub(crate) fn is_auth_error(e: &anyhow::Error) -> bool {
     for cause in e.chain() {
         if let Some(http_err) = cause.downcast_ref::<HttpStatusError>() {

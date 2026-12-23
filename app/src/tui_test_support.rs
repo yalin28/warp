@@ -4,8 +4,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use ai::api_keys::ApiKeyManager;
-use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use chrono::{Duration, Local};
+use codebase_context::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use settings::manager::SettingsManager;
 use warp_core::SessionId;
 use warp_core::execution_mode::{AppExecutionMode, ExecutionMode};
@@ -382,7 +382,9 @@ pub fn register_tui_session_view_test_singletons(app: &mut warpui::App) {
 
     app.add_singleton_model(crate::tui::TuiMcpManager::new_for_test);
     app.add_singleton_model(crate::tui::TuiUserInfoManager::new_for_test);
-    app.add_singleton_model(|_| ai::project_context::model::ProjectContextModel::default());
+    app.add_singleton_model(|_| {
+        codebase_context::project_context::model::ProjectContextModel::default()
+    });
     app.update(crate::settings::TuiAutoupdateSettings::register);
     app.update(crate::settings::TuiThemeSettings::register);
     app.update(crate::settings::CodeSettings::register);

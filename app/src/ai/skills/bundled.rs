@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use ai::skills::{ParsedSkill, SkillPathOrigin, SkillReference, parse_bundled_skill};
+use agent_history::skills::{ParsedSkill, SkillPathOrigin, SkillReference, parse_bundled_skill};
 use futures::TryStreamExt;
 use warp_core::channel::ChannelState;
 use warp_core::execution_mode::AppExecutionMode;

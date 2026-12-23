@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-use ai::document::AIDocumentId;
-use ai::skills::SkillPathOrigin;
+use agent_history::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
+use agent_history::document::AIDocumentId;
+use agent_history::skills::SkillPathOrigin;
 use anyhow::Context as _;
 use chrono::{DateTime, Local, TimeZone};
 use itertools::Itertools as _;

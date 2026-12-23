@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 use warp_core::ui::icons::Icon;
 use warp_errors::report_error;
 
-use crate::api_keys::ApiKeys;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LLMProvider {
     OpenAI,
@@ -68,25 +66,6 @@ impl LLMProvider {
             "grok" | "xai" | "x-ai" => Ok(Self::Xai),
             _ => Err("provider must be one of: anthropic, openai, google, grok".to_owned()),
         }
-    }
-
-    pub fn api_key(self, keys: &ApiKeys) -> Option<&str> {
-        match self {
-            Self::OpenAI => keys.openai.as_deref(),
-            Self::Anthropic => keys.anthropic.as_deref(),
-            Self::Google => keys.google.as_deref(),
-            Self::Xai | Self::Unknown => None,
-        }
-    }
-
-    pub(crate) fn set_api_key(self, keys: &mut ApiKeys, key: Option<String>) -> bool {
-        match self {
-            Self::OpenAI => keys.openai = key,
-            Self::Anthropic => keys.anthropic = key,
-            Self::Google => keys.google = key,
-            Self::Xai | Self::Unknown => return false,
-        }
-        true
     }
 }
 

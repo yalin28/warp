@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ai::skills::SkillReference;
+use agent_history::skills::SkillReference;
 use serde::{Deserialize, Serialize};
 use warp_util::path::LineAndColumnArg;
 

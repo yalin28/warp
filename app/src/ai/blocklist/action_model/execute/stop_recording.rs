@@ -1,5 +1,5 @@
 #[cfg(not(target_family = "wasm"))]
-use ai::agent::action_result::{RecordingStopped, StopRecordingResult};
+use agent_history::agent::action_result::{RecordingStopped, StopRecordingResult};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 #[cfg(not(target_family = "wasm"))]

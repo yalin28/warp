@@ -1,4 +1,4 @@
-use ai::index::Outline;
+use codebase_context::index::Outline;
 
 cfg_if::cfg_if! {
     if #[cfg(target_family = "wasm")] {

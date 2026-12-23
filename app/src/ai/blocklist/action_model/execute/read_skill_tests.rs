@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
-use ai::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope, parse_skill};
+use agent_history::skills::{ParsedSkill, SkillProvider, SkillReference, SkillScope, parse_skill};
 use async_channel::unbounded;
 use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;

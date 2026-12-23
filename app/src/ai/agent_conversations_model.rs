@@ -1618,6 +1618,7 @@ impl AgentConversationsModel {
     /// `is_sandbox_running=true` + `session_id` it needs to return `AttachLive`
     /// on the next pill click. `TasksUpdated` is emitted so any pending
     /// re-drives fire immediately.
+    #[cfg(feature = "agent_events")]
     pub fn update_task_as_running_with_session(
         &mut self,
         task_id: &AmbientAgentTaskId,

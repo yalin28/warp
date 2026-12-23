@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 
+use ai_types::AmbientAgentTaskId;
 use chrono::{DateTime, Utc};
 #[cfg(test)]
 pub use cloud_object_client::GetCloudObjectResponse;
@@ -25,9 +26,6 @@ use warpui::{
 };
 
 use super::listener::ObjectUpdateMessage;
-use crate::ai::agent::conversation::AIConversationId;
-use crate::ai::ambient_agents::AmbientAgentTaskId;
-use crate::ai::blocklist::BlocklistAIHistoryModel;
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
 use crate::ai::execution_profiles::{AIExecutionProfile, CloudAIExecutionProfileModel};
 #[cfg(feature = "integration_tests")]
@@ -2427,13 +2425,12 @@ impl UpdateManager {
     pub fn add_ai_conversation_guests(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         guest_emails: Vec<String>,
         access_level: AccessLevel,
+        on_success: impl Fn(ServerPermissions, &mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "add guests",
             move |object_client| {
                 let guest_emails = guest_emails.clone();
@@ -2443,14 +2440,14 @@ impl UpdateManager {
                         .await
                 }
             },
-            |data, ctx| {
+            move |data, ctx| {
                 // Update UserProfiles with any new profiles returned
                 if !data.profiles.is_empty() {
                     UserProfiles::handle(ctx).update(ctx, |user_profiles, _| {
                         user_profiles.insert_profiles(&data.profiles);
                     });
                 }
-                Some(data.permissions)
+                on_success(data.permissions, ctx);
             },
             ctx,
         );
@@ -2460,13 +2457,12 @@ impl UpdateManager {
     pub fn update_ai_conversation_guests(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         guest_emails: Vec<String>,
         access_level: AccessLevel,
+        on_success: impl Fn(ServerPermissions, &mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "update guests",
             move |object_client| {
                 let guest_emails = guest_emails.clone();
@@ -2476,7 +2472,7 @@ impl UpdateManager {
                         .await
                 }
             },
-            |permissions, _ctx| Some(permissions),
+            on_success,
             ctx,
         );
     }
@@ -2485,18 +2481,17 @@ impl UpdateManager {
     pub fn remove_ai_conversation_guest(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         guest: GuestIdentifier,
+        on_success: impl Fn(ServerPermissions, &mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "remove guest",
             move |object_client| {
                 let guest = guest.clone();
                 async move { object_client.remove_object_guest(server_id, guest).await }
             },
-            |permissions, _ctx| Some(permissions),
+            on_success,
             ctx,
         );
     }
@@ -2505,12 +2500,11 @@ impl UpdateManager {
     pub fn set_ai_conversation_link_permissions(
         &mut self,
         server_id: ServerId,
-        conversation_id: AIConversationId,
         access_level: Option<SharingAccessLevel>,
+        on_success: impl Fn(&mut AppContext) + 'static,
         ctx: &mut ModelContext<Self>,
     ) {
         self.update_ai_conversation_permissions(
-            conversation_id,
             "set link permissions",
             move |object_client| async move {
                 if let Some(access_level) = access_level {
@@ -2525,43 +2519,22 @@ impl UpdateManager {
                         .map(|_| ())
                 }
             },
-            move |_result, ctx| {
-                // For link permissions, we manually construct the permissions update
-                // since the API only returns success/failure.
-                // Use the unified helper that checks both in-memory and historical metadata.
-                let mut permissions = BlocklistAIHistoryModel::as_ref(ctx)
-                    .get_server_conversation_metadata(&conversation_id)
-                    .map(|metadata| metadata.permissions.clone())?;
-                permissions.anyone_link_sharing =
-                    access_level.map(|level| crate::cloud_object::ServerLinkSharing {
-                        access_level: level.into(),
-                        source: None,
-                    });
-                Some(permissions)
-            },
+            move |(), ctx| on_success(ctx),
             ctx,
         );
     }
 
-    /// Helper for updating AI conversation permissions.
-    ///
-    /// This centralizes the common pattern of:
-    /// 1. Making an API request
-    /// 2. Processing the result to extract permissions
-    /// 3. Updating BlocklistAIHistoryModel with new permissions
-    /// 4. Emitting ConversationMetadataUpdated event
     fn update_ai_conversation_permissions<P, S, R, F>(
         &mut self,
-        conversation_id: AIConversationId,
         operation_name: &'static str,
         mut update_fn: P,
-        mut get_updated_permissions: F,
+        mut on_success: F,
         ctx: &mut ModelContext<Self>,
     ) where
         P: 'static + FnMut(Arc<dyn ObjectClient>) -> S,
         S: warpui::r#async::Spawnable + Future<Output = anyhow::Result<R>>,
         <S as Future>::Output: warpui::r#async::SpawnableOutput,
-        F: 'static + FnMut(R, &mut AppContext) -> Option<ServerPermissions>,
+        F: 'static + FnMut(R, &mut AppContext),
     {
         let object_client = self.object_client.clone();
 
@@ -2572,25 +2545,7 @@ impl UpdateManager {
             },
             *ONLINE_ONLY_OPERATION_RETRY_STRATEGY,
             move |_me, res, ctx| match res {
-                RequestState::RequestSucceeded(data) => {
-                    if let Some(permissions) = get_updated_permissions(data, ctx) {
-                        // Update BlocklistAIHistoryModel (handles both in-memory and historical)
-                        BlocklistAIHistoryModel::handle(ctx).update(ctx, |model, ctx| {
-                            // Get current metadata from either in-memory conversation or historical
-                            let current_metadata = model
-                                .get_server_conversation_metadata(&conversation_id)
-                                .cloned();
-                            if let Some(mut metadata) = current_metadata {
-                                metadata.permissions = permissions;
-                                model.set_server_metadata_for_conversation(
-                                    conversation_id,
-                                    metadata,
-                                    ctx,
-                                );
-                            }
-                        });
-                    }
-                }
+                RequestState::RequestSucceeded(data) => on_success(data, ctx),
                 RequestState::RequestFailedRetryPending(error) => {
                     log::warn!("Failed to {operation_name} for AI conversation: {error}. Retrying");
                 }

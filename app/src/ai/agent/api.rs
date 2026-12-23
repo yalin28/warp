@@ -10,7 +10,8 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
-pub use ai::agent::convert::ConvertToAPITypeError;
+pub use agent_history::agent::convert::ConvertToAPITypeError;
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::ApiKeyManager;
 pub use convert_from::{
     ConversionParams, ConvertAPIMessageToClientOutputMessage, MaybeAIAgentOutputMessage,
@@ -341,25 +342,31 @@ impl RequestParams {
         let should_redact_secrets = get_secret_obfuscation_mode(app).should_redact_secret();
 
         let user_workspaces = UserWorkspaces::as_ref(app);
-        let api_key_manager = ApiKeyManager::as_ref(app);
-        // Bedrock and Gemini Enterprise are admin-configured host credentials rather than member
-        // BYO keys, so they deliberately skip this gate; scoping them to the team is P2 (#15447).
         let member_byo_credentials_allowed = user_workspaces.are_member_byo_keys_allowed(scope);
-        let is_byo_enabled =
-            user_workspaces.is_byo_api_key_enabled(app) && member_byo_credentials_allowed;
-        #[cfg(geap_credentials)]
-        let geap_binding = crate::ai::geap_credentials::current_geap_policy(app).mint_binding();
-        #[cfg(not(geap_credentials))]
-        let geap_binding: Option<::ai::api_keys::GeapMintBinding> = None;
-        let api_keys = api_key_manager.api_keys_for_request(
-            is_byo_enabled,
-            user_workspaces.is_aws_bedrock_credentials_enabled(app),
-            geap_binding,
-        );
-        let is_custom_inference_enabled = user_workspaces.is_byo_endpoint_enabled(app)
-            && user_workspaces.are_member_byo_endpoints_allowed(scope);
-        let custom_model_providers =
-            api_key_manager.custom_model_providers_for_request(is_custom_inference_enabled);
+        #[cfg(any(feature = "ai_providers", test))]
+        let (api_keys, custom_model_providers) = {
+            let api_key_manager = ApiKeyManager::as_ref(app);
+            // Bedrock and Gemini Enterprise are admin-configured host credentials rather than member
+            // BYO keys, so they deliberately skip this gate; scoping them to the team is P2 (#15447).
+            let is_byo_enabled =
+                user_workspaces.is_byo_api_key_enabled(app) && member_byo_credentials_allowed;
+            #[cfg(geap_credentials)]
+            let geap_binding = crate::ai::geap_credentials::current_geap_policy(app).mint_binding();
+            #[cfg(not(geap_credentials))]
+            let geap_binding: Option<::ai::api_keys::GeapMintBinding> = None;
+            let api_keys = api_key_manager.api_keys_for_request(
+                is_byo_enabled,
+                user_workspaces.is_aws_bedrock_credentials_enabled(app),
+                geap_binding,
+            );
+            let is_custom_inference_enabled = user_workspaces.is_byo_endpoint_enabled(app)
+                && user_workspaces.are_member_byo_endpoints_allowed(scope);
+            let custom_model_providers =
+                api_key_manager.custom_model_providers_for_request(is_custom_inference_enabled);
+            (api_keys, custom_model_providers)
+        };
+        #[cfg(not(any(feature = "ai_providers", test)))]
+        let (api_keys, custom_model_providers) = (None, None);
         let allow_use_of_warp_credits = *AISettings::as_ref(app).can_use_warp_credits_for_fallback;
 
         let app_execution_mode = AppExecutionMode::as_ref(app);

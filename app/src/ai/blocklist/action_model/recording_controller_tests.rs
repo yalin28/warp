@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use ai::agent::action_result::StopRecordingResult;
+use agent_history::agent::action_result::StopRecordingResult;
 use computer_use::{MouseButton, PointerEvent, PointerEventKind, RecordingHandle, Vector2I};
 use futures::executor::block_on;
 

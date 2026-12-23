@@ -1,4 +1,4 @@
-use ai::skills::{ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference};
+use agent_history::skills::{ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference};
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{AppContext, Entity, ModelContext, SingletonEntity};
 

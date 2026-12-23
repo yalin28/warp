@@ -3,13 +3,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 
-use ai::index::full_source_code_embedding::manager::{
-    CodebaseIndexManager, CodebaseIndexManagerEvent,
-};
-use ai::project_context::model::{ProjectContextModel, ProjectContextModelEvent};
-use ai::workspace::{WorkspaceMetadata, WorkspaceMetadataEvent};
 use anyhow::Context;
 use chrono::Utc;
+use codebase_context::index::full_source_code_embedding::manager::{
+    CodebaseIndexManager, CodebaseIndexManagerEvent,
+};
+use codebase_context::project_context::model::{ProjectContextModel, ProjectContextModelEvent};
+use codebase_context::workspace::{WorkspaceMetadata, WorkspaceMetadataEvent};
 use itertools::Itertools;
 use lsp::LanguageId;
 #[cfg(feature = "local_fs")]

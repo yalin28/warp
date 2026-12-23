@@ -3,10 +3,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::agent::action::{
+use agent_history::agent::action::{
     CreateDocumentsRequest, DocumentDiff, DocumentToCreate, EditDocumentsRequest,
 };
-use ai::document::AIDocumentId;
+use agent_history::document::AIDocumentId;
 use markdown_parser::parse_markdown;
 use parking_lot::FairMutex;
 use warp::tui_export::{
@@ -2444,13 +2444,15 @@ fn ask_user_question_action(id: &str, question: &str) -> AIAgentAction {
     }
 }
 
-fn ask_user_question_items(question: &str) -> Vec<ai::agent::action::AskUserQuestionItem> {
-    vec![ai::agent::action::AskUserQuestionItem {
+fn ask_user_question_items(
+    question: &str,
+) -> Vec<agent_history::agent::action::AskUserQuestionItem> {
+    vec![agent_history::agent::action::AskUserQuestionItem {
         question_id: "q1".to_owned(),
         question: question.to_owned(),
-        question_type: ai::agent::action::AskUserQuestionType::MultipleChoice {
+        question_type: agent_history::agent::action::AskUserQuestionType::MultipleChoice {
             is_multiselect: false,
-            options: vec![ai::agent::action::AskUserQuestionOption {
+            options: vec![agent_history::agent::action::AskUserQuestionOption {
                 label: "A".to_owned(),
                 recommended: false,
             }],

@@ -4,7 +4,31 @@
 
 目标是打开应用就能在本地工作。窗口布局参考 Rex 的 Mac 客户端，输入、补全、命令块和历史沿用 Warp。断网、没有账户、只有本机 Shell 时，这些功能都要完整可用。
 
-**当前进度（2026-12-19）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。P5.3 已移除 Lite 的 Drive 同步与共享会话服务。P5.4 已停用 Lite 的认证、团队服务和生产服务配置。P6 已清理首批编辑器残留、macOS 分类器特性和技能资源。P6.2 已拆出多 Agent 请求、AWS 凭据、云端追踪和 MCP 运行库，并将旧消息读取与 MCP SDK、托管密钥管理器及部分凭据刷新逻辑分离。P2.4 的参考图复核和人工验收项保留在下方。
+**当前进度（2026-12-19）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。P5.3 已移除 Lite 的 Drive 同步与共享会话服务。P5.4 已停用 Lite 的认证、团队服务和生产服务配置。P6 已清理首批编辑器残留、macOS 分类器特性和技能资源。P6.2 已拆出多 Agent 请求、AWS 凭据、云端追踪和 MCP 运行库，并将旧消息读取与 MCP SDK、托管密钥管理器及部分凭据刷新逻辑分离。Lite 已移除 Agent 事件订阅和消息队列，并拆出 Firebase 登录和账户持久化，当前依赖为 844 个包。服务端客户端已解除对云对象和 AI 实现的依赖。云对象模型仅引用共享 AI 类型，云对象更新器不再读写 AI 历史。P2.4 的参考图复核和人工验收项保留在下方。
+
+### 第二十六轮 · 云对象与 AI 历史分离
+
+- **依赖对比**　沿用第二十五轮的独立编译统计口径，`cloud_object_models` 从 639 降至 527 个包，`cloud_object_client` 从 640 降至 529 个包。[依赖检查](script/test_warp_lite_dependencies)覆盖云对象客户端到 `ai`、`computer_use`、`warp_terminal` 和 `warp_editor` 的传递依赖。Lite 开发和打包特性组合仍为 844 个包，完整版 GUI 为 946 个包。Lite 中 `cargo tree -i ai` 仅剩 `warp` 直接引用，应用层仍需继续拆分。
+- **旧数据**　[共享类型](crates/ai_types/src/lib.rs)提供 `AIDocumentId` 和 `LLMId`，原有 `ai` 导入路径继续可用。笔记本沿用 UUID 文本，执行配置沿用模型 ID 字符串。未更改 SQLite 表或同步队列格式。
+- **会话权限**　[云对象更新器](app/src/server/cloud_objects/update_manager.rs)处理网络请求、重试和用户资料更新。[分享对话框](app/src/drive/sharing/dialog/mod.rs)在成功回调中更新已加载或历史会话的权限。链接请求只返回成功状态，回调读取最新元数据并仅修改链接字段。
+
+### 第二十五轮 · 服务端客户端与云对象分离
+
+- **依赖对比**　macOS Apple Silicon 下单独运行 `cargo tree -p warp_server_client --no-default-features -e normal,build`，按包名和版本去重并计入根包，从 641 降至 472 个包。Lite 开发和打包特性组合仍为 844 个包，完整版 GUI 为 946 个包。应用仍直接依赖云对象和 AI 历史模型。
+- **依赖边界**　文件夹和通用字符串对象的 ID 直接取自 `cloud_objects`。API Key 失效请求使用字符串切片。[服务端客户端](crates/warp_server_client/Cargo.toml)不再转发 Drive 模块、对象 ID、宏或云对象测试特性。[依赖检查](script/test_warp_lite_dependencies)单独验证该客户端不引入 `ai`、云对象客户端、模型及持久化层。共享 GraphQL 和 `warp_multi_agent_api` 仍在依赖图中。
+
+### 第二十四轮 · Firebase 认证和本地状态
+
+- **依赖对比**　按第二十一轮的统计口径，macOS Apple Silicon 的 Lite 开发和打包特性组合均从 845 降至 844 个包。完整版 GUI 仍为 946 个包。[依赖检查](script/test_warp_lite_dependencies)同时检查 `firebase` 包和服务端客户端、认证库启用的特性。
+- **认证与账户读写**　完整版和 TUI 启用 `firebase_auth`。Lite 不编译 Firebase 令牌交换、代理重试、匿名账户创建、`WARP_USER_SECRET` 恢复和账户安全存储读写。[认证会话](crates/warp_server_client/src/auth/session.rs)在关闭该特性时拒绝 Firebase 登录及缓存令牌，保留 API Key、Bearer 和会话 Cookie 的独立路径。应用自身的本地历史和 SQLite 恢复逻辑未改动。
+- **共享边界**　`warp_server_auth` 仍提供用户标识、登录状态和凭据数据类型。仅在启用托管密钥时编译身份接口适配器。应用表单仍直接使用 `warp_managed_secrets` 类型。云对象客户端、AI 历史协议及服务端共享客户端仍需继续拆分。
+
+### 第二十三轮 · Agent 事件流与 HTTP 依赖
+
+- **依赖对比**　沿用第二十一轮的 macOS Apple Silicon 统计口径，Lite 从 848 降至 845 个包。增加 `release_bundle,extern_plist` 后仍为 845，完整版 GUI 为 946。新增[回归检查项](script/test_warp_lite_dependencies)覆盖 `oauth2`、`aha-reqwest-eventsource` 和 `eventsource-stream`。
+- **Agent 事件**　`agent_mode`、`agent_shared_sessions` 和 `tui` 启用 `agent_events`，按需编译事件订阅、重连、子任务状态跟踪、待处理队列、消息回执和游标同步。共享终端的子任务监听随该特性启用。[本地窗格恢复](app/src/pane_group/child_agent/restoration.rs)直接从任务数据读取执行器类型，无需引入事件流。
+- **HTTP**　[服务客户端](crates/warp_server_client/Cargo.toml)按需启用 HTTP 事件流及其 IAP 检测。删除工作区中无调用方的通用 HTTP OAuth 适配器，MCP 继续直接使用 OAuth。完整版和其他工作区成员仍需要这些包，因此锁文件保留对应版本。
+- **范围**　共享网络客户端、认证状态、云对象和 AI 历史协议仍在 Lite 依赖树中。本轮未测量安装包大小与启动耗时。
 
 ### 第二十二轮 · 历史消息与服务实现分离
 
@@ -313,7 +337,7 @@ WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS=1 WARP_INTEGRATION_TEST_ARTIFACTS_D
 ## P6　清到源码、依赖树和应用包
 
 - [ ] **P6.1 源码。** 使用 `rg` 从已删功能的 action、事件、类型名、设置键和 URI 反查。清理无调用模块、空实现、只剩测试的桩、遗留翻译、过期注释和为绕过检查添加的 lint 豁免。检查 [notebooks](app/src/notebooks/) 和 [code](app/src/code/) 中仍被输入、富文本、项目树使用的部分，先拆出共享逻辑再删专用代码。
-- [ ] **P6.2 依赖。** [app/Cargo.toml](app/Cargo.toml) 已定义 Lite 本地特性，依赖对比见第二十一、二十二轮。继续按消费者拆分 `ai`、`cloud_object_*`、`warp_server_*` 和托管密钥，核对工作区成员、构建脚本及 Cargo.lock。保留本地补全签名、Shell 集成和运行时 Metal 回退。
+- [ ] **P6.2 依赖。** [app/Cargo.toml](app/Cargo.toml) 已定义 Lite 本地特性，依赖对比见第二十一至二十六轮。继续按消费者拆分 `ai`、`cloud_object_*`、`warp_server_*` 和托管密钥，核对工作区成员、构建脚本及 Cargo.lock。保留本地补全签名、Shell 集成和运行时 Metal 回退。
 - [ ] **P6.3 资源。** 已有 Debug 包的 `Contents/Resources/bundled` 内可见 `skills/claude-api`、`skills/oz-platform`、`skills/add-mcp-server` 和 `mcp_skills/figma`。从 [资源准备脚本](script/prepare_bundled_resources) 和嵌入清单去掉来源，核查引导素材、模型权重、旧图标、模板、框架及 CLI 包装脚本。用新输出目录重新打包，不能只手动清理旧包。
 - [ ] **P6.4 共享目标。** 核对 `crates/warp_tui`、集成测试和其他二进制的依赖。仓库内确有其他目标使用的代码应归属使用方并退出 Lite 构建图；全仓无消费者的实现、crate、测试夹具和资源直接删除。旧数据解码仅保留必要字段及兼容测试，不能为读取旧字段保留整套服务。
 - [ ] **P6.5 对账。** 每个删除项记录“名称｜原消费者｜剩余引用及原因｜依赖路径｜包内文件｜运行证据”。完成时无未解释引用，无 Lite 专属死分支，无已移除服务的可执行实现、专属依赖和资源。旧迁移、迁移测试、共享协议及历史文档的合法命中逐项注明，不用全仓关键词数量代替验收。

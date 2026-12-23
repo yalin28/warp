@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
-use ai::project_context::model::ProjectContextModel;
+use codebase_context::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use codebase_context::project_context::model::ProjectContextModel;
 use enum_iterator::Sequence;
 use lsp::supported_servers::LSPServerType;
 #[cfg(not(target_family = "wasm"))]

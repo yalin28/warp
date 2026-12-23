@@ -12,8 +12,11 @@ pub(crate) mod diff_types;
 pub(crate) mod handoff;
 
 pub(crate) mod local_agent_task_sync_model;
+#[cfg(feature = "agent_events")]
 pub(crate) mod orchestration_child_tracker;
+#[cfg(feature = "agent_events")]
 pub(crate) mod orchestration_event_streamer;
+#[cfg(feature = "agent_events")]
 pub(crate) mod orchestration_events;
 pub(crate) mod orchestration_topology;
 mod passive_suggestions;

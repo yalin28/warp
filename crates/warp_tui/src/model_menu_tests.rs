@@ -1,4 +1,4 @@
-use ai::LLMProvider;
+use agent_history::LLMProvider;
 use ai::api_keys::ApiKeyManager;
 use warp::tui_export::{UserWorkspaces, register_tui_session_view_test_singletons};
 use warp_core::features::FeatureFlag;

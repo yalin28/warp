@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ai::agent::action::{
+use agent_history::agent::action::{
     CommentSide, InsertReviewComment, InsertedCommentLine, InsertedCommentLocation,
 };
-use ai::agent::action_result::InsertReviewCommentsResult;
+use agent_history::agent::action_result::InsertReviewCommentsResult;
 use warp::tui_export::{
     AIActionStatus, AIAgentAction, AIAgentActionId, AIAgentActionResult, AIAgentActionResultType,
     AIAgentActionType, Appearance, TaskId,

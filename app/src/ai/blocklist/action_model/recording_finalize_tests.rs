@@ -1,4 +1,4 @@
-use ai::agent::action_result::StopRecordingResult;
+use agent_history::agent::action_result::StopRecordingResult;
 use computer_use::RecordingHandle;
 use instant::Instant;
 use warpui::{App, SingletonEntity};

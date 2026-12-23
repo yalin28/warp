@@ -6,6 +6,7 @@ use iso8601_duration::Duration as Iso8601Duration;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::SessionId;
 use url::Url;
+use warp_cli::agent::Harness;
 use warp_core::ui::theme::WarpTheme;
 use warp_errors::report_error;
 use warpui::color::ColorU;
@@ -285,6 +286,14 @@ pub struct AttachmentInput {
 }
 
 impl AmbientAgentTask {
+    pub(crate) fn agent_task_harness(&self) -> Option<Harness> {
+        self.agent_config_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.harness.as_ref())
+            .map(|config| config.harness_type)
+            .filter(|harness| *harness != Harness::Unknown)
+    }
+
     pub fn run_id(&self) -> AmbientAgentTaskId {
         self.task_id
     }

@@ -1,5 +1,7 @@
-use ai::agent::action::{RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest};
-use ai::agent::action_result::{
+use agent_history::agent::action::{
+    RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
+};
+use agent_history::agent::action_result::{
     RunAgentsAgentOutcome, RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode,
     RunAgentsResult,
 };

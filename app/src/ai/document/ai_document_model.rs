@@ -5,11 +5,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
-use ai::diff_validation::DiffDelta;
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use agent_history::agent::orchestration_config::{OrchestrationConfig, OrchestrationConfigStatus};
+use agent_history::diff_validation::DiffDelta;
+use agent_history::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
 // TODO(vorporeal): Remove this re-export at some point.
-pub use ai::document::{AIDocumentId, AIDocumentVersion};
+pub use agent_history::document::{AIDocumentId, AIDocumentVersion};
 use chrono::{DateTime, Local, Utc};
 use itertools::Itertools;
 use uuid::Uuid;

@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ai::agent::action_result::{
+use agent_history::agent::action_result::{
     AskUserQuestionResult, InsertReviewCommentsResult, RequestCommandOutputResult, RunAgentsResult,
     SearchCodebaseFailureReason, SearchCodebaseResult,
 };
@@ -367,6 +367,7 @@ impl BlocklistAIActionExecutor {
     /// Returns the action_id of any running WaitForEvents action for the
     /// given conversation. There is at most one (wait_for_events is
     /// documented as exclusive within a turn).
+    #[cfg(feature = "agent_events")]
     pub(super) fn find_running_wait_for_events(
         &self,
         conversation_id: AIConversationId,
@@ -1032,7 +1033,7 @@ pub enum BlocklistAIActionExecutorEvent {
     InsertCodeReviewComments {
         action_id: AIAgentActionId,
         repo_path: PathBuf,
-        comments: Vec<ai::agent::action::InsertReviewComment>,
+        comments: Vec<agent_history::agent::action::InsertReviewComment>,
         base_branch: Option<String>,
     },
 }

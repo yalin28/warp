@@ -132,14 +132,6 @@ pub mod settings_view;
 pub mod tab_configs;
 pub mod terminal;
 pub mod themes;
-use ::ai::index::DEFAULT_SYNC_REQUESTS_PER_MIN;
-#[cfg(feature = "local_fs")]
-use ::ai::index::full_source_code_embedding::SnapshotStorage;
-use ::ai::index::full_source_code_embedding::SyncTask;
-use ::ai::index::full_source_code_embedding::manager::{
-    CodebaseIndexManager, CodebaseIndexManagerConfig,
-};
-use ::ai::project_context::model::ProjectContextModel;
 pub use ai::agent::todos::AIAgentTodoList;
 pub use ai::agent::{AIAgentActionResultType, FileEdit, TodoOperation};
 use ai::agent_conversations_model::AgentConversationsModel;
@@ -153,6 +145,14 @@ use auth::auth_state::{AuthState, AuthStateProvider};
 use code::opened_files::OpenedFilesModel;
 use code_review::GlobalCodeReviewModel;
 use code_review::git_repo_model::GitRepoModels;
+use codebase_context::index::DEFAULT_SYNC_REQUESTS_PER_MIN;
+#[cfg(feature = "local_fs")]
+use codebase_context::index::full_source_code_embedding::SnapshotStorage;
+use codebase_context::index::full_source_code_embedding::SyncTask;
+use codebase_context::index::full_source_code_embedding::manager::{
+    CodebaseIndexManager, CodebaseIndexManagerConfig,
+};
+use codebase_context::project_context::model::ProjectContextModel;
 use quit_warning::UnsavedStateSummary;
 #[cfg(feature = "local_fs")]
 use repo_metadata::{
@@ -245,7 +245,7 @@ use crate::ai::mcp::{MCPGalleryManager, TemplatableMCPServerManager};
 use crate::ai::outline::RepoOutlines;
 use crate::ai::restored_conversations::RestoredAgentConversations;
 use crate::ai::skills::SkillManager;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), any(feature = "ai_providers", test)))]
 use crate::ai::tui_api_keys::TuiApiKeyRefresher;
 use crate::antivirus::AntivirusInfo;
 use crate::app_state::AppState;
@@ -405,6 +405,7 @@ enum TuiEntryPoint {
 
 enum AuthInitialization {
     Local,
+    #[cfg(feature = "firebase_auth")]
     Persisted,
     PendingApiKey(String),
 }
@@ -441,7 +442,10 @@ impl LaunchMode {
         }
         match self.api_key() {
             Some(api_key) => AuthInitialization::PendingApiKey(api_key),
+            #[cfg(feature = "firebase_auth")]
             None => AuthInitialization::Persisted,
+            #[cfg(not(feature = "firebase_auth"))]
+            None => AuthInitialization::Local,
         }
     }
 
@@ -1417,6 +1421,7 @@ pub(crate) fn initialize_app(
 
     let (auth_state, pending_api_key) = match launch_mode.auth_initialization() {
         AuthInitialization::Local => (AuthState::new_local(), None),
+        #[cfg(feature = "firebase_auth")]
         AuthInitialization::Persisted => (AuthState::initialize(ctx), None),
         AuthInitialization::PendingApiKey(api_key) => (
             AuthState::initialize_for_credential_validation(ctx),
@@ -1655,6 +1660,7 @@ pub(crate) fn initialize_app(
     });
 
     if !warp_lite::is_active() {
+        #[cfg(any(feature = "ai_providers", test))]
         // Initialize ApiKeyManager after UserWorkspaces so it can subscribe to workspace/settings changes
         ctx.add_singleton_model(|ctx| {
             #[cfg_attr(target_family = "wasm", allow(unused_mut))]
@@ -1706,6 +1712,7 @@ pub(crate) fn initialize_app(
                 });
             }
         });
+        #[cfg(any(feature = "ai_providers", test))]
         ctx.subscribe_to_model(
             &::ai::api_keys::ApiKeyManager::handle(ctx),
             |_, event, ctx| {
@@ -1887,7 +1894,7 @@ pub(crate) fn initialize_app(
         // watching so it gates descent on the very first registration.
         DirectoryWatcher::handle(ctx).update(ctx, |watcher, _| {
             watcher.register_force_included_paths(
-                ::ai::skills::SKILL_PROVIDER_DEFINITIONS
+                agent_history::skills::SKILL_PROVIDER_DEFINITIONS
                     .iter()
                     .map(|provider| provider.skills_path.clone()),
             );
@@ -1910,13 +1917,13 @@ pub(crate) fn initialize_app(
                 RepoMetadataModel::new(ctx)
             };
             model.register_force_included_paths(
-                ::ai::skills::SKILL_PROVIDER_DEFINITIONS
+                agent_history::skills::SKILL_PROVIDER_DEFINITIONS
                     .iter()
                     .map(|provider| provider.skills_path.clone()),
                 ctx,
             );
             model.set_project_skill_provider_paths(
-                ::ai::skills::SKILL_PROVIDER_DEFINITIONS
+                agent_history::skills::SKILL_PROVIDER_DEFINITIONS
                     .iter()
                     .map(|provider| provider.skills_path.clone()),
                 ctx,
@@ -2117,12 +2124,14 @@ pub(crate) fn initialize_app(
         // ActiveAgentViewsModel is used to track active agent conversations and notify listeners when they change.
         ctx.add_singleton_model(|_| ActiveAgentViewsModel::new());
         ctx.add_singleton_model(BlocklistAIPermissions::new);
+        #[cfg(feature = "agent_events")]
         ctx.add_singleton_model(
             ai::blocklist::orchestration_events::OrchestrationEventService::new,
         );
         ctx.add_singleton_model(
             ai::blocklist::local_agent_task_sync_model::LocalAgentTaskSyncModel::new,
         );
+        #[cfg(feature = "agent_events")]
         ctx.add_singleton_model(
             ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer::new,
         );

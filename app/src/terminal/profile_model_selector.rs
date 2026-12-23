@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use indexmap::IndexMap;
 use instant::{Duration, Instant};
@@ -486,6 +487,7 @@ impl ProfileModelSelector {
             me.handle_appearance_change(ctx);
         });
 
+        #[cfg(any(feature = "ai_providers", test))]
         if !crate::warp_lite::is_active() {
             // Refresh model menu when BYO API keys update so the key icons reflect the latest state.
             ctx.subscribe_to_model(

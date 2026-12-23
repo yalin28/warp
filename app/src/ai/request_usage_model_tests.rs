@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use ai::LLMProvider;
+use agent_history::LLMProvider;
 use ai::api_keys::{ApiKeyManager, AwsCredentials, AwsCredentialsState, GrokTokens};
 use chrono::Duration;
 use warp_core::features::FeatureFlag;

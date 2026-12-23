@@ -1,3 +1,4 @@
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::ApiKeyManager;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
 use warp_core::ui::appearance::Appearance;
@@ -100,6 +101,7 @@ impl PromptAlertView {
             ctx.notify();
         });
 
+        #[cfg(any(feature = "ai_providers", test))]
         if !crate::warp_lite::is_active() {
             ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |me, _, _, ctx| {
                 me.state = Self::determine_state(ctx);

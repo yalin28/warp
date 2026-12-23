@@ -9,12 +9,12 @@ use std::path::{Component, Path};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ai::agent::action::{
+use agent_history::agent::action::{
     RequestComputerUseRequest, SuggestPromptRequest, UploadArtifactRequest, UseComputerRequest,
 };
-use ai::agent::document_action_presentation::DocumentActionPresentation;
-use ai::agent::file_locations::group_file_contexts_for_display;
-use ai::skills::{ParsedSkill, SkillReference};
+use agent_history::agent::document_action_presentation::DocumentActionPresentation;
+use agent_history::agent::file_locations::group_file_contexts_for_display;
+use agent_history::skills::{ParsedSkill, SkillReference};
 use indexmap::IndexMap;
 use itertools::Itertools;
 use markdown_parser::{FormattedText, FormattedTextFragment, FormattedTextLine};
@@ -1451,7 +1451,7 @@ fn render_read_files_partial(
     file_names: impl IntoIterator<Item = impl AsRef<str>>,
     failed_files: &[ReadFilesFailedFile],
     app: &AppContext,
-    parsed_skill: Option<&ai::skills::ParsedSkill>,
+    parsed_skill: Option<&agent_history::skills::ParsedSkill>,
     action_index: usize,
 ) -> Box<dyn Element> {
     let appearance = Appearance::as_ref(app);
@@ -1537,7 +1537,7 @@ fn render_read_files(
     id: &AIAgentActionId,
     file_names: impl IntoIterator<Item = impl AsRef<str>>,
     app: &AppContext,
-    parsed_skill: Option<&ai::skills::ParsedSkill>,
+    parsed_skill: Option<&agent_history::skills::ParsedSkill>,
     action_index: usize,
     failed_files: &[ReadFilesFailedFile],
 ) -> Box<dyn Element> {
@@ -1655,7 +1655,7 @@ fn render_read_files(
 fn parsed_skill_for_common_locations(
     file_locations: impl IntoIterator<Item = LocalOrRemotePath>,
     app: &AppContext,
-) -> Option<&ai::skills::ParsedSkill> {
+) -> Option<&agent_history::skills::ParsedSkill> {
     let skill_paths = file_locations
         .into_iter()
         .map(|location| skill_path_from_location(&location))

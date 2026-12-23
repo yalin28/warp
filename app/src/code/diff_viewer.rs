@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use ai::diff_validation::DiffType;
+use agent_history::diff_validation::DiffType;
 use warp_editor::render::element::VerticalExpansionBehavior;
 use warpui::elements::ScrollbarWidth;
 use warpui::elements::new_scrollable::ScrollableAppearance;

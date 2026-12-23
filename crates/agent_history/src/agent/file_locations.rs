@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use ai_types::locations::CodeContextLocation;
 use itertools::Itertools as _;
 use warp_terminal::shell::ShellLaunchData;
 
 use crate::agent::action_result::FileContext;
-use crate::index::locations::CodeContextLocation;
 use crate::paths::shell_native_absolute_path;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -8,7 +8,9 @@ use warpui::{App, SingletonEntity};
 use super::{AuthManager, AuthManagerEvent};
 use crate::ServerApiProvider;
 use crate::auth::credentials::{Credentials, LoginToken};
-use crate::auth::user::{FirebaseAuthTokens, TEST_USER_UID, User};
+#[cfg(feature = "firebase_auth")]
+use crate::auth::user::FirebaseAuthTokens;
+use crate::auth::user::{TEST_USER_UID, User};
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::server::server_api::auth::{MockAuthClient, UserAuthenticationError};
 
@@ -74,14 +76,13 @@ fn validated_api_key_is_promoted_with_its_user() {
         auth_state.set_user(None);
         auth_state.set_credentials(None);
 
-        AuthManager::handle(&app).update(&mut app, |auth_manager, ctx| {
+        AuthManager::handle(&app).update(&mut app, |auth_manager, _| {
             auth_manager.complete_authentication(
                 User::test(),
                 Credentials::ApiKey {
                     key: "wk-validated-key".to_owned(),
                     owner_type: None,
                 },
-                ctx,
             );
         });
 
@@ -96,6 +97,7 @@ fn validated_api_key_is_promoted_with_its_user() {
 // `write_to_secure_storage` were ever called, it would panic trying to look up the unregistered
 // singleton, causing the test to fail.
 
+#[cfg(feature = "firebase_auth")]
 #[test]
 fn test_persist_skips_when_refresh_token_is_empty() {
     App::test((), |mut app| async move {
@@ -119,6 +121,7 @@ fn test_persist_skips_when_refresh_token_is_empty() {
     });
 }
 
+#[cfg(feature = "firebase_auth")]
 #[test]
 fn test_persist_skips_when_api_key_authenticated() {
     App::test((), |mut app| async move {

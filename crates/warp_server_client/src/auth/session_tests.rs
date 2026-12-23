@@ -13,10 +13,14 @@ fn session_with_state(
 ) -> (AuthSession, async_channel::Receiver<super::AuthEvent>) {
     let (event_sender, event_receiver) = async_channel::unbounded();
     let session = AuthSession::new(
+        #[cfg(feature = "firebase_auth")]
         Arc::new(http_client::Client::new()),
         auth_state,
+        #[cfg(feature = "firebase_auth")]
         event_sender,
     );
+    #[cfg(not(feature = "firebase_auth"))]
+    drop(event_sender);
     (session, event_receiver)
 }
 
@@ -33,6 +37,7 @@ fn bearer_credentials_are_returned_without_session_refresh_events() {
     assert!(event_receiver.try_recv().is_err());
 }
 
+#[cfg(feature = "firebase_auth")]
 #[test]
 fn unexpired_firebase_credentials_return_cached_token_without_refresh_events() {
     let auth_state = Arc::new(AuthState::new_logged_out_for_test());
@@ -63,5 +68,39 @@ fn api_key_exchange_defers_owner_type_until_user_properties_are_fetched() {
             key,
             owner_type: None
         } if key == "api-key"
+    ));
+}
+
+#[cfg(not(feature = "firebase_auth"))]
+#[test]
+fn offline_session_rejects_cached_firebase_credentials() {
+    let auth_state = Arc::new(AuthState::new_logged_out_for_test());
+    auth_state.set_credentials(Some(Credentials::Firebase(FirebaseAuthTokens {
+        id_token: "cached-token".into(),
+        refresh_token: "refresh-token".into(),
+        expiration_time: chrono::DateTime::<Utc>::MAX_UTC.fixed_offset(),
+    })));
+    let (session, _) = session_with_state(auth_state);
+
+    assert!(!session.allowed_to_refresh_token());
+    let error = block_on(session.get_or_refresh_access_token()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Firebase authentication is unavailable in this build"
+    );
+}
+
+#[cfg(not(feature = "firebase_auth"))]
+#[test]
+fn offline_session_rejects_firebase_login() {
+    use warp_server_auth::credentials::FirebaseToken;
+
+    let (session, _) = session_with_state(Arc::new(AuthState::new_logged_out_for_test()));
+    let login = LoginToken::Firebase(FirebaseToken::Custom("custom-token".into()));
+
+    let error = block_on(session.exchange_credentials(login)).unwrap_err();
+    assert!(matches!(
+        error,
+        super::UserAuthenticationError::Unexpected(_)
     ));
 }

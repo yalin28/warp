@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use ai::LLMProvider;
+use agent_history::LLMProvider;
 use warpui::App;
 
 use super::*;

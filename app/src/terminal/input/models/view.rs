@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent};
 use pathfinder_color::ColorU;
 use warp_core::ui::appearance::Appearance;
@@ -308,6 +309,7 @@ impl InlineModelSelectorView {
                 _ => (),
             },
         );
+        #[cfg(any(feature = "ai_providers", test))]
         if !crate::warp_lite::is_active() {
             ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |me, _, event, ctx| {
                 if !matches!(event, ApiKeyManagerEvent::KeysUpdated) {

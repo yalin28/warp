@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::project_context::model::{
+use codebase_context::project_context::model::{
     ProjectContextModel, ProjectContextModelEvent, ProjectRulesResult,
 };
 use warp::settings::{TuiZeroStateSettings, TuiZeroStateSettingsChangedEvent};

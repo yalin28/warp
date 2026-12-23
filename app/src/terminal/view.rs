@@ -11,7 +11,7 @@ pub(crate) mod queued_prompts_panel;
 #[cfg(test)]
 #[path = "view/queued_prompts_tests.rs"]
 mod queued_prompts_tests;
-use ai::agent::action::InsertReviewComment;
+use agent_history::agent::action::InsertReviewComment;
 pub use load_ai_conversation::ConversationRestorationInNewPaneType;
 // TODO(advait): if we align on prompt suggestions banner in Input, move code out of inline_banner mod.
 pub(crate) mod init_environment;
@@ -64,12 +64,15 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub use action::TerminalAction;
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
-use ai::index::full_source_code_embedding::manager::{BuildSource, CodebaseIndexManager};
 use async_channel::{Receiver, Sender};
 use base64::Engine as _;
 use bookmarks::render_floating_block_snapshot;
 use chrono::{DateTime, Local, NaiveDateTime};
+use codebase_context::index::full_source_code_embedding::manager::{
+    BuildSource, CodebaseIndexManager,
+};
 use command_corrections::rules::generic::history::History as CommandCorrectionsHistoryRule;
 use command_corrections::rules::{Rule, RuleId as CommandCorrectionsRuleId};
 use command_corrections::{Command, Correction, HistoryItem, SessionMetadata, correct_command};
@@ -255,6 +258,7 @@ use crate::ai::blocklist::{
 use crate::ai::conversation_utils;
 use crate::ai::document::ai_document_model::{AIDocumentId, AIDocumentModel, AIDocumentVersion};
 use crate::ai::get_relevant_files::controller::GetRelevantFilesController;
+#[cfg(any(feature = "ai_providers", test))]
 use crate::ai::llms::{LLMId, LLMModelHost, LLMPreferences};
 use crate::ai::loading::shimmering_warp_loading_text;
 #[cfg(feature = "local_fs")]
@@ -4932,6 +4936,7 @@ impl TerminalView {
         event: &BlocklistAIControllerEvent,
         ctx: &mut ViewContext<Self>,
     ) {
+        #[cfg(any(feature = "ai_providers", test))]
         if let BlocklistAIControllerEvent::SentRequest { model_id, .. } = event {
             self.maybe_insert_aws_bedrock_login_banner(model_id, ctx);
         }
@@ -9814,6 +9819,7 @@ impl TerminalView {
     /// isn't already using it. If so, inserts a banner prompting the user to log in.
     ///
     /// The banner is shown when the user could be using AWS Bedrock to save on warp AI spend, but isn't.
+    #[cfg(any(feature = "ai_providers", test))]
     fn maybe_insert_aws_bedrock_login_banner(
         &mut self,
         model_id: &LLMId,
@@ -20946,7 +20952,7 @@ impl TerminalView {
         agent_names: Vec<String>,
         ctx: &mut ViewContext<Self>,
     ) -> ViewHandle<AIBlock> {
-        use ai::agent::action::{
+        use agent_history::agent::action::{
             RunAgentsAgentRunConfig, RunAgentsExecutionMode, RunAgentsRequest,
         };
 
@@ -25245,7 +25251,7 @@ impl TypedActionView for TerminalView {
             OpenEditSkillPane { skill_reference } => {
                 #[cfg(feature = "local_fs")]
                 {
-                    use ai::skills::SkillReference;
+                    use agent_history::skills::SkillReference;
 
                     match skill_reference {
                         SkillReference::Path(path) => {

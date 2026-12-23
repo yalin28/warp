@@ -3,7 +3,7 @@ mod data_source;
 mod search_item;
 mod view;
 
-use ai::document::AIDocumentId;
+use agent_history::document::AIDocumentId;
 pub use view::{InlinePlanMenuEvent, InlinePlanMenuView};
 use warpui::keymap::Keystroke;
 

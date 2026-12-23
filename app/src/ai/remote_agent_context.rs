@@ -1,7 +1,7 @@
-use ::ai::project_context::model::{ProjectContextModel, ProjectRule};
-use ::ai::skills::{
+use agent_history::skills::{
     ParsedSkill, SkillProvider, SkillScope, get_provider_for_path, parse_skill_content_at_location,
 };
+use codebase_context::project_context::model::{ProjectContextModel, ProjectRule};
 use remote_server::manager::{RemoteServerManager, RemoteServerManagerEvent};
 use remote_server::proto::{
     RemoteAgentContextSnapshot, RemoteContextFileProto, RemoteSkillProto, remote_skill_proto,

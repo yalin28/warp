@@ -717,7 +717,7 @@ impl OrchestrationEventStreamer {
         };
         let name = task.display_name().to_string();
         let fallback_title = task.title.trim().to_string();
-        let harness = agent_task_harness(&task);
+        let harness = task.agent_task_harness();
         let task_id = task.task_id;
         log::info!(
             "[orch-drain] creating remote-child placeholder for \
@@ -1687,7 +1687,7 @@ impl OrchestrationEventStreamer {
                     }
                 };
                 if let Some(stream) = me.streams.get_mut(&conversation_id) {
-                    stream.harness = agent_task_harness(&task).or(stream.harness);
+                    stream.harness = task.agent_task_harness().or(stream.harness);
                     stream.event_cursor =
                         local_cursor.max(task.last_event_sequence.unwrap_or(0));
                 }
@@ -1961,7 +1961,7 @@ impl OrchestrationEventStreamer {
 
                     // Reset the retry counter on success.
                     stream.restore_fetch_failures = 0;
-                    stream.harness = agent_task_harness(&task).or(stream.harness);
+                    stream.harness = task.agent_task_harness().or(stream.harness);
                 }
                 // Install server-reported children (which may be absent from
                 // local history) and merge the server cursor against the
@@ -2532,16 +2532,6 @@ fn agent_event_filters_equivalent(a: &AgentEventFilter, b: &AgentEventFilter) ->
         ) => a_run == b_run && a_self == b_self,
         _ => false,
     }
-}
-
-pub(crate) fn agent_task_harness(
-    task: &crate::ai::ambient_agents::task::AmbientAgentTask,
-) -> Option<Harness> {
-    task.agent_config_snapshot
-        .as_ref()
-        .and_then(|snapshot| snapshot.harness.as_ref())
-        .map(|config| config.harness_type)
-        .filter(|harness| *harness != Harness::Unknown)
 }
 
 fn parse_occurred_at(s: &str) -> prost_types::Timestamp {

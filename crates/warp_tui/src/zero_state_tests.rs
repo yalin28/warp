@@ -427,7 +427,7 @@ fn zero_state_path_header_not_truncated_at_wide_terminal() {
             // when no rules are indexed; with the sandbox HOME=/root the path is
             // returned unchanged.
             let header_text = {
-                use ai::project_context::model::ProjectContextModel;
+                use codebase_context::project_context::model::ProjectContextModel;
                 use warp_util::local_or_remote_path::LocalOrRemotePath;
                 let cwd_path = LocalOrRemotePath::Local(PathBuf::from(long_cwd));
                 let rules =
@@ -533,7 +533,7 @@ fn zero_state_path_header_wraps_without_losing_content_at_narrow_terminal() {
             // Derive expected wrapped rows from header_text (the abbreviated path),
             // not from long_cwd -- so the assertion is correct even if $HOME changes.
             let header_text = {
-                use ai::project_context::model::ProjectContextModel;
+                use codebase_context::project_context::model::ProjectContextModel;
                 use warp_util::local_or_remote_path::LocalOrRemotePath;
                 let cwd_path = LocalOrRemotePath::Local(PathBuf::from(long_cwd));
                 let rules =

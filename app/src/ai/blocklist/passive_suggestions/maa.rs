@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use ai::agent::action::{AIAgentActionType, FileEdit};
-use ai::diff_validation::ParsedDiff;
+use agent_history::agent::action::{AIAgentActionType, FileEdit};
+use agent_history::diff_validation::ParsedDiff;
 use chrono::{DateTime, Utc};
 use parking_lot::FairMutex;
 use warp_core::features::FeatureFlag;
@@ -41,7 +41,7 @@ cfg_if::cfg_if! {
         use warp_terminal::shell::ShellLaunchData;
         use crate::util::link_detection::{detect_file_paths, DetectedLinkType};
         use crate::util::openable_file_type::is_binary_file;
-        use ai::agent::FileLocations;
+        use agent_history::agent::FileLocations;
         use warpui::AppContext;
         use warpui::r#async::FutureExt as AsyncFutureExt;
         use itertools::Itertools;
@@ -292,7 +292,7 @@ impl PassiveSuggestionsModel {
                                 )
                                 .await
                             },
-                            move |me: &mut Self, applied_diffs: Result<Vec<ai::diff_validation::AIRequestedCodeDiff>, _>, ctx: &mut ModelContext<Self>| {
+                            move |me: &mut Self, applied_diffs: Result<Vec<agent_history::diff_validation::AIRequestedCodeDiff>, _>, ctx: &mut ModelContext<Self>| {
                                 let Ok(applied_diffs) = applied_diffs else {
                                     log::warn!("[passive-code-diff] apply_edits failed");
                                     return;
@@ -311,7 +311,7 @@ impl PassiveSuggestionsModel {
 
                                 let diffs: Vec<FileDiff> = applied_diffs
                                     .into_iter()
-                                    .map(|diff: ai::diff_validation::AIRequestedCodeDiff| {
+                                    .map(|diff: agent_history::diff_validation::AIRequestedCodeDiff| {
                                         let path = host_native_absolute_path(
                                             diff.file_name.as_str(),
                                             &shell,
@@ -637,7 +637,7 @@ enum ExtractedSuggestion {
 async fn extract_suggestion_from_stream(
     stream_result: Result<
         crate::ai::agent::api::ResponseStream,
-        ai::agent::convert::ConvertToAPITypeError,
+        agent_history::agent::convert::ConvertToAPITypeError,
     >,
 ) -> Option<StreamExtractionResult> {
     use futures_util::StreamExt;

@@ -2,7 +2,7 @@
 mod file_watchers;
 use std::collections::{HashMap, HashSet};
 
-use ai::skills::{
+use agent_history::skills::{
     ParsedSkill, SkillPathOrigin, SkillProvider, SkillReference, SkillScope, provider_rank,
 };
 pub use file_watchers::{SkillWatcher, SkillWatcherEvent, extract_skill_parent_directory};

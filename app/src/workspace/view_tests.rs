@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
-use ai::project_context::model::ProjectContextModel;
+use codebase_context::index::full_source_code_embedding::manager::CodebaseIndexManager;
+use codebase_context::project_context::model::ProjectContextModel;
 use pane_group::{NetworkLogPane, PaneState, SplitPaneState, TerminalPaneId};
 #[cfg(feature = "local_fs")]
 use repo_metadata::CanonicalizedPath;
@@ -138,12 +138,11 @@ pub(crate) fn initialize_app(app: &mut App) {
     // history model is in place.
     app.add_singleton_model(crate::ai::blocklist::QueuedQueryModel::new);
     app.add_singleton_model(|_| CLIAgentSessionsModel::new());
-    // The blocklist controller created during terminal bootstrap subscribes to
-    // OrchestrationEventService and OrchestrationEventStreamer unconditionally,
-    // so both singletons must be registered before bootstrap.
+    #[cfg(feature = "agent_events")]
     app.add_singleton_model(
         crate::ai::blocklist::orchestration_events::OrchestrationEventService::new,
     );
+    #[cfg(feature = "agent_events")]
     app.add_singleton_model(
         crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer::new,
     );

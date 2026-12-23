@@ -21,8 +21,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ai::agent::action::InsertReviewComment;
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use agent_history::agent::action::InsertReviewComment;
+use agent_history::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
 use base64::Engine as _;
 use chrono::Duration;
 use cli_controller::{CLISubagentController, CLISubagentEvent};
@@ -2937,13 +2937,13 @@ impl AIBlock {
         let contains_str_replace = file_edits.iter().any(|file_edit| {
             matches!(
                 file_edit,
-                FileEdit::Edit(ai::diff_validation::ParsedDiff::StrReplaceEdit { .. })
+                FileEdit::Edit(agent_history::diff_validation::ParsedDiff::StrReplaceEdit { .. })
             )
         });
         let contains_v4a = file_edits.iter().any(|file_edit| {
             matches!(
                 file_edit,
-                FileEdit::Edit(ai::diff_validation::ParsedDiff::V4AEdit { .. })
+                FileEdit::Edit(agent_history::diff_validation::ParsedDiff::V4AEdit { .. })
             )
         });
         let edit_format_kind = match (contains_str_replace, contains_v4a) {

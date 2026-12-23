@@ -6,7 +6,6 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Once};
 use std::{fs, thread};
 
-use ai::project_context::model::ProjectRulePath;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
 use cloud_object_models::folder::persistence as folder_persistence;
@@ -25,6 +24,7 @@ use cloud_object_persistence::{
     update_object_after_server_creation, update_object_metadata,
     upsert_generic_string_objects as upsert_generic_string_object_rows,
 };
+use codebase_context::project_context::model::ProjectRulePath;
 use diesel::connection::{DefaultLoadingMode, SimpleConnection};
 use diesel::dsl::sql;
 use diesel::result::Error;
@@ -1569,7 +1569,7 @@ fn decode_path(bytes: Vec<u8>) -> PathBuf {
 
 fn save_codebase_index_metadata(
     conn: &mut SqliteConnection,
-    index_metadata: ai::workspace::WorkspaceMetadata,
+    index_metadata: codebase_context::workspace::WorkspaceMetadata,
 ) -> Result<()> {
     use schema::workspace_metadata::dsl::*;
 
@@ -1587,12 +1587,15 @@ fn save_codebase_index_metadata(
 
 fn get_all_codebase_index_metadata(
     conn: &mut SqliteConnection,
-) -> Result<Vec<ai::workspace::WorkspaceMetadata>, diesel::result::Error> {
+) -> Result<Vec<codebase_context::workspace::WorkspaceMetadata>, diesel::result::Error> {
     use schema::workspace_metadata::dsl::*;
 
     Ok(workspace_metadata
         .load_iter::<WorkspaceMetadataModel, DefaultLoadingMode>(conn)?
-        .filter_map(|item| item.ok().map(ai::workspace::WorkspaceMetadata::from))
+        .filter_map(|item| {
+            item.ok()
+                .map(codebase_context::workspace::WorkspaceMetadata::from)
+        })
         .collect_vec())
 }
 

@@ -1,11 +1,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(feature = "firebase_auth")]
 use anyhow::anyhow;
 use chrono::{DateTime, Duration, Utc};
 use parking_lot::RwLock;
 use uuid::Uuid;
 use warp_core::channel::{Channel, ChannelState};
+#[cfg(feature = "firebase_auth")]
 use warp_errors::report_error;
 use warp_graphql::object_permissions::OwnerType;
 use warpui_core::{AppContext, Entity, SingletonEntity};
@@ -13,16 +15,18 @@ use warpui_core::{AppContext, Entity, SingletonEntity};
 use super::UserUid;
 use super::anonymous_id::get_or_create_anonymous_id;
 use super::credentials::Credentials;
+#[cfg(feature = "firebase_auth")]
+use super::user::FirebaseAuthTokens;
 #[cfg(any(not(target_family = "wasm"), test, feature = "test-util"))]
 use super::user::UserMetadata;
+#[cfg(feature = "firebase_auth")]
 use super::user::persistence::PersistedUser;
-use super::user::{
-    AnonymousUserType, FirebaseAuthTokens, PersonalObjectLimits, PrincipalType, User,
-};
+use super::user::{AnonymousUserType, PersonalObjectLimits, PrincipalType, User};
 
 const ANONYMOUS_USER_NOTIFICATION_BLOCK_TIMER: Duration = Duration::days(7);
 
 /// Describes what persistence action to take based on the current auth state.
+#[cfg(feature = "firebase_auth")]
 pub enum PersistAction {
     /// The user has Firebase credentials and should be persisted to secure storage.
     Persist(Box<PersistedUser>),
@@ -121,6 +125,7 @@ impl AuthState {
     /// 2. WARP_USER_SECRET environment variable
     /// 3. Persisted user from secure storage
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    #[cfg(feature = "firebase_auth")]
     pub fn initialize(ctx: &AppContext) -> Self {
         let state = Self::new(ctx);
 
@@ -197,6 +202,7 @@ impl AuthState {
     }
 
     /// Determines the appropriate persistence action based on the current auth state.
+    #[cfg(feature = "firebase_auth")]
     pub fn persist_action(&self) -> PersistAction {
         let user = self.user.read().clone();
         let credentials = self.credentials.read().clone();
@@ -237,6 +243,7 @@ impl AuthState {
     }
 
     /// Applies a deserialized PersistedUser, splitting it into User and Credentials.
+    #[cfg(feature = "firebase_auth")]
     fn apply_persisted_user(&self, persisted: PersistedUser) {
         let user = User {
             is_onboarded: persisted.is_onboarded,
@@ -337,6 +344,7 @@ impl AuthState {
 
     /// Updates the Firebase auth tokens within the current credentials.
     /// Reports an error if the current credentials are not Firebase.
+    #[cfg(feature = "firebase_auth")]
     pub fn update_firebase_tokens(&self, new_auth_tokens: FirebaseAuthTokens) {
         let mut write_lock = self.credentials.write();
         if let Some(Credentials::Firebase(tokens)) = write_lock.as_mut() {
@@ -570,6 +578,7 @@ impl AuthState {
 }
 
 // Adapter for the [`warp_managed_secrets`] crate, which needs to access the current user.
+#[cfg(feature = "managed_secrets")]
 impl warp_managed_secrets::ActorProvider for AuthState {
     fn actor_uid(&self) -> Option<String> {
         self.user_id().map(|uid| uid.as_string())

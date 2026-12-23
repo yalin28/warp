@@ -15,12 +15,15 @@ use warpui::App;
 
 use super::*;
 use crate::ai::blocklist::QueuedQueryModel;
+#[cfg(feature = "agent_events")]
 use crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer;
 use crate::pane_group::PaneConfigurationEvent;
 // Bring the `TerminalManager` trait into scope (named under a different alias
 // since the local `TerminalManager` struct shadows it) so the trait method
 // `on_view_detached` is callable on the struct.
+#[cfg(feature = "agent_events")]
 use crate::terminal::TerminalManager as _;
+#[cfg(feature = "agent_events")]
 use crate::terminal::model::session::Sessions;
 use crate::test_util::add_window_with_terminal;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
@@ -28,12 +31,15 @@ use crate::workspace::ToastStack;
 
 /// Stub UUID used for the orchestrator's `AmbientAgentTaskId`; opaque to
 /// the manager.
+#[cfg(feature = "agent_events")]
 const PARENT_TASK_ID: &str = "11111111-1111-1111-1111-111111111111";
 
+#[cfg(feature = "agent_events")]
 fn task_id(s: &str) -> AmbientAgentTaskId {
     s.parse().expect("hardcoded task id parses")
 }
 
+#[cfg(feature = "agent_events")]
 /// Constructs a viewer `TerminalManager` whose `orchestration_viewer_model`
 /// slot is populated with a real OVM registered against the
 /// [`OrchestrationEventStreamer`]. The returned `parent_task_id` is the one
@@ -134,6 +140,8 @@ fn command_execution_request_failed_clears_queued_command_in_flight() {
         });
     });
 }
+
+#[cfg(feature = "agent_events")]
 #[test]
 fn on_view_detached_closed_clears_orchestration_viewer_model_slot() {
     // Regression: closing a viewer pane must drop the OVM and release its
@@ -174,6 +182,7 @@ fn on_view_detached_closed_clears_orchestration_viewer_model_slot() {
     });
 }
 
+#[cfg(feature = "agent_events")]
 #[test]
 fn on_view_detached_hidden_for_close_keeps_orchestration_viewer_model_alive() {
     // Negative case: HiddenForClose is part of the undo-close grace
@@ -202,6 +211,7 @@ fn on_view_detached_hidden_for_close_keeps_orchestration_viewer_model_alive() {
     });
 }
 
+#[cfg(feature = "agent_events")]
 #[test]
 fn on_view_detached_moved_keeps_orchestration_viewer_model_alive() {
     // Negative case: Moved transfers the `TerminalManager` (and its OVM)
@@ -262,6 +272,7 @@ fn handle_viewer_session_end_ignores_stale_ambient_end() {
 
         // Empty `current_network` => the ended network is stale.
         let current_network = Arc::new(FairMutex::new(None));
+        #[cfg(feature = "agent_events")]
         let orchestration_viewer_model = Arc::new(FairMutex::new(None));
 
         let mut handled = true;
@@ -271,6 +282,7 @@ fn handle_viewer_session_end_ignores_stale_ambient_end() {
                 model.clone(),
                 &current_network,
                 &ended_network,
+                #[cfg(feature = "agent_events")]
                 &orchestration_viewer_model,
                 /* is_ambient_agent */ true,
                 ctx,

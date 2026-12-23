@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use ai::skills::{
+use agent_history::skills::{
     ParsedSkill, SKILL_PROVIDER_DEFINITIONS, SkillProvider, home_skills_path,
     provider_parent_directory_for_skills_root, read_skills,
 };

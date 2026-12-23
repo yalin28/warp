@@ -1,4 +1,4 @@
-use ai::skills::SkillReference;
+use agent_history::skills::SkillReference;
 use warpui::elements::ChildView;
 use warpui::{Element, Entity, EntityId, ModelHandle, View, ViewContext, ViewHandle};
 

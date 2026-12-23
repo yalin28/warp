@@ -50,6 +50,7 @@ fn tui_api_key_requires_validation() {
     ));
 }
 
+#[cfg(feature = "firebase_auth")]
 #[test]
 fn startup_without_api_key_loads_persisted_auth() {
     let _full = FeatureFlag::WarpLite.override_enabled(false);

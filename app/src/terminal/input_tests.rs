@@ -4,8 +4,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ai::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use chrono::Local;
+use codebase_context::index::full_source_code_embedding::manager::CodebaseIndexManager;
 use fuzzy_match::FuzzyMatchResult;
 use repo_metadata::RepoMetadataModel;
 use repo_metadata::repositories::DetectedRepositories;
@@ -244,12 +244,11 @@ pub fn initialize_app(app: &mut App) {
     // history model is in place.
     app.add_singleton_model(crate::ai::blocklist::QueuedQueryModel::new);
     app.add_singleton_model(|_| CLIAgentSessionsModel::new());
-    // The blocklist controller created during terminal bootstrap subscribes to
-    // OrchestrationEventService and OrchestrationEventStreamer unconditionally,
-    // so both singletons must be registered before bootstrap.
+    #[cfg(feature = "agent_events")]
     app.add_singleton_model(
         crate::ai::blocklist::orchestration_events::OrchestrationEventService::new,
     );
+    #[cfg(feature = "agent_events")]
     app.add_singleton_model(
         crate::ai::blocklist::orchestration_event_streamer::OrchestrationEventStreamer::new,
     );

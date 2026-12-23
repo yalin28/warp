@@ -189,6 +189,7 @@ pub enum FirebaseToken {
     Custom(String),
 }
 
+#[cfg(feature = "firebase_auth")]
 impl FirebaseToken {
     /// Returns the url for trading this long lived token into an access token.
     pub fn access_token_url(&self, api_key: &str) -> String {

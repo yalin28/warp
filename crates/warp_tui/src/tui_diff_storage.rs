@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ai::agent::action_result::RequestFileEditsResult;
-use ai::diff_validation::{DiffDelta, DiffType};
+use agent_history::agent::action_result::RequestFileEditsResult;
+use agent_history::diff_validation::{DiffDelta, DiffType};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use warp::tui_export::{

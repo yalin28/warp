@@ -8,7 +8,7 @@
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::PathBuf;
 
-use ai::LLMProvider;
+use agent_history::LLMProvider;
 use ai::api_keys::ApiKeyManager;
 use anyhow::{Context, Result, anyhow};
 use clap::error::ErrorKind;

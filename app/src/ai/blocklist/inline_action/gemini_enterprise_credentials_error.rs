@@ -1,3 +1,4 @@
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::{ApiKeyManager, GeapCredentialsState};
 use warp_core::ui::Icon;
 use warpui::elements::{
@@ -44,6 +45,7 @@ impl GeminiEnterpriseCredentialsErrorView {
                     )
                 })
         });
+        #[cfg(any(feature = "ai_providers", test))]
         if !crate::warp_lite::is_active() {
             ctx.subscribe_to_model(&ApiKeyManager::handle(ctx), |view, manager, _event, ctx| {
                 if !view.refresh_requested {

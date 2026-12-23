@@ -5,11 +5,14 @@ use settings::Setting as _;
 use warp_core::features::FeatureFlag;
 use warp_errors::{report_error, report_if_error};
 use warp_server_auth::API_KEY_PREFIX;
+#[cfg(feature = "firebase_auth")]
 use warp_server_auth::user::persistence::PersistedUser;
 use warpui::{Entity, ModelContext, SingletonEntity, UpdateModel};
 
 use super::AuthStateProvider;
-use super::auth_state::{AuthState, PersistAction};
+use super::auth_state::AuthState;
+#[cfg(feature = "firebase_auth")]
+use super::auth_state::PersistAction;
 use super::credentials::{Credentials, LoginToken};
 use super::user::User;
 use super::user_properties::UserProperties;
@@ -165,7 +168,9 @@ impl AuthManager {
                     llms,
                 } = user_output.into();
 
-                self.complete_authentication(user.clone(), credentials, ctx);
+                self.complete_authentication(user.clone(), credentials);
+                #[cfg(feature = "firebase_auth")]
+                self.persist(ctx);
 
                 self.set_needs_reauth(false, ctx);
 
@@ -319,46 +324,23 @@ impl AuthManager {
                 ctx.emit(AuthManagerEvent::AuthComplete);
             }
             Err(error) => {
-                match error {
-                    UserAuthenticationError::DeniedAccessToken(_) => {
-                        self.set_needs_reauth(true, ctx);
-                    }
-                    UserAuthenticationError::UserAccountDisabled(_) => {}
-                    UserAuthenticationError::DeviceCodeRequestTimedOut { .. } => {}
-                    UserAuthenticationError::Unexpected(_) => {}
-                    UserAuthenticationError::InvalidStateParameter => {}
-                    UserAuthenticationError::MissingStateParameter => {}
+                #[cfg(feature = "firebase_auth")]
+                if let UserAuthenticationError::DeniedAccessToken(_) = &error {
+                    self.set_needs_reauth(true, ctx);
                 }
-
                 ctx.emit(AuthManagerEvent::AuthFailed(error));
             }
         }
     }
 
-    /// Sets the user and credentials in auth state and persists to secure storage.
-    /// Persistence depends on the credential type - currently, we only persist
-    /// state if authenticated via a Firebase token.
-    fn complete_authentication(
-        &self,
-        user: User,
-        credentials: Credentials,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.set_and_persist(Some(user), Some(credentials), ctx);
-    }
-    fn set_and_persist(
-        &self,
-        user: Option<User>,
-        credentials: Option<Credentials>,
-        ctx: &mut ModelContext<Self>,
-    ) {
-        self.auth_state.set_user(user);
-        self.auth_state.set_credentials(credentials);
-        self.persist(ctx);
+    fn complete_authentication(&self, user: User, credentials: Credentials) {
+        self.auth_state.set_user(Some(user));
+        self.auth_state.set_credentials(Some(credentials));
     }
 
     /// Persists (or removes) the current user and credentials to/from secure storage,
     /// based on the current auth state.
+    #[cfg(feature = "firebase_auth")]
     fn persist(&self, ctx: &mut ModelContext<Self>) {
         if FeatureFlag::WarpLite.is_enabled() {
             return;

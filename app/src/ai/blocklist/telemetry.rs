@@ -1,5 +1,5 @@
-use ai::agent::action::{RunAgentsExecutionMode, RunAgentsRequest};
-use ai::agent::action_result::{
+use agent_history::agent::action::{RunAgentsExecutionMode, RunAgentsRequest};
+use agent_history::agent::action_result::{
     RunAgentsAgentOutcomeKind, RunAgentsLaunchedExecutionMode, RunAgentsResult,
 };
 use serde::Serialize;

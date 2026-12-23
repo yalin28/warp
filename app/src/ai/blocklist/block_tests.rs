@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use ai::skills::SkillReference;
+use agent_history::skills::SkillReference;
 use settings::Setting;
 use warp_core::channel::ChannelState;
 use warp_util::local_or_remote_path::LocalOrRemotePath;

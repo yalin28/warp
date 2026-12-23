@@ -1,9 +1,9 @@
+use ai_types::AIDocumentId;
 use pathfinder_geometry::vector::Vector2F;
 use url::Url;
 
 use super::items::WarpDriveItemId;
 use super::{CloudObjectTypeAndId, DriveObjectType, DriveSortOrder};
-use crate::ai::document::ai_document_model::AIDocumentId;
 use crate::cloud_object::{CloudObjectLocation, Space};
 use crate::server::ids::{ServerId, SyncId};
 use crate::workflows::WorkflowViewMode;

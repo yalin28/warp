@@ -1,4 +1,4 @@
-use ai::skills::SkillReference;
+use agent_history::skills::SkillReference;
 use warp::appearance::Appearance;
 use warp::editor::CodeEditorModel;
 use warp::settings::{AISettings, TuiTheme, TuiThemeSettings};

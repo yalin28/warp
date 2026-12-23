@@ -1,5 +1,5 @@
 mod file_outline;
-pub mod locations;
+pub use ai_types::locations;
 pub const DEFAULT_SYNC_REQUESTS_PER_MIN: u32 = 600;
 
 #[allow(dead_code)]

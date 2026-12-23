@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ai::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
+use agent_history::document::DEFAULT_PLANNING_DOCUMENT_TITLE;
 use chrono::Local;
 #[cfg(native_mcp)]
 pub(crate) use execute::coerce_integer_args;
@@ -1068,6 +1068,7 @@ impl BlocklistAIActionModel {
     }
 
     /// Cancels any in-flight WaitForEvents action for the given conversation.
+    #[cfg(feature = "agent_events")]
     pub fn cancel_wait_for_events_for_conversation(
         &mut self,
         conversation_id: AIConversationId,
@@ -1485,7 +1486,7 @@ pub enum BlocklistAIActionEvent {
     InsertCodeReviewComments {
         action_id: AIAgentActionId,
         repo_path: PathBuf,
-        comments: Vec<ai::agent::action::InsertReviewComment>,
+        comments: Vec<agent_history::agent::action::InsertReviewComment>,
         base_branch: Option<String>,
     },
 }

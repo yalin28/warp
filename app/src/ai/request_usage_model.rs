@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::{ApiKeyManager, AwsCredentialsState};
 use anyhow::Context as _;
 #[cfg(feature = "tui")]
@@ -480,6 +481,7 @@ impl AIRequestUsageModel {
 
     /// Whether a local BYO path is usable: stored API key/endpoint/Grok when
     /// BYOK is allowed, or loaded AWS credentials for an enabled Bedrock host.
+    #[cfg(any(feature = "ai_providers", test))]
     fn has_usable_byo_inference_path(ctx: &AppContext) -> bool {
         if crate::warp_lite::is_active() {
             return false;
@@ -494,6 +496,11 @@ impl AIRequestUsageModel {
                 api_keys.aws_credentials_state(),
                 AwsCredentialsState::Loaded { .. }
             )
+    }
+
+    #[cfg(not(any(feature = "ai_providers", test)))]
+    fn has_usable_byo_inference_path(_: &AppContext) -> bool {
+        false
     }
 
     /// Prefetch fallback used only before any successful server availability decision this session.
@@ -532,8 +539,11 @@ impl AIRequestUsageModel {
 
         // If you have provided your own API key or connected a Grok
         // subscription, it doesn't matter if you are out of warp-provided requests.
+        #[cfg(any(feature = "ai_providers", test))]
         let has_byo_credentials = UserWorkspaces::as_ref(ctx).is_byo_api_key_enabled(ctx)
             && ApiKeyManager::as_ref(ctx).has_any_key();
+        #[cfg(not(any(feature = "ai_providers", test)))]
+        let has_byo_credentials = false;
 
         has_base_plan_ai_requests
             || (user_bonus_credits || workspace_and_team_bonus_credits)

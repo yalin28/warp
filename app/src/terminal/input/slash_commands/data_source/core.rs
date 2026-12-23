@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use ai::skills::SkillProvider;
+use agent_history::skills::SkillProvider;
 use fuzzy_match::FuzzyMatchResult;
 use ordered_float::OrderedFloat;
 #[cfg(not(target_family = "wasm"))]
@@ -473,7 +473,7 @@ pub trait SlashCommandDataSource {
     fn active_cli_agent_providers(
         &self,
         ctx: &AppContext,
-    ) -> Option<&'static [ai::skills::SkillProvider]> {
+    ) -> Option<&'static [agent_history::skills::SkillProvider]> {
         CLIAgentSessionsModel::for_terminal(self.terminal_view_id(), ctx)
             .filter(|s| matches!(s.input_state, CLIAgentInputState::Open { .. }))
             .map(|s| s.agent.supported_skill_providers())

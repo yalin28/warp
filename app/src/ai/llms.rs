@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
+pub use agent_history::LLMProvider;
+#[cfg(any(feature = "ai_providers", test))]
 use ai::api_keys::{ApiKeyManager, ApiKeyManagerEvent, CustomEndpoint, CustomEndpointModel};
-pub use ai::{LLMId, LLMProvider};
+pub use ai_types::LLMId;
 use anyhow::Context as _;
 use parking_lot::FairMutex;
 use serde::{Deserialize, Serialize, de};
@@ -22,19 +24,19 @@ use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces, UserWorkspac
 /// Returns `true` if BYO API key is enabled and a key exists for the provider.
 /// For xAI, a connected Grok subscription counts: its OAuth access token is
 /// sent like a BYO key (see `ApiKeyManager::api_keys_for_request`).
+#[cfg(any(feature = "ai_providers", test))]
 pub fn is_using_api_key_for_provider(provider: &LLMProvider, app: &AppContext) -> bool {
     if !UserWorkspaces::as_ref(app).is_byo_api_key_enabled(app) {
         return false;
     }
     let manager = ApiKeyManager::as_ref(app);
+    manager.keys().api_key(*provider).is_some()
+        || (*provider == LLMProvider::Xai && manager.grok_tokens().is_some())
+}
 
-    match provider {
-        LLMProvider::OpenAI => manager.keys().openai.is_some(),
-        LLMProvider::Anthropic => manager.keys().anthropic.is_some(),
-        LLMProvider::Google => manager.keys().google.is_some(),
-        LLMProvider::Xai => manager.grok_tokens().is_some(),
-        LLMProvider::Unknown => false,
-    }
+#[cfg(not(any(feature = "ai_providers", test)))]
+pub fn is_using_api_key_for_provider(_: &LLMProvider, _: &AppContext) -> bool {
+    false
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -762,6 +764,7 @@ impl LLMPreferences {
             // RequiresUpgrade models may become usable or unusable.
             // Also rebuild `custom_llms` so adds/edits/removals to the user's custom endpoints
             // immediately flow through to the model picker.
+            #[cfg(any(feature = "ai_providers", test))]
             ctx.subscribe_to_model(
                 &ApiKeyManager::handle(ctx),
                 |me, _, _event: &ApiKeyManagerEvent, ctx| {
@@ -773,12 +776,15 @@ impl LLMPreferences {
         }
 
         let base_llm_for_terminal_view = HashMap::new();
+        #[cfg(any(feature = "ai_providers", test))]
         let custom_llms = if crate::warp_lite::is_active() {
             Vec::new()
         } else {
             build_custom_llm_infos(ApiKeyManager::as_ref(ctx).keys())
         };
 
+        #[cfg(not(any(feature = "ai_providers", test)))]
+        let custom_llms = Vec::new();
         let me = Self {
             models_by_feature,
             agent_mode_models_unavailable: false,
@@ -1128,6 +1134,7 @@ impl LLMPreferences {
     /// Reads the user's current `ApiKeyManager.custom_endpoints` and replaces `custom_llms`
     /// with synthetic `LLMInfo`s. Called on every `ApiKeyManagerEvent::KeysUpdated`, so adds,
     /// edits, and removals all propagate immediately.
+    #[cfg(any(feature = "ai_providers", test))]
     fn rebuild_custom_llms(&mut self, app: &AppContext) {
         self.custom_llms = build_custom_llm_infos(ApiKeyManager::as_ref(app).keys());
     }
@@ -1748,6 +1755,7 @@ fn get_new_agent_mode_choices(
 ///
 /// Endpoints with empty URL or API key, and models with empty name or config_key, are
 /// skipped — they shouldn't surface in the picker until the user finishes configuring them.
+#[cfg(any(feature = "ai_providers", test))]
 fn build_custom_llm_infos(keys: &ai::api_keys::ApiKeys) -> Vec<LLMInfo> {
     keys.custom_endpoints
         .iter()
@@ -1762,6 +1770,7 @@ fn build_custom_llm_infos(keys: &ai::api_keys::ApiKeys) -> Vec<LLMInfo> {
         .collect()
 }
 
+#[cfg(any(feature = "ai_providers", test))]
 fn custom_llm_info_from(endpoint: &CustomEndpoint, model: &CustomEndpointModel) -> LLMInfo {
     let label = model.display_label().to_owned();
     LLMInfo {
