@@ -1,10 +1,12 @@
 use serde_json::Value;
+use settings::Setting;
 use warpui::{App, SingletonEntity};
 
 use super::Prompt;
 use crate::auth::AuthStateProvider;
 use crate::context_chips::ContextChipKind;
 use crate::context_chips::prompt::{PromptConfiguration, PromptSelection};
+use crate::features::FeatureFlag;
 use crate::settings::WarpPromptSeparator;
 use crate::terminal::session_settings::SessionSettings;
 use crate::test_util::settings::initialize_settings_for_tests;
@@ -64,6 +66,39 @@ fn test_prompt_config_after_nomalization() {
         normalized.chip_kinds(),
         vec![ContextChipKind::ShellGitBranch]
     );
+}
+
+#[test]
+fn lite_ignores_saved_pr_chip_without_changing_local_chips_or_preferences() {
+    App::test((), |mut app| async move {
+        let _lite = FeatureFlag::WarpLite.override_enabled(true);
+        initialize_app(&mut app);
+        let saved = PromptSelection::CustomChipSelection(PromptConfiguration::from_chips(
+            [
+                ContextChipKind::ShellGitBranch,
+                ContextChipKind::GithubPullRequest,
+                ContextChipKind::GitDiffStats,
+            ],
+            true,
+            WarpPromptSeparator::None,
+        ));
+        let settings = SessionSettings::handle(&app);
+        settings.update(&mut app, |settings, ctx| {
+            settings.saved_prompt.set_value(saved.clone(), ctx).unwrap();
+        });
+
+        let prompt = app.add_singleton_model(Prompt::new);
+        assert_eq!(
+            prompt.read(&app, |prompt, _| prompt.chip_kinds()),
+            [
+                ContextChipKind::ShellGitBranch,
+                ContextChipKind::GitDiffStats
+            ]
+        );
+        settings.read(&app, |settings, _| {
+            assert_eq!(settings.saved_prompt.value(), &saved);
+        });
+    });
 }
 
 #[test]

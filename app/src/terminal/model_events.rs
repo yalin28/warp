@@ -165,6 +165,7 @@ impl ModelEventDispatcher {
             Event::Handler(HandlerEvent::Precmd {
                 session_id,
                 handled_after_inband,
+                aliases,
                 env_vars,
             }) => {
                 // Update the active session to the one that corresponds to the received SessionId.
@@ -179,6 +180,11 @@ impl ModelEventDispatcher {
                     // This is similar to how we handle ModelEvent::AfterBlockCompleted in terminal_view.rs
                     if !handled_after_inband {
                         self.sessions.update(ctx, |sessions, ctx| {
+                            if let Some(aliases) = aliases
+                                && crate::warp_lite::is_active()
+                            {
+                                sessions.refresh_aliases(session_id, &aliases);
+                            }
                             sessions.set_env_vars_for_session(session_id, env_vars, ctx)
                         });
                     }

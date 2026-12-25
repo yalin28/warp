@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Check a signed Warp Lite release, including resources embedded by RustEmbed."""
+
+import argparse
+import json
+import mmap
+import plistlib
+import subprocess
+from pathlib import Path
+
+
+def check_definitions(schema):
+    definitions = {f"#/$defs/{name}": value for name, value in schema["$defs"].items()}
+    pending = [schema["properties"]]
+    seen = set()
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, dict):
+            ref = node.get("$ref")
+            if ref is not None and ref not in seen:
+                if ref not in definitions:
+                    raise SystemExit(f"Unresolved settings reference: {ref}")
+                seen.add(ref)
+                pending.append(definitions[ref])
+            pending.extend(node.values())
+    unused = definitions.keys() - seen
+    if unused:
+        raise SystemExit(f"Unused settings definitions: {sorted(unused)}")
+    print(f"All {len(seen)} settings definitions reachable, no unresolved references")
+
+
+def check_bundle(app):
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+    contents = app / "Contents"
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    if info["CFBundleIdentifier"] != "dev.warp.WarpLite":
+        raise SystemExit("Expected a Warp Lite bundle")
+    schemes = {
+        scheme
+        for entry in info["CFBundleURLTypes"]
+        for scheme in entry["CFBundleURLSchemes"]
+    }
+    if schemes != {"warplite"}:
+        raise SystemExit(f"Unexpected URL schemes: {schemes}")
+
+    resources = contents / "Resources"
+    dock = contents / "PlugIns" / info["NSDockTilePlugIn"] / "Contents"
+    for path in (
+        resources / "Warp Lite.icns",
+        resources / "bin/warp-oss",
+        resources / "THIRD_PARTY_LICENSES.txt",
+        dock / "MacOS/WarpDockTilePlugin",
+    ):
+        if not path.is_file() or not path.stat().st_size:
+            raise SystemExit(f"Missing or empty bundle file: {path}")
+    frameworks = contents / "Frameworks"
+    if frameworks.exists() and any(frameworks.iterdir()):
+        raise SystemExit("Unexpected bundled frameworks, review the Lite dependency list")
+    schema = json.loads((resources / "settings_schema.json").read_text())
+    groups = schema["properties"]
+    for group in ("account", "agents", "cloud_platform", "warp_drive"):
+        if group in groups:
+            raise SystemExit(f"Unexpected settings group: {group}")
+    for group, key in (
+        ("warpify", "ssh"), ("code", "indexing"), ("general", "autoupdate_enabled"),
+        ("privacy", "telemetry_enabled"), ("privacy", "crash_reporting_enabled"),
+    ):
+        if key in groups.get(group, {}).get("properties", {}):
+            raise SystemExit(f"Unexpected setting: {group}.{key}")
+    if (
+        "language" not in groups["general"]["properties"]
+        or "input" not in groups["terminal"]["properties"]
+    ):
+        raise SystemExit("Missing language or terminal input settings")
+    check_definitions(schema)
+    print(schema["description"])
+    for name in ("bundled/skills", "bundled/mcp_skills", "async"):
+        if (resources / name).exists():
+            raise SystemExit(f"Unexpected bundled resource: {name}")
+
+    executable = contents / "MacOS" / info["CFBundleExecutable"]
+    assets = Path(__file__).resolve().parents[2] / "app/assets"
+    images = [
+        path
+        for path in (assets / "async").rglob("*")
+        if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+    ]
+    if not images:
+        raise SystemExit("Missing reference assets")
+    with executable.open("rb") as binary, mmap.mmap(
+        binary.fileno(), 0, access=mmap.ACCESS_READ
+    ) as data:
+        for name in ("zsh_body.sh", "bash_body.sh", "fish.sh"):
+            if data.find((assets / "bundled/bootstrap" / name).read_bytes()) < 0:
+                raise SystemExit(f"Missing or outdated bootstrap: {name}")
+        embedded = [path.name for path in images if data.find(path.read_bytes()) >= 0]
+        if embedded:
+            raise SystemExit(f"Unexpected embedded images ({len(embedded)}): {', '.join(embedded)}")
+
+    size = sum(
+        path.stat().st_size
+        for path in app.rglob("*")
+        if path.is_file() and not path.is_symlink()
+    )
+    print(
+        f"Warp Lite {info['CFBundleVersion']}: {size / 2**20:.2f} MiB, "
+        f"executable {executable.stat().st_size / 2**20:.2f} MiB, "
+        f"0/{len(images)} excluded images found"
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    check_bundle(parser.parse_args().app)

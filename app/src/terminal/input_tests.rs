@@ -3006,6 +3006,49 @@ fn build_suggestion_results<S: Into<Span>>(
 }
 
 #[test]
+fn lite_discards_late_completions_after_edit_or_cursor_move() {
+    App::test((), |mut app| async move {
+        let _lite = FeatureFlag::WarpLite.override_enabled(true);
+        initialize_app(&mut app);
+        let terminal = add_window_with_bootstrapped_terminal(&mut app, None, None).await;
+        let input = terminal.read(&app, |terminal, _| terminal.input().clone());
+        input.update(&mut app, |input, ctx| {
+            let deliver = |input: &mut Input, snapshot, ctx: &mut ViewContext<Input>| {
+                input.handle_completion_suggestions_results(
+                    build_suggestion_results(
+                        vec![argument_suggestion("hello")],
+                        (4, 6),
+                        MatchStrategy::CaseInsensitive,
+                    ),
+                    CompletionsTrigger::Keybinding,
+                    snapshot,
+                    ctx,
+                );
+            };
+            input.user_insert("cat he", ctx);
+            let snapshot = editor_model_snapshot(input, ctx);
+            input
+                .editor
+                .update(ctx, |editor, ctx| editor.move_left(false, ctx));
+            deliver(input, snapshot, ctx);
+            assert_eq!(input.buffer_text(ctx), "cat he");
+
+            input
+                .editor
+                .update(ctx, |editor, ctx| editor.move_to_buffer_end(ctx));
+            let snapshot = editor_model_snapshot(input, ctx);
+            input.user_insert("中", ctx);
+            deliver(input, snapshot, ctx);
+            assert_eq!(input.buffer_text(ctx), "cat he中");
+            assert!(matches!(
+                input.suggestions_mode_model.as_ref(ctx).mode(),
+                InputSuggestionsMode::Closed
+            ));
+        });
+    });
+}
+
+#[test]
 fn test_tab_completion_with_multibyte_chars() {
     App::test((), |mut app| async move {
         initialize_app(&mut app);

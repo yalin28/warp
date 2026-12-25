@@ -3137,6 +3137,7 @@ impl BlockList {
         processor: &mut Processor,
     ) {
         let prompt_metadata = PromptMetadata {
+            aliases: None,
             pwd: block.pwd.clone(),
             git_head: block.git_head.clone(),
             git_branch: block.git_branch_name.clone(),

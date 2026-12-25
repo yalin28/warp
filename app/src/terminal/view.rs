@@ -2254,6 +2254,7 @@ struct TerminalViewMouseStates {
     jump_to_bottom_of_block_button: MouseStateHandle,
 
     parent_conversation_header_link: MouseStateHandle,
+    lite_header: MouseStateHandle,
     split_right: MouseStateHandle,
     split_down: MouseStateHandle,
     maximize_pane: MouseStateHandle,
@@ -2537,6 +2538,8 @@ pub struct TerminalView {
 
     sessions: ModelHandle<Sessions>,
     active_block_metadata: Option<BlockMetadata>,
+    pub(crate) running_program: Option<String>,
+    pub(crate) last_exit_code: Option<ExitCode>,
     /// Memoized result of `canonical_session_pwd_if_local`.
     canonical_session_pwd_cache: RefCell<Option<LocalSessionCanonicalPwdCache>>,
 
@@ -4015,6 +4018,8 @@ impl TerminalView {
             sessions,
             remote_server_shimmer_handle: ShimmeringTextStateHandle::new(),
             active_block_metadata: None,
+            running_program: None,
+            last_exit_code: None,
             canonical_session_pwd_cache: RefCell::new(None),
             block_text_selection_start_position: None,
             background_executor: ctx.background_executor().clone(),
@@ -4807,7 +4812,8 @@ impl TerminalView {
 
     /// Whether this terminal needs PR info from the git status model.
     fn needs_pr_info(&self, ctx: &AppContext) -> bool {
-        self.needs_pr_info_for_chip_ui(ctx) || self.needs_pr_info_for_agent_context(ctx)
+        !crate::warp_lite::is_active()
+            && (self.needs_pr_info_for_chip_ui(ctx) || self.needs_pr_info_for_agent_context(ctx))
     }
 
     fn should_retry_default_pr_chip_validation(ctx: &AppContext) -> bool {
@@ -5366,6 +5372,12 @@ impl TerminalView {
 
     pub fn attach_path_as_context(&mut self, path: &Path, ctx: &mut ViewContext<Self>) {
         let content = path.to_string_lossy().to_string();
+        if crate::warp_lite::is_active() {
+            self.input.update(ctx, |input, ctx| {
+                input.append_to_buffer(&shell_words::quote(&content), ctx);
+            });
+            return;
+        }
 
         // If a CLI agent is running, route the context to rich input when it is
         // open, otherwise fall back to writing directly to the PTY.
@@ -10102,6 +10114,9 @@ impl TerminalView {
     }
 
     fn set_current_state(&mut self, new_state: TerminalViewState, ctx: &mut ViewContext<Self>) {
+        if new_state != TerminalViewState::LongRunning {
+            self.running_program = None;
+        }
         self.current_state = TerminalViewStateChange {
             state: new_state,
             timestamp: Instant::now(),
@@ -11042,8 +11057,9 @@ impl TerminalView {
                     }
                 } else {
                     if !has_ai_metadata {
-                        if let Some(ssh_host) =
-                            parse_interactive_ssh_command(warpify_command).map(|cmd| cmd.host)
+                        if !crate::warp_lite::is_active()
+                            && let Some(ssh_host) =
+                                parse_interactive_ssh_command(warpify_command).map(|cmd| cmd.host)
                         {
                             self.warpify_state
                                 .set_pending_ssh_host(warpify_command.to_string(), ssh_host);
@@ -11138,6 +11154,13 @@ impl TerminalView {
 
                     self.maybe_insert_setup_command_blocks(block_id, ctx);
 
+                    if crate::warp_lite::is_active() {
+                        self.running_program = warp_completer::parsers::simple::top_level_command(
+                            warpify_command,
+                            shell_family.escape_char(),
+                        )
+                        .and_then(|name| Path::new(&name).file_name()?.to_str().map(str::to_owned));
+                    }
                     self.set_current_state(TerminalViewState::LongRunning, ctx);
                     ctx.emit(Event::BlockStarted {
                         is_for_in_band_command: *is_for_in_band_command,
@@ -11425,6 +11448,7 @@ impl TerminalView {
                         }
                     };
                     self.did_notify_long_running = false;
+                    self.last_exit_code = Some(serialized_block.exit_code);
                     self.set_current_state(terminal_view_state, ctx);
 
                     // Update agent view back button state when command completes

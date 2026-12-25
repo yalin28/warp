@@ -94,7 +94,15 @@ pub fn init(app: &mut AppContext) {
     view::free_ai_removal_modal::init(app);
     view::global_search::view::GlobalSearchView::init(app);
     header_toolbar_editor::init(app);
-    if !crate::warp_lite::is_active() {
+    if crate::warp_lite::is_active() {
+        app.register_editable_bindings([EditableBinding::new(
+            "workspace:local_sessions",
+            "Local sessions",
+            WorkspaceAction::ToggleLocalSessions,
+        )
+        .with_context_predicate(id!("Workspace"))
+        .with_mac_key_binding("cmd-j")]);
+    } else {
         view::conversation_list::view::register_conversation_list_view_bindings(app);
         register_cloud_bindings(app);
     }

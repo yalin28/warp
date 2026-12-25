@@ -158,6 +158,9 @@ end
 
 # Run before a command is executed.
 function warp_preexec --on-event fish_preexec
+    if test "$WARP_REFRESH_ALIASES" = 1; and string match -rq '(^|[[:space:];&|])(alias|functions|source|\.)([[:space:]]|$)' -- "$argv[1]"
+        set -g _WARP_ALIASES_CHANGED 1
+    end
     set -l command (warp_escape_json "$argv")
     warp_send_json_message "{\"hook\": \"Preexec\", \"value\": {\"command\": \"$command\", \"session_id\": $WARP_SESSION_ID}}"
     warp_maybe_send_reset_grid_osc
@@ -439,10 +442,17 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
     # We encode the prompt as a hex string to pass it to Warp.
     set escaped_prompt (warp_escape_prompt "$raw_prompt_for_preview")
 
+    set -l alias_update ""
+    if set -q _WARP_ALIASES_CHANGED
+        set -e _WARP_ALIASES_CHANGED
+        set -l escaped_aliases (warp_escape_json (alias))
+        set alias_update "\"aliases\": \"$escaped_aliases\","
+    end
     set -l escaped_json
     if test "$WARP_HONOR_PS1" = "1"
       # Don't send lprompt or rprompt in this case - we'll use prompt markers for both directly!
       set escaped_json "{\"hook\": \"Precmd\", \"value\": {
+      $alias_update
       \"exit_code\": $exit_code,
       \"next_block_id\": \"$next_block_id\",
       \"pwd\": \"$escaped_pwd\",
@@ -458,6 +468,7 @@ function warp_precmd --on-event fish_prompt --on-event fish_posterror
     else
       # We send an lprompt to use for prompt preview purposes only (we still use prompt markers for active prompts).
       set escaped_json "{\"hook\": \"Precmd\", \"value\": {
+      $alias_update
       \"exit_code\": $exit_code,
       \"next_block_id\": \"$next_block_id\",
       \"pwd\": \"$escaped_pwd\",
@@ -603,7 +614,7 @@ end
 
 # The SSH logic only applies to local sessions, because we don't yet have support for bootstrapping
 # recursive SSH sessions.
-if test "$WARP_IS_LOCAL_SHELL_SESSION" = "1"
+if test "$WARP_IS_LOCAL_SHELL_SESSION" = "1"; and test "$WARP_USE_SSH_WRAPPER" = "1"
     function is_interactive_ssh_session
         # Parse through all ssh options, as defined in the ssh man pages.  Send
         # stderr to /dev/null to silence argparse output when an option is invalid.

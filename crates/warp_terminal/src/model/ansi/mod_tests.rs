@@ -590,6 +590,7 @@ fn parse_dcs_precmd_classifies_payload_with_completion_metadata() {
                 "hook": "Precmd",
                 "value": {
                     "pwd": "/Users",
+                    "aliases": "",
                     "ps1": "$>",
                     "honor_ps1": true,
                     "git_head": "",
@@ -614,6 +615,7 @@ fn parse_dcs_precmd_classifies_payload_with_completion_metadata() {
                     next_block_id: "block_id".to_owned().into(),
                 },
                 prompt_metadata: PromptMetadata {
+                    aliases: Some(String::new()),
                     pwd: Some("/Users".to_string()),
                     ps1: Some("$>".to_string()),
                     honor_ps1: Some(true),

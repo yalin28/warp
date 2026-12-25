@@ -73,6 +73,7 @@ use crate::terminal::model::blocks::{TotalIndex, insert_block};
 use crate::terminal::model::grid::Dimensions as _;
 use crate::terminal::model::terminal_model::WithinBlock;
 use crate::terminal::session_settings::AgentToolbarChipSelection;
+use crate::terminal::session_settings::GithubPrPromptChipDefaultValidation;
 use crate::terminal::shared_session::shared_handlers::{
     RemoteUpdateGuard, apply_cli_agent_state_update,
 };
@@ -1852,6 +1853,29 @@ impl TerminalManager for TestTerminalManager {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+#[test]
+fn lite_does_not_subscribe_to_github_even_when_default_validation_is_pending() {
+    let _lite = FeatureFlag::WarpLite.override_enabled(true);
+    let _chip = FeatureFlag::GithubPrPromptChip.override_enabled(true);
+    App::test((), |mut app| async move {
+        initialize_app_for_terminal_view(&mut app);
+        let terminal = add_window_with_terminal(&mut app, None);
+        SessionSettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings
+                .github_pr_chip_default_validation
+                .set_value(GithubPrPromptChipDefaultValidation::Suppressed, ctx)
+                .unwrap();
+        });
+        terminal.update(&mut app, |view, ctx| {
+            view.current_repo_path = Some(LocalOrRemotePath::Local("/tmp/test-repo".into()));
+            assert!(TerminalView::should_retry_default_pr_chip_validation(ctx));
+            assert!(!view.needs_pr_info(ctx));
+            view.sync_pr_info_subscription(ctx);
+            assert!(view.github_repo_model.is_none());
+        });
+    });
 }
 
 /// Test to verify that blocks created through normal execution

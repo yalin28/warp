@@ -24,13 +24,69 @@ pub fn dump_settings_schema(output_path: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+fn available_in_lite(entry: &SettingSchemaEntry) -> bool {
+    if !(entry.surfaces_fn)().includes(SettingsMode::Gui) {
+        return false;
+    }
+    let section = entry.hierarchy.unwrap_or_default();
+    if matches!(
+        section.split('.').next(),
+        Some("account" | "agents" | "cloud_platform" | "warp_drive")
+    ) {
+        return false;
+    }
+    match section {
+        "appearance.zero_state" | "code.indexing" | "warpify.ssh" => false,
+        "code.editor" => matches!(
+            entry.storage_key,
+            "open_file_editor"
+                | "show_hidden_files"
+                | "show_project_explorer"
+                | "show_global_search"
+        ),
+        "appearance.blocks" => entry.storage_key != "should_show_ssh_block",
+        "appearance.tabs" => !matches!(
+            entry.storage_key,
+            "header_toolbar_chip_selection" | "show_indicators_button"
+        ),
+        "appearance.text" => !matches!(
+            entry.storage_key,
+            "ai_font_name"
+                | "match_ai_font"
+                | "notebook_font_size"
+                | "match_notebook_to_monospace_font_size"
+        ),
+        "appearance.vertical_tabs" => !matches!(
+            entry.storage_key,
+            "show_pr_link" | "use_latest_prompt_as_title"
+        ),
+        "general" => entry.storage_key != "autoupdate_enabled",
+        "privacy" => !matches!(
+            entry.storage_key,
+            "telemetry_enabled" | "crash_reporting_enabled"
+        ),
+        "terminal" => entry.storage_key != "show_terminal_zero_state_block",
+        "terminal.input" => !matches!(
+            entry.storage_key,
+            "at_context_menu_in_terminal_mode"
+                | "enable_ai_command_search_hash_trigger"
+                | "enable_slash_commands_in_terminal"
+                | "outline_codebase_symbols_for_at_context_menu"
+                | "show_terminal_input_message_bar"
+        ),
+        "text_editing" => entry.storage_key != "code_editor_line_number_mode",
+        _ => true,
+    }
+}
+
 fn settings_schema_json(is_flag_enabled: impl Fn(FeatureFlag) -> bool) -> Result<String> {
+    let lite = is_flag_enabled(FeatureFlag::WarpLite);
     let mut generator = SchemaGenerator::default();
     let mut root_properties = Map::new();
     let mut entry_count = 0;
 
     for entry in inventory::iter::<SettingSchemaEntry> {
-        if entry.is_private {
+        if entry.is_private || (lite && !available_in_lite(entry)) {
             continue;
         }
 
@@ -102,6 +158,29 @@ fn settings_schema_json(is_flag_enabled: impl Fn(FeatureFlag) -> bool) -> Result
     }
 
     let mut root_value = Value::Object(root);
+    if lite {
+        for pointer in [
+            "/properties/notifications/properties/preferences/default",
+            "/$defs/NotificationsSettings/properties",
+        ] {
+            if let Some(fields) = root_value
+                .pointer_mut(pointer)
+                .and_then(Value::as_object_mut)
+            {
+                fields.remove("is_agent_task_completed_enabled");
+            }
+        }
+        if let Some(choices) = root_value
+            .pointer_mut("/$defs/EditorChoice/oneOf")
+            .and_then(Value::as_array_mut)
+        {
+            for choice in choices {
+                if let Some(values) = choice.get_mut("enum").and_then(Value::as_array_mut) {
+                    values.retain(|value| value != "warp");
+                }
+            }
+        }
+    }
     strip_numeric_metadata(&mut root_value);
     strip_empty_enum_entries(&mut root_value);
 

@@ -16,6 +16,7 @@ pub use priority::Priority;
 use smol_str::SmolStr;
 use warp_command_signatures::IconType;
 use warp_core::ui::theme::AnsiColorIdentifier;
+use warp_util::path::ShellFamily;
 
 use super::EngineFileType;
 use super::coalesce::coalesce_completion_results;
@@ -336,6 +337,9 @@ impl SuggestionResults {
         let file_query = query
             .rsplit_once(path_separators)
             .map_or(query, |(_, after_last_slash)| after_last_slash);
+        // Replacements contain shell escapes, but display labels and highlight indices
+        // use the literal filename. Windows separators have already been split off.
+        let file_query = ShellFamily::Posix.unescape(file_query);
         let file_query_len = file_query.chars().count();
 
         for suggestion in self.suggestions.iter() {
@@ -352,7 +356,7 @@ impl SuggestionResults {
                 {
                     continue;
                 }
-                file_query
+                file_query.as_ref()
             } else {
                 query
             };

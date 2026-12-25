@@ -12267,6 +12267,7 @@ impl Workspace {
             }
             pane_group::Event::PaneTitleUpdated => {
                 self.update_window_title(ctx);
+                self.refresh_local_sessions(ctx);
                 ctx.notify();
             }
             pane_group::Event::ShowCommandSearch(options) => {
@@ -12348,6 +12349,7 @@ impl Workspace {
             }
             pane_group::Event::TerminalViewStateChanged => {
                 self.update_active_session(ctx);
+                self.refresh_local_sessions(ctx);
                 ctx.notify();
             }
             pane_group::Event::OnboardingTutorialCompleted => {}
@@ -15995,6 +15997,10 @@ impl Workspace {
             }
         }
 
+        if let Some(picker) = &self.local_sessions {
+            tab_bar.add_child(self.local_session_button(picker, appearance, ctx));
+        }
+
         if vertical_tabs_active {
             let mut right_controls = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -16053,9 +16059,6 @@ impl Workspace {
             })
             .finish();
         } else {
-            if let Some(picker) = &self.local_sessions {
-                tab_bar.add_child(self.local_session_button(picker, appearance));
-            }
             // Copy from our saved tab_bar_state to ensure all tabs get rendered with the same state
             let active_tab_index = Some(self.active_tab_index);
 
@@ -17526,7 +17529,7 @@ impl Workspace {
                 .set
                 .insert(flags::SSH_REUSE_CONTROL_MASTER_CONTEXT_FLAG);
         }
-        if *warpify_settings.enable_ssh_warpification.value() {
+        if warpify_settings.ssh_wrapper_enabled() {
             context.set.insert(flags::SSH_WARPIFICATION_CONTEXT_FLAG);
         }
 
@@ -20771,20 +20774,26 @@ impl View for Workspace {
         // Conditionally render tab bar menus. These must be added after the tab bar itself
         // (whether stacked inside panels or as an overlay) so that tab bar button save
         // positions are committed to the position cache before these menus read them.
-        if tab_bar_mode.has_tab_bar()
-            && let Some(picker) = &self.local_sessions
+        if let Some(picker) = &self.local_sessions
             && picker.open
         {
-            stack.add_positioned_overlay_child(
-                ChildView::new(&picker.menu).finish(),
+            let position = if tab_bar_mode.has_tab_bar() {
                 OffsetPositioning::offset_from_save_position_element(
                     local_sessions::BUTTON_ID,
                     vec2f(0., 5.),
-                    PositionedElementOffsetBounds::Unbounded,
+                    PositionedElementOffsetBounds::WindowByPosition,
                     PositionedElementAnchor::BottomLeft,
                     ChildAnchor::TopLeft,
-                ),
-            );
+                )
+            } else {
+                OffsetPositioning::offset_from_parent(
+                    vec2f(0., 12.),
+                    ParentOffsetBounds::WindowByPosition,
+                    ParentAnchor::TopMiddle,
+                    ChildAnchor::TopMiddle,
+                )
+            };
+            stack.add_positioned_overlay_child(ChildView::new(&picker.menu).finish(), position);
         }
 
         if let Some((tab_idx, right_click_menu_anchor)) = self.show_tab_right_click_menu {

@@ -4,17 +4,17 @@ use anyhow::{Result, anyhow};
 use rust_embed::RustEmbed;
 use warpui_core::AssetProvider;
 
+// Keep the include paths in sync with BUNDLED_ASSETS_DIR and ASYNC_ASSETS_DIR.
 #[derive(Clone, Copy, RustEmbed)]
 #[folder = "../../app/assets"]
-#[include = "bundled/**"] // Should be kept in sync with BUNDLED_ASSETS_DIR.
-#[include = "async/**"] // Should be kept in sync with ASYNC_ASSETS_DIR.
-#[cfg_attr(target_family = "wasm", exclude = "async/**")]
-// Excludes take precedence.
-// Standalone CLI builds (the `oz` tarball) are headless and never render the
-// onboarding/theme imagery in `async/`, so we exclude those bytes from the
-// embedded asset set to keep the CLI binary small — mirroring the carve-out
-// already applied for the WASM target above.
-#[cfg_attr(feature = "standalone", exclude = "async/**")]
+#[include = "bundled/**"]
+#[include = "async/**"]
+// Web fetches these on demand. Headless builds and Lite's fixed light theme don't use
+// the onboarding, promotion or background images.
+#[cfg_attr(
+    any(target_family = "wasm", feature = "standalone", feature = "warp_lite"),
+    exclude = "async/**"
+)]
 pub struct Assets;
 
 impl AssetProvider for Assets {
@@ -24,3 +24,7 @@ impl AssetProvider for Assets {
             .ok_or_else(|| anyhow!("no asset exists at path {}", path))
     }
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;

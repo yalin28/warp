@@ -219,10 +219,9 @@ pub fn generate_editor_command(
         .to_lowercase();
 
     match editor_base.as_str() {
-        // Vim and Neovim: +line or +line:column
         "vim" | "nvim" | "neovim" => {
             let line_arg = if let Some(col) = line_and_col.column_num {
-                format!("+{}:{}", line_and_col.line_num, col)
+                format!("'+call cursor({},{col})'", line_and_col.line_num)
             } else {
                 format!("+{}", line_and_col.line_num)
             };

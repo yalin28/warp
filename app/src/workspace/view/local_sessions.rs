@@ -1,10 +1,11 @@
 use super::*;
 use crate::localization::text_owned;
 use crate::menu::MenuAction;
+use crate::terminal::view::TerminalViewState;
 
 pub(super) const BUTTON_ID: &str = "lite_session_picker";
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SessionTarget {
     Tab(EntityId),
     New,
@@ -72,7 +73,7 @@ impl Workspace {
             };
             match event {
                 EditorEvent::Edited(_) => {
-                    me.filter_local_sessions(&editor.as_ref(ctx).buffer_text(ctx), ctx)
+                    me.filter_local_sessions(&editor.as_ref(ctx).buffer_text(ctx), None, ctx)
                 }
                 EditorEvent::Escape => me.dismiss_local_sessions(true, ctx),
                 EditorEvent::Navigate(NavigationKey::Up) => picker
@@ -125,11 +126,28 @@ impl Workspace {
         });
         picker.open = true;
         ctx.focus(&picker.editor);
-        self.filter_local_sessions("", ctx);
+        self.filter_local_sessions("", None, ctx);
         ctx.notify();
     }
 
-    fn filter_local_sessions(&self, query: &str, ctx: &mut ViewContext<Self>) {
+    pub(super) fn refresh_local_sessions(&self, ctx: &mut ViewContext<Self>) {
+        let Some(picker) = self.local_sessions.as_ref().filter(|picker| picker.open) else {
+            return;
+        };
+        let selected = picker
+            .menu
+            .as_ref(ctx)
+            .selected_item()
+            .and_then(|item| item.item_on_select_action().copied());
+        self.filter_local_sessions(&picker.editor.as_ref(ctx).buffer_text(ctx), selected, ctx);
+    }
+
+    fn filter_local_sessions(
+        &self,
+        query: &str,
+        selected: Option<SessionTarget>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let Some(picker) = &self.local_sessions else {
             return;
         };
@@ -140,35 +158,54 @@ impl Workspace {
             let group = tab.pane_group.as_ref(ctx);
             let title = group.display_title(ctx);
             let mut details = Vec::new();
+            let mut running = false;
+            let mut matches_path = query.is_empty();
+            for view in group.visible_terminal_views(ctx) {
+                let terminal = view.as_ref(ctx);
+                if !matches_path {
+                    let directory = if query.starts_with('/') {
+                        terminal.pwd()
+                    } else {
+                        terminal.display_working_directory(ctx)
+                    };
+                    matches_path =
+                        directory.is_some_and(|path| path.to_lowercase().contains(&query));
+                }
+                if terminal.current_state().state == TerminalViewState::LongRunning {
+                    running = true;
+                    if let Some(program) = &terminal.running_program
+                        && program != &title
+                        && !details.contains(program)
+                    {
+                        details.push(program.clone());
+                    }
+                }
+            }
+            if running {
+                details.push(text_owned("Running"));
+            }
             if let Some(view) = group.focused_session_view(ctx) {
                 let terminal = view.as_ref(ctx);
+                if !running && let Some(code) = terminal.last_exit_code {
+                    details.push(match code.value() {
+                        0 => text_owned("Completed"),
+                        value => format!("{} {value}", text_owned("Exit code")),
+                    });
+                }
                 if let Some(shell) = terminal.active_session_shell_type(ctx) {
                     details.push(shell.name().to_owned());
                 }
-                if let Some(directory) = terminal.display_working_directory(ctx) {
+                if let Some(directory) = terminal.display_working_directory(ctx)
+                    && directory != title
+                {
                     details.push(directory);
-                }
-                let model = terminal.model.lock();
-                let blocks = model.block_list();
-                let active = blocks.active_block();
-                if active.bootstrap_stage().is_done() && active.is_executing() {
-                    details.push(text_owned("Running"));
-                } else if let Some(block) = blocks.blocks().iter().rev().take(3).find(|block| {
-                    block.finished()
-                        && block.bootstrap_stage().is_done()
-                        && !block.is_background()
-                        && !block.is_static()
-                }) {
-                    let code = block.exit_code().value();
-                    details.push(if code == 0 {
-                        text_owned("Completed")
-                    } else {
-                        format!("{} {code}", text_owned("Exit code"))
-                    });
                 }
             }
             let subtitle = details.join("  ·  ");
-            if !title.to_lowercase().contains(&query) && !subtitle.to_lowercase().contains(&query) {
+            if !matches_path
+                && !title.to_lowercase().contains(&query)
+                && !subtitle.to_lowercase().contains(&query)
+            {
                 continue;
             }
             let title = if index == self.active_tab_index {
@@ -177,7 +214,7 @@ impl Workspace {
                 format!("{}    {title}", index + 1)
             };
             let row = MenuItemFields::new_with_stacked_label(title, subtitle)
-                .with_clip_config(ClipConfig::start())
+                .with_clip_config(ClipConfig::end())
                 .with_override_hover_background_color(highlight)
                 .with_on_select_action(SessionTarget::Tab(tab.pane_group.id()));
             items.push(row.into_item());
@@ -199,8 +236,15 @@ impl Workspace {
             );
         }
         picker.menu.update(ctx, |menu, ctx| {
+            let keep = selected.and_then(|target| {
+                items
+                    .iter()
+                    .position(|item| item.item_on_select_action() == Some(&target))
+            });
             menu.set_items(items, ctx);
-            if query.is_empty() && self.active_tab_index < self.tabs.len() {
+            if let Some(index) = keep {
+                menu.set_selected_by_index(index, ctx);
+            } else if query.is_empty() && self.active_tab_index < self.tabs.len() {
                 menu.set_selected_by_index(self.active_tab_index, ctx);
             } else {
                 menu.select_first(ctx);
@@ -212,6 +256,7 @@ impl Workspace {
         &self,
         picker: &LocalSessions,
         appearance: &Appearance,
+        ctx: &AppContext,
     ) -> Box<dyn Element> {
         let button = self.render_tab_bar_icon_button(
             appearance,
@@ -219,7 +264,7 @@ impl Workspace {
             &picker.button,
             WorkspaceAction::ToggleLocalSessions,
             text_owned("Local sessions"),
-            None,
+            keybinding_name_to_display_string("workspace:local_sessions", ctx),
             picker.open,
             false,
         );

@@ -1,10 +1,12 @@
 //! This module contains the implementation of `BackingView` for `TerminalView`, as well as
 //! business logic for integrating the terminal view with the pane infra (`crate::pane_group`).
+use std::path::Path;
+
 use settings::Setting as _;
 use warp_core::context_flag::ContextFlag;
 use warpui::elements::{
-    Align, ConstrainedBox, CrossAxisAlignment, Expanded, Flex, MainAxisAlignment, MainAxisSize,
-    ParentElement, SavePosition, Shrinkable, Text,
+    Align, ConstrainedBox, CrossAxisAlignment, Empty, Expanded, Flex, Hoverable, MainAxisAlignment,
+    MainAxisSize, ParentElement, SavePosition, Shrinkable, Text,
 };
 use warpui::prelude::{ChildView, Container};
 use warpui::text_layout::ClipConfig;
@@ -509,18 +511,35 @@ impl TerminalView {
         let shell = self
             .active_session_shell_type(app)
             .map_or("Terminal", |shell| shell.name());
-        let directory = self.display_working_directory(app).unwrap_or_default();
+        let pane = self.split_pane_state(app);
+        let label = self.running_program.as_deref().unwrap_or(shell);
+        let directory = pane
+            .is_in_split_pane()
+            .then(|| self.display_working_directory(app))
+            .flatten()
+            .map(|path| {
+                Path::new(&path)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or(path)
+            })
+            .unwrap_or_default();
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Max)
             .with_spacing(6.)
             .with_child(
-                Text::new_inline(
-                    shell,
-                    appearance.ui_font_family(),
-                    appearance.ui_font_size(),
+                ConstrainedBox::new(
+                    Text::new_inline(
+                        label.to_owned(),
+                        appearance.ui_font_family(),
+                        appearance.ui_font_size(),
+                    )
+                    .with_clip(ClipConfig::end())
+                    .with_color(theme.main_text_color(theme.background()).into())
+                    .finish(),
                 )
-                .with_color(theme.main_text_color(theme.background()).into())
+                .with_max_width(110.)
                 .finish(),
             )
             .with_child(
@@ -536,14 +555,21 @@ impl TerminalView {
                 )
                 .finish(),
             );
-        let pane = self.split_pane_state(app);
-        if pane.is_focused() {
+        Hoverable::new(self.mouse_states.lite_header.clone(), |hover| {
             let mut add_button =
                 |icon,
                  label: &'static str,
                  position: &'static str,
                  state,
                  action: PaneHeaderAction<TerminalAction, TerminalAction>| {
+                    if !pane.is_focused() && !hover.is_hovered() {
+                        row.add_child(
+                            ConstrainedBox::new(Empty::new().finish())
+                                .with_width(icons::ICON_DIMENSIONS)
+                                .finish(),
+                        );
+                        return;
+                    }
                     let builder = appearance.ui_builder().clone();
                     let button = icon_button_with_color(
                         appearance,
@@ -561,7 +587,11 @@ impl TerminalView {
                     .build()
                     .on_click(move |ctx, _, _| ctx.dispatch_typed_action(action.clone()))
                     .finish();
-                    row.add_child(SavePosition::new(button, position).finish());
+                    if pane.is_focused() {
+                        row.add_child(SavePosition::new(button, position).finish());
+                    } else {
+                        row.add_child(button);
+                    }
                 };
             if !pane.is_maximized() {
                 add_button(
@@ -600,11 +630,12 @@ impl TerminalView {
                     PaneHeaderAction::Close,
                 );
             }
-        }
-        Container::new(row.finish())
-            .with_padding_left(header_ctx.header_left_inset + *PADDING_LEFT)
-            .with_padding_right(2.)
-            .finish()
+            Container::new(row.finish())
+                .with_padding_left(header_ctx.header_left_inset + *PADDING_LEFT)
+                .with_padding_right(2.)
+                .finish()
+        })
+        .finish()
     }
 
     fn render_terminal_pane_header(

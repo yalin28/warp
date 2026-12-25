@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -1196,10 +1197,10 @@ impl<'a> TabComponent<'a> {
         if crate::warp_lite::uses_capsule_tab_bar()
             && !has_custom_title
             && let Some(view) = group.focused_session_view(ctx)
-            && let Some(shell) = view.as_ref(ctx).active_session_shell_type(ctx)
             && view.as_ref(ctx).display_working_directory(ctx).as_deref() == Some(title.as_str())
+            && let Some(directory) = Path::new(&title).file_name()
         {
-            title = format!("{}  {title}", shell.name());
+            title = directory.to_string_lossy().into_owned();
         }
 
         let active_pane_is_ambient_agent_session = tab

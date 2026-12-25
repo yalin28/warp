@@ -209,6 +209,7 @@ pub fn add_tui_history_test_models(
         .try_send(Event::Handler(HandlerEvent::Precmd {
             session_id: Some(session_id),
             handled_after_inband: false,
+            aliases: None,
             env_vars: HashMap::new(),
         }))
         .expect("model event dispatcher should receive Precmd");

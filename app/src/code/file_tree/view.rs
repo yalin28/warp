@@ -2342,7 +2342,16 @@ impl FileTreeView {
             match item {
                 FileTreeItem::File { .. } => {
                     let path_local = item.path().to_local_path_lossy();
-                    if !is_file_content_binary(&path_local) {
+                    let binary = is_file_content_binary(&path_local);
+                    if crate::warp_lite::is_active() && !binary {
+                        items.push(
+                            MenuItemFields::new("Open in external editor")
+                                .with_on_select_action(FileTreeAction::OpenInNewTab {
+                                    id: id.clone(),
+                                })
+                                .into_item(),
+                        );
+                    } else if !binary {
                         items.extend([
                             MenuItemFields::new("Open in new pane")
                                 .with_on_select_action(FileTreeAction::OpenInNewPane {
@@ -2425,8 +2434,13 @@ impl FileTreeView {
             if !items.is_empty() {
                 items.push(MenuItem::Separator);
             }
+            let label = if crate::warp_lite::is_active() {
+                "Insert relative path"
+            } else {
+                "Attach as context"
+            };
             items.push(
-                MenuItemFields::new("Attach as context")
+                MenuItemFields::new(label)
                     .with_on_select_action(FileTreeAction::AttachAsContext { id: id.clone() })
                     .into_item(),
             );

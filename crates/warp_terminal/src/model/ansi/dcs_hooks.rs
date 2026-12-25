@@ -605,6 +605,10 @@ pub struct CommandFinishedValue {
 /// Prompt and shell context received from the pty at precmd.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PromptMetadata {
+    /// A replacement alias list. An empty list clears all aliases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<String>,
+
     #[serde(deserialize_with = "empty_string_is_none", default)]
     pub pwd: Option<String>,
 
@@ -657,6 +661,7 @@ impl PromptMetadata {
 impl Default for PromptMetadata {
     fn default() -> Self {
         Self {
+            aliases: None,
             pwd: Default::default(),
             ps1: Default::default(),
             // By default, we assume that we are using hex-encoding.
