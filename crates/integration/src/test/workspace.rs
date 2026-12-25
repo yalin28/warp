@@ -980,8 +980,18 @@ pub fn test_detach_tab_to_new_window_with_drag() -> Builder {
 }
 
 pub fn test_attach_tab_to_other_window_and_continue_drag() -> Builder {
-    new_builder()
-        .set_should_run_test(drag_tabs_feature_enabled)
+    attach_tab_to_other_window(new_builder().set_should_run_test(drag_tabs_feature_enabled))
+}
+
+#[cfg(target_os = "macos")]
+pub fn test_lite_drag_between_windows() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    FeatureFlag::DragTabsToWindows.set_enabled(true);
+    attach_tab_to_other_window(new_builder().with_real_display())
+}
+
+fn attach_tab_to_other_window(builder: Builder) -> Builder {
+    builder
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(
             execute_command_for_single_terminal_in_tab(
@@ -1528,7 +1538,9 @@ pub fn test_lite_session_picker() -> Builder {
             ExpectedExitStatus::Success,
             (),
         ))
-        .with_step(open())
+        .with_step(
+            TestStep::new("Open local sessions from the keyboard").with_keystrokes(&["cmd-j"]),
+        )
         .with_step(TestStep::new("Capture sessions").with_take_screenshot("sessions.png"))
         .with_step(TestStep::new("Select the previous tab").with_keystrokes(&["up"]))
         .with_step(
@@ -1571,12 +1583,43 @@ pub fn test_lite_session_picker() -> Builder {
                 .add_assertion(assert_tab_count(3)),
         )
         .with_step(wait_until_bootstrapped_single_pane_for_tab(2))
+        .with_step(
+            TestStep::new("Start a program in a session with the same directory")
+                .with_typed_characters(&["sleep 30"])
+                .with_keystrokes(&["enter"])
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(
+                    assert_long_running_block_executing_for_single_terminal_in_tab(true, 2),
+                ),
+        )
         .with_step(open())
         .with_step(
             TestStep::new("Switch with number shortcut")
                 .with_keystrokes(&["cmdorctrl-2"])
                 .add_assertion(assert_focused_tab_index(1))
                 .add_assertion(assert_focused_editor_in_tab(1)),
+        )
+        .with_step(
+            TestStep::new("Search by running program")
+                .with_keystrokes(&["cmd-j"])
+                .with_typed_characters(&["sleep"]),
+        )
+        .with_step(TestStep::new("Capture program match").with_take_screenshot("program.png"))
+        .with_step(
+            TestStep::new("Switch to the running program")
+                .with_keystrokes(&["enter"])
+                .add_assertion(assert_focused_tab_index(2)),
+        )
+        .with_step(
+            TestStep::new("Interrupt the program in its original pane")
+                .with_keystrokes(&["ctrl-c"])
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(assert_focused_editor_in_tab(2)),
+        )
+        .with_step(
+            TestStep::new("Resume editing after the interrupt")
+                .with_typed_characters(&["echo 继续"])
+                .add_assertion(assert_input_editor_contents(2, "echo 继续")),
         )
 }
 
@@ -1688,6 +1731,180 @@ pub fn test_lite_tab_close() -> Builder {
         )
 }
 
+#[cfg(target_os = "macos")]
+pub fn test_lite_vim_session() -> Builder {
+    use warp::integration_testing::terminal::assert_active_block_received_precmd;
+
+    FeatureFlag::WarpLite.set_enabled(true);
+    let mut steps = Vec::new();
+    for round in 0..12 {
+        let maximize = round % 2 == 0;
+        let (keys, marker) = if maximize {
+            ("G", "row-1000")
+        } else {
+            ("gg", "row-0001")
+        };
+        steps.push(
+            TestStep::new("Resize the active Vim pane")
+                .with_click_on_saved_position("lite_zoom_pane")
+                .add_assertion(move |app, window_id| {
+                    pane_group_view(app, window_id, 0).read(app, |group, ctx| {
+                        async_assert_eq!(group.is_focused_pane_maximized(ctx), maximize)
+                    })
+                })
+                .add_assertion(assert_focused_pane_index(0, 1)),
+        );
+        steps.push(
+            TestStep::new("Scroll and check the edge of a long file")
+                .with_typed_characters(&[keys])
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(move |app, window_id| {
+                    terminal_view(app, window_id, 0, 1).read(app, |view, _| {
+                        let output = view.model.lock().alt_screen().output_to_string();
+                        async_assert!(output.contains(marker), "Missing {marker}")
+                    })
+                })
+                .set_post_step_pause(Duration::from_secs(5)),
+        );
+    }
+    new_builder()
+        .with_real_display()
+        .use_tmp_filesystem_for_test_root_directory()
+        .with_setup(|utils| {
+            let content: String = (1..=1000)
+                .map(|i| format!("row-{i:04} 测试内容\n"))
+                .collect();
+            fs::write(utils.test_dir().join("中文 长文件.txt"), content).unwrap();
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(TestStep::new("Leave a draft").with_typed_characters(&["echo 草稿"]))
+        .with_step(TestStep::new("Split right").with_click_on_saved_position("lite_split_right"))
+        .with_step(wait_until_bootstrapped_pane(0, 1))
+        .with_steps(run_alt_grid_program(
+            r#"/usr/bin/vim -Nu NONE -i NONE -n "$HOME/中文 长文件.txt""#,
+            0,
+            1,
+            TestStep::new("Quit Vim")
+                .with_typed_characters(&[":q!"])
+                .with_keystrokes(&["enter"]),
+            steps,
+        ))
+        .with_step(
+            TestStep::new("Wait for the shell")
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(assert_active_block_received_precmd(0, 1)),
+        )
+        .with_step(
+            TestStep::new("Return to the original draft")
+                .with_click_on_saved_position("lite_close_pane")
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(assert_focused_pane_index(0, 0))
+                .add_assertion(assert_input_editor_contents(0, "echo 草稿")),
+        )
+}
+
+#[cfg(target_os = "macos")]
+pub fn test_lite_frame_timing() -> Builder {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::Instant;
+
+    use warp::integration_testing::terminal::{
+        assert_long_running_block_executing, execute_long_running_command_for_pane,
+    };
+    use warp::integration_testing::view_getters::input_view;
+
+    FeatureFlag::WarpLite.set_enabled(true);
+    let sample = |label: &'static str, event: Event| {
+        let drawn = Rc::new(Cell::new(false));
+        let done = drawn.clone();
+        TestStep::new(label)
+            .with_action(move |app, window_id, _| {
+                let drawn = drawn.clone();
+                app.update(|ctx| {
+                    let window = ctx.windows().platform_window(window_id).unwrap();
+                    let start = Instant::now();
+                    ctx.on_next_frame_drawn(window_id, move || {
+                        println!("lite-frame {label} {} us", start.elapsed().as_micros());
+                        drawn.set(true);
+                    });
+                    (window.callbacks().event_callback)(event.clone(), ctx);
+                });
+            })
+            .set_timeout(Duration::from_secs(5))
+            .add_assertion(move |_, _| async_assert!(done.get()))
+            .add_assertion(assert_long_running_block_executing(true, 0, 1))
+            .add_assertion(assert_focused_pane_index(0, 0))
+    };
+    let mut builder = new_builder()
+        .with_real_display()
+        .use_tmp_filesystem_for_test_root_directory()
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(TestStep::new("Split right").with_click_on_saved_position("lite_split_right"))
+        .with_step(wait_until_bootstrapped_pane(0, 1))
+        .with_step(TestStep::new("Size the test window").with_action(|app, window_id, _| {
+            app.update(|ctx| {
+                ctx.set_and_cache_window_bounds(window_id, RectF::new(vec2f(0., 0.), vec2f(960., 640.)))
+            });
+        }))
+        .with_step(execute_long_running_command_for_pane(
+            0,
+            1,
+            r#"/usr/bin/perl -e '$|=1; for (1..3000) { print "frame-test $_\n" x 64; select undef,undef,undef,0.016 }'"#,
+        ))
+        .with_step(
+            TestStep::new("Focus the idle pane")
+                .with_click_on_saved_position_fn(|app, window_id| {
+                    terminal_view(app, window_id, 0, 0).read(app, |view, _| view.terminal_position_id())
+                })
+                .add_assertion(assert_focused_pane_index(0, 0)),
+        );
+    for count in 1..=12 {
+        builder = builder.with_step(
+            sample("input", Event::TypedCharacters { chars: "x".into() }).add_assertion(
+                move |app, window_id| {
+                    input_view(app, window_id, 0, 0).read(app, |view, ctx| {
+                        async_assert_eq!(view.buffer_text(ctx), "x".repeat(count))
+                    })
+                },
+            ),
+        );
+    }
+    let modifiers = ModifiersState::default();
+    let start = vec2f(480., 180.);
+    builder = builder.with_step(
+        TestStep::new("Grab divider").with_event(Event::LeftMouseDown {
+            position: start,
+            modifiers,
+            click_count: 1,
+            is_first_mouse: false,
+        }),
+    );
+    for index in 1..=12 {
+        builder = builder.with_step(sample(
+            "drag",
+            Event::LeftMouseDragged {
+                position: start + vec2f(8. * index as f32, 0.),
+                modifiers,
+            },
+        ));
+    }
+    builder.with_step(
+        TestStep::new("Release divider")
+            .with_event(Event::LeftMouseUp {
+                position: start + vec2f(96., 0.),
+                modifiers,
+            })
+            .add_assertion(|app, window_id| {
+                let columns = [0, 1].map(|pane| {
+                    terminal_view(app, window_id, 0, pane)
+                        .read(app, |view, _| view.size_info().columns())
+                });
+                async_assert!(columns[0] > columns[1])
+            }),
+    )
+}
+
 // Manual real-display checks: the screenshots are reviewed at both logical window sizes.
 pub fn test_lite_layout_wide() -> Builder {
     lite_layout(vec2f(1440., 900.))
@@ -1695,6 +1912,15 @@ pub fn test_lite_layout_wide() -> Builder {
 
 pub fn test_lite_layout_narrow() -> Builder {
     lite_layout(vec2f(960., 640.))
+}
+
+fn split_grid_sizes(app: &mut warpui_core::App, window_id: WindowId) -> [(usize, usize); 3] {
+    [0, 1, 2].map(|index| {
+        terminal_view(app, window_id, 3, index).read(app, |view, _| {
+            let size = view.size_info();
+            (size.columns(), size.rows())
+        })
+    })
 }
 
 fn lite_layout(size: Vector2F) -> Builder {
@@ -1729,25 +1955,28 @@ fn lite_layout(size: Vector2F) -> Builder {
         r#""$1" "$2" "$2" "$1" "$1" "$2"; }; trap draw WINCH; "#,
         r#"printf "\033[?1049h"; draw; read -r line; printf "\033[?1049l"'"#,
     );
-    let check_corners = TestStep::new("Check all four terminal corners").add_named_assertion(
-        "PTY size and final cell agree with grid",
-        |app, window_id| {
-            terminal_view(app, window_id, 0, 0).read(app, |view, _| {
-                let size = view.size_info();
-                let output = view.model.lock().alt_screen().output_to_string();
-                let expected = format!("A {}x{}", size.rows(), size.columns());
-                async_assert!(
-                    output.starts_with(&expected)
-                        && output.contains('B')
-                        && output.contains('C')
-                        && output.trim_end().ends_with('D'),
-                    "Expected {expected} and corner markers, got {output:?}"
-                )
-            })
-        },
-    );
+    let check_corners = TestStep::new("Check all four terminal corners")
+        .set_timeout(Duration::from_secs(5))
+        .add_named_assertion(
+            "PTY size and final cell agree with grid",
+            |app, window_id| {
+                terminal_view(app, window_id, 0, 0).read(app, |view, _| {
+                    let size = view.size_info();
+                    let output = view.model.lock().alt_screen().output_to_string();
+                    let expected = format!("A {}x{}", size.rows(), size.columns());
+                    async_assert!(
+                        output.starts_with(&expected)
+                            && output.contains('B')
+                            && output.contains('C')
+                            && output.trim_end().ends_with('D'),
+                        "Expected {expected} and corner markers, got {output:?}"
+                    )
+                })
+            },
+        );
     let mut builder = new_builder()
         .with_real_display()
+        .use_tmp_filesystem_for_test_root_directory()
         .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
         .with_step(resize)
         .with_step(execute_command_for_single_terminal_in_tab(
@@ -1782,6 +2011,89 @@ fn lite_layout(size: Vector2F) -> Builder {
                 )
                 .with_step(wait_until_bootstrapped_pane(3, 2))
                 .with_step(capture("split.png"))
+                .with_step(TestStep::new("Save grid dimensions").with_action(
+                    |app, window_id, data| {
+                        data.insert("split-grid", split_grid_sizes(app, window_id));
+                    },
+                ))
+                .with_step(
+                    TestStep::new("Reveal inactive pane controls")
+                        .with_event(Event::MouseMoved {
+                            position: vec2f(160., 64.),
+                            cmd: false,
+                            shift: false,
+                            is_synthetic: false,
+                        })
+                        .add_named_assertion_with_data_from_prior_step(
+                            "hover preserves all grid dimensions",
+                            |app, window_id, data| {
+                                let before =
+                                    data.get::<_, [(usize, usize); 3]>("split-grid").unwrap();
+                                async_assert_eq!(&split_grid_sizes(app, window_id), before)
+                            },
+                        )
+                        .add_assertion(assert_focused_pane_index(3, 2)),
+                )
+                .with_step(
+                    move_to_terminal().add_named_assertion_with_data_from_prior_step(
+                        "leaving the pane header preserves all grid dimensions",
+                        |app, window_id, data| {
+                            let before = data.get::<_, [(usize, usize); 3]>("split-grid").unwrap();
+                            async_assert_eq!(&split_grid_sizes(app, window_id), before)
+                        },
+                    ),
+                )
+                .with_step(
+                    TestStep::new("Reverse direction while resizing a split")
+                        .with_action(move |app, window_id, _| {
+                            let start = vec2f(size.x() / 2., 180.);
+                            let modifiers = ModifiersState::default();
+                            dispatch_mouse_event(
+                                app,
+                                window_id,
+                                Event::LeftMouseDown {
+                                    position: start,
+                                    modifiers,
+                                    click_count: 1,
+                                    is_first_mouse: false,
+                                },
+                            );
+                            for offset in [18., 65., -42., -75., 28., 60.] {
+                                dispatch_mouse_event(
+                                    app,
+                                    window_id,
+                                    Event::LeftMouseDragged {
+                                        position: start + vec2f(offset, 0.),
+                                        modifiers,
+                                    },
+                                );
+                            }
+                            dispatch_mouse_event(
+                                app,
+                                window_id,
+                                Event::LeftMouseUp {
+                                    position: start + vec2f(60., 0.),
+                                    modifiers,
+                                },
+                            );
+                        })
+                        .set_timeout(Duration::from_secs(3))
+                        .add_named_assertion_with_data_from_prior_step(
+                            "the left grid grows and both right grids shrink",
+                            |app, window_id, data| {
+                                let before =
+                                    data.get::<_, [(usize, usize); 3]>("split-grid").unwrap();
+                                let after = split_grid_sizes(app, window_id);
+                                async_assert!(
+                                    after[0].0 > before[0].0
+                                        && after[1].0 < before[1].0
+                                        && after[2].0 < before[2].0,
+                                    "grids before {before:?}, after {after:?}"
+                                )
+                            },
+                        )
+                        .add_assertion(assert_focused_pane_index(3, 2)),
+                )
                 .with_step(
                     TestStep::new("Zoom")
                         .with_click_on_saved_position("lite_zoom_pane")
@@ -1840,6 +2152,13 @@ fn lite_layout(size: Vector2F) -> Builder {
             }),
         )
         .with_step(capture("vertical.png"))
+        .with_step(TestStep::new("Open picker above vertical tabs").with_keystrokes(&["cmd-j"]))
+        .with_step(capture("vertical-picker.png"))
+        .with_step(
+            TestStep::new("Move to the previous tab from the vertical picker")
+                .with_keystrokes(&["up", "enter"])
+                .add_assertion(assert_focused_tab_index(1)),
+        )
 }
 
 #[cfg(target_os = "macos")]

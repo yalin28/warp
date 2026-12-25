@@ -1,4 +1,6 @@
 use std::path::PathBuf;
+#[cfg(target_os = "macos")]
+use std::process::Command;
 
 use warp_util::path::LineAndColumnArg;
 
@@ -55,7 +57,39 @@ fn test_vim_with_line_and_column() {
         column_num: Some(10),
     });
     let result = generate_editor_command(&path, line_col, Some("vim"));
-    assert_eq!(result, "vim +42:10 /path/to/file.txt");
+    assert_eq!(result, "vim '+call cursor(42,10)' /path/to/file.txt");
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn vim_opens_a_chinese_path_at_the_requested_position() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("中文 示例.txt");
+    std::fs::write(&path, "first\nabcdefg\nlast\n").unwrap();
+    let position = LineAndColumnArg {
+        line_num: 2,
+        column_num: Some(4),
+    };
+    let command = generate_editor_command(&path, Some(position), Some("/usr/bin/vim"));
+    let args = shell_words::split(&command).unwrap();
+    let status = Command::new(&args[0])
+        .current_dir(home.path())
+        .env_clear()
+        .env("HOME", home.path())
+        .env("LC_ALL", "en_US.UTF-8")
+        .args(["-Nu", "NONE", "-i", "NONE", "-n", "-es"])
+        .args(&args[1..])
+        .args([
+            "-c",
+            "call writefile([getline('.'), string(col('.'))], 'position')",
+            "-c",
+            "qa!",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let observed = std::fs::read_to_string(home.path().join("position")).unwrap();
+    assert_eq!(observed, "abcdefg\n4\n");
 }
 
 #[test]
@@ -77,7 +111,7 @@ fn test_neovim_with_line_and_column() {
         column_num: Some(25),
     });
     let result = generate_editor_command(&path, line_col, Some("nvim"));
-    assert_eq!(result, "nvim +100:25 /path/to/file.txt");
+    assert_eq!(result, "nvim '+call cursor(100,25)' /path/to/file.txt");
 }
 
 #[test]
@@ -262,7 +296,7 @@ fn test_case_insensitive_editor_matching() {
 
     // Test uppercase
     let result = generate_editor_command(&path, line_col, Some("VIM"));
-    assert_eq!(result, "VIM +33:7 /path/to/file.txt");
+    assert_eq!(result, "VIM '+call cursor(33,7)' /path/to/file.txt");
 
     // Test mixed case
     let result = generate_editor_command(&path, line_col, Some("Emacs"));

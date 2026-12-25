@@ -14,14 +14,7 @@ pub fn init_feature_flags() {
 
 /// Returns all feature flags which should be enabled in the current channel.
 fn enabled_features() -> HashSet<FeatureFlag> {
-    // Enable features overridden for the given channel.
     let mut flags = ChannelState::additional_features();
-
-    // Enable flags for release builds, if appropriate.
-    if ChannelState::is_release_bundle() {
-        flags.extend(RELEASE_FLAGS);
-    }
-
     flags.extend([
         #[cfg(feature = "cocoa_sentry")]
         FeatureFlag::CocoaSentry,
@@ -519,5 +512,20 @@ fn enabled_features() -> HashSet<FeatureFlag> {
         FeatureFlag::CtrlCCancelsThirdPartyHarness,
     ]);
 
+    apply_channel_defaults(&mut flags, ChannelState::is_release_bundle());
     flags
 }
+
+fn apply_channel_defaults(flags: &mut HashSet<FeatureFlag>, release_bundle: bool) {
+    if release_bundle {
+        flags.extend(RELEASE_FLAGS);
+    }
+    if flags.contains(&FeatureFlag::WarpLite) {
+        flags.remove(&FeatureFlag::GithubPrPromptChip);
+        flags.remove(&FeatureFlag::SshRemoteServer);
+    }
+}
+
+#[cfg(test)]
+#[path = "features_tests.rs"]
+mod tests;

@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use serde_json::json;
 use settings::SettingsMode;
 use settings::schema::SettingSchemaEntry;
+use warp_core::features::FeatureFlag;
 
 use super::{
     setting_surface_names, settings_schema_json, strip_empty_enum_entries, strip_numeric_metadata,
@@ -73,6 +74,42 @@ fn generates_a_settings_schema() {
     assert_eq!(schema["title"], "Warp Settings");
     assert_eq!(schema["type"], "object");
     assert!(schema["properties"].is_object());
+}
+
+#[test]
+fn lite_schema_only_advertises_local_controls() {
+    let schema = settings_schema_json(|flag| flag == FeatureFlag::WarpLite).unwrap();
+    let lite: serde_json::Value = serde_json::from_str(&schema).unwrap();
+    let full = settings_schema_json(|flag| flag != FeatureFlag::WarpLite).unwrap();
+    let full: serde_json::Value = serde_json::from_str(&full).unwrap();
+    for pointer in [
+        "/properties/account",
+        "/properties/agents",
+        "/properties/cloud_platform",
+        "/properties/warp_drive",
+        "/properties/warpify/properties/ssh",
+        "/properties/privacy/properties/telemetry_enabled",
+        "/properties/general/properties/autoupdate_enabled",
+        "/properties/notifications/properties/preferences/default/is_agent_task_completed_enabled",
+        "/$defs/NotificationsSettings/properties/is_agent_task_completed_enabled",
+        "/$defs/AgentToolbarChipSelection",
+    ] {
+        assert!(full.pointer(pointer).is_some(), "{pointer}");
+        assert!(lite.pointer(pointer).is_none(), "{pointer}");
+    }
+    for pointer in [
+        "/properties/general/properties/language",
+        "/properties/terminal/properties/input/properties/autosuggestions",
+        "/properties/code/properties/editor/properties/open_file_editor",
+        "/properties/privacy/properties/secret_redaction",
+    ] {
+        assert_eq!(
+            lite.pointer(pointer).unwrap(),
+            full.pointer(pointer).unwrap()
+        );
+    }
+    let choices = &lite["$defs"]["EditorChoice"]["oneOf"][0]["enum"];
+    assert_eq!(choices, &json!(["system_default", "env_editor"]));
 }
 
 #[test]

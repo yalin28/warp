@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Smoke-test a macOS Lite build in a disposable home and preferences domain."""
+
+import argparse
+import json
+import os
+import plistlib
+import shutil
+import signal
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, text=True, **kwargs)
+
+
+def prepare_copy(source, home, domain):
+    # HOME does not isolate NSUserDefaults on macOS. Never launch the original bundle.
+    plist = Path("Contents/Info.plist")
+    info = plistlib.loads((source / plist).read_bytes())
+    if info["CFBundleIdentifier"] != "dev.warp.WarpLite":
+        raise SystemExit("Expected a Warp Lite bundle")
+    app = home / "Warp Lite.app"
+    run("ditto", source, app)
+    info["CFBundleIdentifier"] = domain
+    info.pop("CFBundleURLTypes", None)
+    (app / plist).write_bytes(plistlib.dumps(info))
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--deep", "--strict", app)
+    return app / "Contents/MacOS" / info["CFBundleExecutable"]
+
+
+def legacy_preferences():
+    chips = ["WorkingDirectory", "ShellGitBranch", "GitDiffStats", "GithubPullRequest"]
+    prompt = {
+        "chips": [{"chip": name, "config": {}} for name in chips],
+        "same_line_prompt_enabled": True,
+        "separator": "None",
+        "did_separate_git_diff_stats": True,
+    }
+    return {
+        "SavedPrompt": json.dumps({"CustomChipSelection": prompt}),
+        "EnableSshWarpification": "true",
+        "SshExtensionInstallModeSetting": json.dumps("always_install"),
+    }
+
+
+def seed_database(db, repo):
+    root = Path(__file__).resolve().parents[2]
+    sample = root / "crates/integration/tests/data/restored_notebooks.sqlite"
+    db.parent.mkdir(parents=True)
+    shutil.copyfile(sample, db)
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE terminal_panes SET cwd = ?", (str(repo),))
+        conn.executemany(
+            "INSERT INTO commands(command, pwd, shell, exit_code) VALUES (?, ?, 'zsh', 0)",
+            [("echo local-test", str(repo)), ("pwd", str(repo))],
+        )
+        return conn.execute("SELECT uuid FROM terminal_panes").fetchone()
+
+
+def check_database(db, terminal=None):
+    with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as conn:
+        if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise SystemExit("Database integrity check failed")
+        if terminal is not None:
+            if terminal not in conn.execute("SELECT uuid FROM terminal_panes").fetchall():
+                raise SystemExit("Lost the original terminal")
+            if conn.execute("SELECT command FROM commands ORDER BY id").fetchall() != [
+                ("echo local-test",), ("pwd",),
+            ]:
+                raise SystemExit("Unexpected command history after migration")
+            if conn.execute("SELECT count(*) FROM notebooks").fetchone() != (1,):
+                raise SystemExit("Lost the original notebook")
+
+
+def fixture(home):
+    env = {
+        "HOME": str(home),
+        "CFFIXED_USER_HOME": str(home),
+        "ZDOTDIR": str(home),
+        "USER": os.environ["USER"],
+        "SHELL": "/bin/zsh",
+        "PATH": f"{home}/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "TMPDIR": os.environ["TMPDIR"],
+        "LC_ALL": "en_US.UTF-8",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+    }
+    repo = home / "中文 项目"
+    repo.mkdir()
+    run("git", "init", "-qb", "main", cwd=repo, env=env)
+    run(
+        "git", "-c", "user.name=Test", "-c", "user.email=test@localhost",
+        "commit", "-qm", "initial", "--allow-empty", cwd=repo, env=env,
+    )
+    run("git", "branch", "feature-local", cwd=repo, env=env)
+    for name in ("hello warp", "hello world"):
+        (repo / name).touch()
+    (home / "bin").mkdir()
+    for command in ("gh", "ssh"):
+        stub = home / "bin" / command
+        stub.write_text('#!/bin/sh\necho "$0" >> "$HOME/unexpected-command"\nexit 1\n')
+        stub.chmod(0o755)
+    (home / ".zshenv").write_text('export PATH="$HOME/bin:/usr/bin:/bin:/usr/sbin:/sbin"\n')
+    (home / ".zprofile").touch()
+    (home / ".zshrc").write_text(
+        'cd "$HOME/中文 项目"\n'
+        'function zle-line-init() {\n'
+        '  if [[ "$WARP_BOOTSTRAPPED" == 1 && ! -e "$HOME/input-ready" ]]; then\n'
+        '    : > "$HOME/input-ready"\n'
+        '  fi\n'
+        '}\nzle -N zle-line-init\n'
+        'function precmd() { print -r -- "$WARP_USE_SSH_WRAPPER $(whence -w ssh) '
+        '$WARP_PROMPT_NODE_VERSION_ENABLED" > "$HOME/ready"; }\n'
+    )
+    return repo, env
+
+
+def check_sockets(pid):
+    children = [str(pid)]
+    pids = []
+    while children:
+        pids.extend(children)
+        found = subprocess.run(["pgrep", "-P", ",".join(children)], capture_output=True, text=True)
+        if found.returncode not in (0, 1):
+            raise SystemExit(found.stderr)
+        children = found.stdout.split()
+    result = subprocess.run(
+        ["lsof", "-nP", "-a", "-i", "-p", ",".join(pids), "-FpcP"],
+        capture_output=True, text=True,
+    )
+    if result.stdout or result.stderr or result.returncode != 1:
+        raise SystemExit(f"Unexpected socket or lsof error: {result.stdout}{result.stderr}")
+
+
+def network_rules(online, tag=None):
+    if online and tag is None:
+        return ""
+    action = "allow network-outbound (with report)" if online else "deny network-outbound"
+    rules = ""
+    for kind, target in (
+        ("ip", '(remote ip "*:*")'),
+        ("dns", '(literal "/private/var/run/mDNSResponder")'),
+    ):
+        message = f'(with message "{tag}-{kind}")' if tag else ""
+        rules += f"({action} {target} {message})"
+    return rules
+
+
+def probe_network(tag, online, env):
+    # Exercise both filters without sending a query or contacting an external server.
+    rules = "(version 1)(allow default)" + network_rules(online, tag)
+    for family, address in (
+        ("AF_INET", ("127.0.0.1", 9)),
+        ("AF_UNIX", "/private/var/run/mDNSResponder"),
+    ):
+        code = (
+            f"import socket; s = socket.socket(socket.{family}); "
+            f"s.settimeout(1); s.connect_ex({address!r}); s.close()"
+        )
+        run("sandbox-exec", "-p", rules, sys.executable, "-I", "-c", code, env=env, timeout=5)
+
+
+@contextmanager
+def monitor_network(args, env):
+    if not args.audit_network:
+        yield network_rules(args.online)
+        return
+
+    tag = f"WLP{uuid.uuid4().hex}"
+    with tempfile.TemporaryFile(mode="w+") as events:
+        with subprocess.Popen(
+            ["/usr/bin/log", "stream", "--level", "debug", "--style", "ndjson",
+             "--predicate", f'eventMessage CONTAINS "{tag}"'],
+            env=env, stdout=events,
+        ) as stream:
+            try:
+                time.sleep(1)
+                probe_network(f"{tag}-before", args.online, env)
+                yield network_rules(args.online, f"{tag}-app")
+                probe_network(f"{tag}-after", args.online, env)
+                time.sleep(1)
+                if stream.poll() is not None:
+                    raise SystemExit("Sandbox log stream stopped early")
+            finally:
+                stream.send_signal(signal.SIGINT)
+                try:
+                    stream.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    stream.kill()
+                    raise
+        events.seek(0)
+        messages = []
+        for line in events:
+            if line.startswith("{"):
+                event = json.loads(line)
+                if event.get("subsystem") == "com.apple.sandbox.reporting":
+                    messages.append(event["eventMessage"])
+    for stage in ("before", "after"):
+        for kind in ("ip", "dns"):
+            if not any(f"{tag}-{stage}-{kind}" in msg for msg in messages):
+                raise SystemExit(f"Missing {stage} {kind} probe, network audit inconclusive")
+    attempts = [msg for msg in messages if f"{tag}-app-" in msg]
+    if attempts:
+        raise SystemExit(f"{len(attempts)} outbound events: {attempts[:5]}")
+    print("IP and mDNSResponder probes verified before/after, no app events", flush=True)
+
+
+def sandbox_rules(network):
+    rules = "(version 1)(allow default)"
+    for path in (
+        ".warp-lite",
+        "Library/Application Support/dev.warp.WarpLite",
+        "Library/Preferences/dev.warp.WarpLite.plist",
+        "Library/Logs/warp-lite.log",
+    ):
+        rules += f'(deny file-read* file-write* (subpath {json.dumps(str(Path.home() / path))}))'
+    return rules + network
+
+
+def check_gui(home, env, args):
+    root = Path(__file__).resolve().parents[2]
+    runner = root / "target/debug/integration"
+    env = env.copy()
+    env.pop("ZDOTDIR")
+    env["WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS"] = "1"
+    env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    failures = []
+    with monitor_network(args, env) as network:
+        for index, name in enumerate(args.gui):
+            test_home = home / f"gui-{index}-{name}"
+            test_home.mkdir()
+            env["HOME"] = env["CFFIXED_USER_HOME"] = str(test_home)
+            env["WARP_INTEGRATION_TEST_ARTIFACTS_DIR"] = str(test_home / "artifacts")
+            print(f"GUI test: {name}", flush=True)
+            result = subprocess.run(
+                ["sandbox-exec", "-p", sandbox_rules(network), runner, f"test_lite_{name}"],
+                cwd=root, env=env,
+            )
+            if result.returncode:
+                failures.append(name)
+    if failures:
+        raise SystemExit(f"GUI tests failed: {', '.join(failures)}")
+
+
+def observe(executable, home, repo, env, args, launch, network):
+    rules = sandbox_rules(network)
+    marker = home / "ready"
+    marker.unlink(missing_ok=True)
+    input_marker = home / "input-ready"
+    input_marker.unlink(missing_ok=True)
+    log = home / "Library/Logs/warp-lite.log"
+    if log.exists():
+        log.rename(home / "previous.log")
+    rss = []
+    start_ns = time.time_ns()
+    start = time.monotonic()
+    ready = None
+    cycle = None
+    samples = 0
+    with subprocess.Popen(
+        ["sandbox-exec", "-p", rules, executable], cwd=repo, env=env
+    ) as app:
+        try:
+            while app.poll() is None:
+                elapsed = time.monotonic() - start
+                if (
+                    ready is None and marker.exists() and input_marker.exists() and log.exists()
+                    and b"Received Bootstrapped hook" in log.read_bytes()
+                ):
+                    ready = elapsed
+                    input_ms = (input_marker.stat().st_mtime_ns - start_ns) / 1_000_000
+                    state = marker.read_text().strip()
+                    print(
+                        f"ZLE ready in {input_ms:.1f} ms, bootstrap observed in {ready:.2f}s, {state}",
+                        flush=True,
+                    )
+                    # Only the default prompt includes NodeVersion. Its PTY flag proves
+                    # which preferences actually reached the shell.
+                    if state != f"0 ssh: command {int(not args.legacy)}":
+                        raise SystemExit("Unexpected SSH wrapper or prompt configuration")
+                    branch = "main" if launch % 2 else "feature-local"
+                    run("git", "switch", "-q", branch, cwd=repo, env=env)
+                    if args.require_cycle:
+                        cycle = subprocess.Popen([home / "observe-cycle"], env=env)
+                if ready is None and elapsed > 20:
+                    raise SystemExit(
+                        f"Shell bootstrap timed out (precmd={marker.exists()}, "
+                        f"zle={input_marker.exists()}, log={log.exists()})"
+                    )
+                check_sockets(app.pid)
+                samples += 1
+                if ready is not None and elapsed > ready + 2:
+                    value = run("ps", "-o", "rss=", "-p", str(app.pid), capture_output=True)
+                    rss.append(int(value.stdout) / 1024)
+                if ready is not None and elapsed >= ready + args.seconds:
+                    break
+                time.sleep(0.1 if ready is None else 1)
+            else:
+                raise SystemExit("Application exited early")
+        finally:
+            if cycle is not None and cycle.poll() is None:
+                cycle.terminate()
+                cycle.wait(timeout=5)
+            if app.poll() is None:
+                script = (
+                    'ObjC.import("AppKit"); $.NSRunningApplication.'
+                    f'runningApplicationWithProcessIdentifier({app.pid}).terminate'
+                )
+                try:
+                    run(
+                        "osascript", "-l", "JavaScript", "-e", script,
+                        timeout=5, stdout=subprocess.DEVNULL,
+                    )
+                    app.wait(timeout=12)
+                finally:
+                    if app.poll() is None:
+                        app.terminate()
+    if app.returncode or (home / "unexpected-command").exists():
+        raise SystemExit(f"Abnormal exit ({app.returncode}) or automatic gh/ssh invocation")
+    if b"no asset exists at path" in log.read_bytes():
+        raise SystemExit("Missing runtime asset")
+    if args.require_cycle and (cycle is None or cycle.returncode != 0):
+        raise SystemExit("Did not observe both sleep/wake and offline/online during the run")
+    print(
+        f"{samples} IP socket samples clear, no gh/ssh, "
+        f"median RSS {statistics.median(rss):.2f} MiB, max sample {max(rss):.2f} MiB",
+        flush=True,
+    )
+    return input_ms, statistics.median(rss)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument(
+        "--legacy", action="store_true", help="Seed an old database, PR prompt and SSH settings"
+    )
+    parser.add_argument("--online", action="store_true", help="Allow outbound IP during observation")
+    parser.add_argument(
+        "--audit-network", action="store_true",
+        help="Check tagged sandbox events for IP and DNS service access, including short attempts",
+    )
+    parser.add_argument("--seconds", type=int, default=10, help="Seconds to observe after bootstrap")
+    parser.add_argument(
+        "--require-cycle", action="store_true",
+        help="Require real sleep/wake and network loss/recovery during an online audit",
+    )
+    parser.add_argument("--runs", type=int, default=1, help="Launches using the same temporary data")
+    parser.add_argument(
+        "--gui", nargs="+", metavar="CASE",
+        help="Also run isolated integration cases (names without test_lite_) after the app exits",
+    )
+    args = parser.parse_args()
+    if args.seconds < 3:
+        parser.error("--seconds must be at least 3")
+    if args.runs < 1:
+        parser.error("--runs must be positive")
+    if args.require_cycle and not (args.online and args.audit_network):
+        parser.error("--require-cycle requires --online --audit-network")
+    if args.gui and not all(name.isidentifier() for name in args.gui):
+        parser.error("--gui expects test names without paths")
+    with tempfile.TemporaryDirectory(prefix="warp-lite-") as root:
+        home = Path(root).resolve()
+        domain = f"dev.warp.LiteCheck{uuid.uuid4().hex}"
+        executable = prepare_copy(args.app, home, domain)
+        repo, env = fixture(home)
+        if args.require_cycle:
+            run(
+                "swiftc", Path(__file__).with_name("warp_lite_cycle.swift"),
+                "-module-cache-path", home / "modules", "-o", home / "observe-cycle", env=env,
+            )
+        db = home / "Library/Application Support" / domain / "warp.sqlite"
+        terminal = seed_database(db, repo) if args.legacy else None
+        try:
+            if args.legacy:
+                prefs = home / "legacy.plist"
+                prefs.write_bytes(plistlib.dumps(legacy_preferences()))
+                run("defaults", "import", domain, prefs)
+            measurements = []
+            with monitor_network(args, env) as network:
+                for launch in range(args.runs):
+                    measurements.append(observe(executable, home, repo, env, args, launch, network))
+                    check_database(db, terminal)
+            if len(measurements) > 1:
+                times, rss = zip(*measurements[1:])
+                print(
+                    f"{len(times)} relaunches: ZLE median {statistics.median(times):.1f} ms, "
+                    f"max {max(times):.1f} ms; idle RSS median {statistics.median(rss):.2f} MiB, "
+                    f"max of medians {max(rss):.2f} MiB"
+                )
+            if args.legacy:
+                backups = list(db.parent.glob("warp-before-migration-*.sqlite"))
+                if len(backups) != 1:
+                    raise SystemExit(f"Expected one migration backup, saw {len(backups)}")
+                check_database(backups[0], terminal)
+                saved = run("defaults", "export", domain, "-", capture_output=True).stdout
+                stored = plistlib.loads(saved.encode())
+                for key, original in legacy_preferences().items():
+                    if key not in stored or json.loads(stored[key]) != json.loads(original):
+                        raise SystemExit(f"Legacy preference changed: {key}")
+            if args.gui:
+                check_gui(home, env, args)
+        finally:
+            subprocess.run(["defaults", "delete", domain], stderr=subprocess.DEVNULL)

@@ -503,6 +503,7 @@ codebase_index_persistence = ["full_source_code_embedding"]
 well_known_mcp_ids = []
 factory_mcp = []
 warp_lite = [
+    "warp_assets/warp_lite",
     "osc_hyperlinks",
     "render_continuous_block_selections_with_single_border",
     "shell_selector",

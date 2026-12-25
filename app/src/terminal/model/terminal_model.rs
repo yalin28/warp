@@ -2364,7 +2364,7 @@ impl TerminalModel {
     }
 
     /// Applies prompt metadata through the normal once-per-block path.
-    fn apply_precmd_to_fresh_block(&mut self, data: PromptMetadata) {
+    fn apply_precmd_to_fresh_block(&mut self, mut data: PromptMetadata) {
         self.ignore_bootstrapping_messages = false;
         let session_id = data.session_id;
         let mut env_vars = HashMap::new();
@@ -2372,11 +2372,13 @@ impl TerminalModel {
             env_vars.insert("KUBECONFIG".to_string(), kube_config);
         }
         let handled_after_inband = data.was_sent_after_in_band_command();
+        let aliases = data.aliases.take();
         self.block_list.apply_precmd_to_active(data);
 
         self.emit_handler_event(HandlerEvent::Precmd {
             session_id: session_id.map(|id| id.into()),
             handled_after_inband,
+            aliases,
             env_vars,
         });
     }
@@ -2538,6 +2540,7 @@ pub enum HandlerEvent {
     Precmd {
         session_id: Option<SessionId>,
         handled_after_inband: bool,
+        aliases: Option<String>,
         env_vars: HashMap<String, String>,
     },
     Preexec,

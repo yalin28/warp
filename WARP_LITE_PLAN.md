@@ -1,10 +1,153 @@
-# Warp Lite 自用版剩余开发计划
+# Warp Lite 自用版开发与验收
 
-**基线**　2026-12-12 · `cursor/warp-lite-0582` · `31aa01f82` · macOS Apple Silicon · `warp-oss`
+**范围**　macOS Apple Silicon 上的 `warp-oss`。打开即用本地 Shell，保留 Warp 的编辑、补全、历史和命令块。窗口组织和操作反馈参考 [Rex](https://www.superlogical.com/rex)、[Mac 操作](https://www.superlogical.com/rex/docs/reference/mac-actions)与[界面设置](https://www.superlogical.com/rex/docs/reference/mac-settings)。用户主动运行的 SSH、Git、Codex、Claude Code 等照常工作。应用不接入账户、云同步、Agent 编排、远端扩展或自动更新。独立 TUI、其他平台和公开发行不在本轮范围内。
 
-目标是打开应用就能在本地工作。窗口布局参考 Rex 的 Mac 客户端，输入、补全、命令块和历史沿用 Warp。断网、没有账户、只有本机 Shell 时，这些功能都要完整可用。
+**对照基线**　`26964bdb9`，安装包 `20261223.144922`。正式应用 299.40 MiB，主程序 293.31 MiB，其中可匹配的引导 PNG 占 39.74 MiB。macOS 本机 Cargo 正常与构建依赖按包名和版本去重，完整 GUI 938 个，Lite 开发版与正式包均为 823 个。包体按文件字节统计，依赖数不代表运行性能。
 
-**当前进度（2026-12-23）**　P0 已有可复测的本地样本，P1 已接通纯 Shell 输入路径。已归档 P0.3 五张基准图，P1.1 已限制外部候选命令。P2.1–P2.3 已完成主要实现，P2.4 已完成两种尺寸的截图和自动回归。P3.1–P3.3 已清理本地入口和设置搜索。P3.4 已验证启动与重启时的外观偏好。P3.5 已补齐主要本地界面的双语文案并验证设置搜索。P4.1 已核对本地数据读写关系，P4.2 已兼容旧窗口布局。P4.3 已实现数据库迁移、备份和回退保护。P4.4 已通过四组双启动和备份回退验证。P5.1 已移除 GUI 更新与邀请入口，Lite 不再初始化遥测和实验。P5.2 已移除 Lite 的 Agent 会话和 MCP 后台服务。P5.3 已移除 Lite 的 Drive 同步与共享会话服务。P5.4 已停用 Lite 的认证、团队服务和生产服务配置。P6 已清理首批编辑器残留、macOS 分类器特性和技能资源。P6.2 已拆出多 Agent 请求、AWS 凭据、云端追踪和 MCP 运行库，并将旧消息读取与 MCP SDK、托管密钥管理器及部分凭据刷新逻辑分离。Lite 已移除 Agent 事件订阅和消息队列，并拆出 Firebase 登录和账户持久化，当前依赖为 823 个包。服务端客户端已解除对云对象和 AI 实现的依赖。云对象模型仅引用共享 AI 类型，云对象更新器不再读写 AI 历史。P2.4 的参考图复核和人工验收项保留在下方。P7.3 已完成正式包、DMG 和安装副本启动，P7.4 已更新 README。
+已有免登录启动、本地工作区、双语设置、[数据清单](docs/warp-lite/p4-1.md)、[备份回退](docs/warp-lite/p4-3.md)和[旧库双启动](docs/warp-lite/p4-4.md)记录。历史截图见[初始界面](docs/warp-lite/baseline/)、[双尺寸工作区](docs/warp-lite/p2-4/)及[中文设置](docs/warp-lite/p3-5/)。下面只跟踪本轮工作，代码验证与正式包实测分别记账。
+
+**下一步**　按用户确认暂缓整机睡眠和网络切换，P0.4 保留部分通过。P1.5 待实机拼音选词。P2 还需测正式包的输入和拖动耗时，并按[本轮记录](#本轮记录)拆分仍有调用方的共享依赖。
+
+## P0　关闭后台外联，移除废弃资源
+
+| 编号 | 状态 | 开发任务 | 验收标准 |
+| --- | --- | --- | --- |
+| P0.1 | 已验证 | 阻止旧提示符和页脚启动 GitHub 查询 | 自定义提示符带 PR、默认提示符和旧配置恢复均不创建 GitHub 订阅或启动定时 `gh`。本地分支、差异和用户主动执行的命令可用，保留原偏好。 |
+| P0.2 | 已验证 | 隔离 SSH 扩展 | Lite 开发版和正式版均不注入 SSH 包装、不探测或安装远端程序。旧的自动安装偏好无效，普通版原行为和正式包的跨窗拖动保留。 |
+| P0.3 | 已验证 | 从构建源头排除引导、营销和推广素材 | 重新构建正式包，核对签名、包内文件与主程序嵌入字节，废弃图片和技能均为零。保留本地界面与 Shell 所需资源，普通版仍能加载自身素材。记录同口径体积。 |
+| P0.4 | 部分通过 | 核对正式包离线行为与运行资源 | 按下文网络矩阵记录两轮结果。空配置和旧配置均可启动，无资源缺失、意外外联或自动命令。 |
+
+**网络矩阵**　使用隔离目录、干净的 zsh、本地 Git 样本和带旧 PR 提示符的配置副本。第一轮断网跑 L1–L7。第二轮保持联网，不输入联网命令，逐一检查启动、恢复、切分支、补全、设置、空闲 10 分钟、睡眠唤醒、重连和退出。区分应用、自动子进程和用户主动命令。记录 DNS、HTTP、WebSocket 和失败重试，前两类非本地请求尝试均须为零。单次套接字采样、仅禁用 HTTP 或模拟重连均不能替代实测。
+
+## P1　日常操作与中文界面
+
+| 编号 | 状态 | 开发任务 | 验收标准 |
+| --- | --- | --- | --- |
+| P1.1 | 已验证 | 清理项目树和提示符编辑器的英文与失效入口 | 本地文件只有一个外部编辑器入口，目录、复制路径、插入路径等动作与文案一致。中英文切换、中文路径和行列跳转正确，旧 IDE 和 AI 入口不出现。 |
+| P1.2 | 已验证 | 快速选择并区分同目录会话 | 横排和竖排可用无冲突快捷键唤起，保留清屏快捷键。能按名称、前台程序和路径查找，当前任务与退出状态可辨。方向键选中、Enter 切换、Esc 退回原窗格，草稿与焦点不丢。 |
+| P1.3 | 已验证 | 减少重复路径和悬停时的布局跳动 | 标签、窗格和提示符分工清楚。聚焦、移入和移出时标题与终端网格稳定。长中文路径、放大字体、窄窗下操作可达。 |
+| P1.4 | 交互已验证 | 打磨分屏、焦点和侧栏反馈 | 切换焦点、开关窗格和侧栏时过渡连续，可中断，不延迟键盘输入。快速拖动、缩放还原、切换标签不丢焦点，不误触。对照两种尺寸录制或实测。 |
+| P1.5 | 部分通过 | 补全与真实工作区回归 | 用两个分支、中文和空格路径、同前缀文件与别名跑 L2–L7。覆盖异步候选过期、生成器失败、拼音选词、全屏程序和真实外部编辑器。 |
+
+**界面样本**　1440×900 与 960×640，分别观察单标签、十标签、左一右二分屏、横竖切换和重启恢复。保留浅色默认、胶囊标签、紧凑的连续输出、可辨的选区和退出状态。对照[三窗格](docs/warp-lite/p2-4/narrow/split.png)和[选择器](docs/warp-lite/p2-4/narrow/picker.png)，检查焦点边框、悬停按钮、标题截断、补全遮挡和全屏程序边缘字符。
+
+## P2　性能与共享依赖
+
+| 编号 | 状态 | 开发任务 | 验收标准 |
+| --- | --- | --- | --- |
+| P2.1 | 启动与集成帧已测 | 建立可比较的正式版性能基线 | 同机同配置记录系统、字体、缩放、样本和构建号。多次测量首次可输入时间、空闲 RSS、大量输出下的输入延迟与分屏拖动帧耗时，记录中位数和最差样本并复测回归。 |
+| P2.2 | 已裁减部分订阅 | 按实际消费者拆分遗留服务 | 逐项核查云对象、服务端客户端、托管密钥、Agent 历史和输入渲染。区分旧库解码、测试、共享类型和运行服务。移除无人使用的实现与订阅，保留迁移和其他目标需要的能力。 |
+| P2.3 | 产物已核对 | 核对依赖、资源与安装副本 | 记录包名、依赖路径、剩余用途和验证结果。检查设置 schema、模板、图标、框架及旧入口。依赖脚本通过，重跑迁移回退与 L1–L8，记录最终签名包、体积和遗留项。 |
+
+## 验收矩阵
+
+| 编号 | 可重复操作 | 合格结果 |
+| --- | --- | --- |
+| L1 启动 | 无账户、空数据首次启动，再从旧配置启动。新建窗口、标签和分屏 | 直接出现可输入的本地 Shell，无空白页、登录、引导、崩溃或卡死 |
+| L2 补全 | 在样本仓库输入 `git che`、`git checkout `、`cd 中文`，再在 `cat  后缀` 中间补带空格文件名。切到另一目录重复 | 本地上下文正确，候选可选可取消，字符转义正确，右侧文本保留，不主动执行或联网 |
+| L3 编辑 | 鼠标移到行中，中文组词时按 Enter，跨行选取、粘贴、撤销重做，切换窗格再返回 | 组词确认不执行命令，未提交文本和光标仍在，撤销不误改历史，执行一次只生成一个命令块 |
+| L4 历史与块 | 输入部分旧命令，接受灰字或浏览历史后取消，再回填修改。运行一个成功和一个失败命令，搜索、选块、复制 | 草稿可恢复，历史无 AI 条目，退出状态可辨，复制内容准确，连续排版不丢块边界 |
+| L5 终端兼容 | 在分屏打开 Vim、less 或 tmux，拖动边界、缩放、滚动、退出，测试 Ctrl+C | 键鼠传递正确，无补全抢键，网格和光标对齐，退出后原会话可继续编辑 |
+| L6 工作区 | 四标签、左一右二分屏。切换横竖布局、跨窗拖动、最大化还原、重启。搜索中文文件并用外部编辑器打开 | 聚焦、路径和布局正确，不自动重新执行命令，无多余会话栏和空编辑窗格 |
+| L7 本地化 | 切换简中与英文，搜索设置、命令面板，调用旧快捷键和深链，重启 | 切换即时生效，保留偏好，旧入口不可达，命令与用户内容不被翻译 |
+| L8 离线与清理 | 完成 P0 两轮网络检查、P2 引用与包清单对账，核验安装副本和源包 | 无后台外连尝试、无废弃资源、无未解释依赖，日常终端和用户主动启动的程序仍可用 |
+
+## 复测入口
+
+单独构建 Lite，避免 Cargo 合并其他目标的默认特性。完整特性叠加 Lite 的 GUI 集成测试只能证明其覆盖的交互。只使用临时数据或脱敏副本，不覆写个人库和已安装应用。
+
+```bash
+./script/test_warp_lite_dependencies
+cargo check --locked -p warp --bin warp-oss --no-default-features --features gui,warp_lite
+./script/test_prepare_bundled_resources
+./script/macos/bundle --channel oss --artifact app --arch aarch64 --selfsign --dmg-name-suffix local-check
+app="target/release-lto/bundle/osx/Warp Lite.app"
+./script/macos/test_warp_lite_bundle "$app"
+./script/macos/test_warp_lite_startup "$app" --audit-network
+./script/macos/test_warp_lite_startup "$app" --legacy --runs 4 --audit-network
+./script/macos/test_warp_lite_startup "$app" --legacy --online --seconds 610 --audit-network
+git diff --check
+```
+
+[启动检查](script/macos/test_warp_lite_startup)会打开测试窗口。它复制并临时重签应用，改用随机的三段式 bundle ID 和独立偏好域，移除副本的协议注册。只改 `HOME` 无法隔离 macOS 的 `NSUserDefaults`。每次运行结束只删除本次创建的测试域和临时目录。默认限制应用及其子进程的出站 IP 和 mDNSResponder 访问，`--online` 保持系统原网络状态。原始签名、体积和嵌入资源均用[包检查](script/macos/test_warp_lite_bundle)核对原产物。
+
+`--audit-network` 只读取带当次随机标识的沙箱事件。启动前及退出后各发送一组本机 TCP 与 DNS 服务套接字探针，任一标记缺失即验收失败。能发现采样间隔内的短连接和失败尝试，不解析协议，也无法覆盖其他系统服务代发的请求。已用一个额外的测试子进程校准，两次回环连接及一次保留域名解析共触发 3 个事件，检查按预期失败。
+
+实机验收在长测命令末尾加 `--require-cycle`。看到 `Network ready` 后，在观察窗口内完成睡眠唤醒、断网重连，并留足重试时间。[观察程序](script/macos/warp_lite_cycle.swift)只收集系统睡眠、唤醒和网络通断事件。负例已测，没有发生真实转换会失败。此项未通过前 P0.4 保留部分通过。
+
+```bash
+cargo test --locked -p warp --lib --no-default-features --features gui,warp_lite -- \
+  --test-threads=1 settings::schema_generation::tests lite_does_not_subscribe util::file::external_editor:: context_chips::prompt::tests features::tests \
+  terminal::warpify::settings::tests completer::test::lite_generators \
+  terminal::model_events::tests warp_lite::tests localization::tests \
+  test_tab_completion_with_cursor_movement test_tab_completion_with_multibyte_chars \
+  test_history_up_buffer_restoration test_history_up_multiline test_undo_redo \
+  test_tab_completion_with_leading_space test_tab_completion_with_spaces \
+  test_tab_completion_with_selection test_classic_tab_completions \
+  test_tab_completions_menu_for_classic_completions test_tab_completion_longest_common_prefix \
+  test_vim_escape_with_history_menu persistence::sqlite::tests::migration_ \
+  lite_discards_late_completions_after_edit_or_cursor_move
+cargo test --locked -p warp_assets --lib --no-default-features --features rust-embed/debug-embed
+cargo test --locked -p warp_assets --lib --no-default-features --features rust-embed/debug-embed,warp_lite
+cargo test --locked -p warp_completer --lib --no-default-features
+cargo test --locked -p warp_terminal --lib -- parse_dcs_precmd
+cargo build --locked -p integration --bin integration --features warp/warp_lite
+./script/macos/test_warp_lite_startup "$app" --audit-network --gui \
+  workspace_baseline local_completions session_picker drag_between_windows file_tree tab_close \
+  layout_narrow layout_wide native_menus local_entries settings_search saved_appearance \
+  restore_mixed_notebook_window restore_workflow_only_window frame_timing vim_session
+./script/macos/test_warp_lite_startup "$app" --audit-network --legacy --online --gui \
+  local_completions file_tree settings_search restore_mixed_notebook_window
+```
+
+`--gui` 先完成正式副本的启动、退出与数据库校验，再逐个运行 `target/debug/integration` 的 `test_lite_*` 用例。两段分别校准并审计网络事件。每个 GUI 用例有独立的测试主目录，禁用全局 Git 配置。 单项失败会继续运行后续用例，最后汇总失败项并以非零状态退出。
+
+## 本轮记录
+
+macOS 27.3，Apple Silicon，zsh。前一轮 47 项应用定向测试、184 项补全引擎测试以及普通版与 Lite 资源测试通过，补全引擎另有 4 项原有忽略项。本轮 15 项断网 GUI 功能测试、1 项帧耗时测试、3 项 Precmd 解码测试、44 项应用定向测试及单独的提示符和编辑回归通过。各测试组有重叠，数量不累加。GUI 测试使用完整特性叠加 Lite。正式包另行检查。
+
+### P0　2026-12-25
+
+- **最新正式包**　macOS arm64 自签名构建 `20261225.145731`。应用 243.63 MiB、主程序 237.60 MiB，比最初基线分别少 55.77 和 55.71 MiB。较上轮应用增加 0.05 MiB。主程序未命中 83 份废弃图片，三类 Shell 引导脚本与源码一致。DMG 57.72 MiB，`hdiutil verify`、只读挂载签名校验和应用逐文件比较通过。产物为 `target/release-lto/bundle/osx/Warp Lite.app` 与同目录 `Warp Lite-local-check.dmg`。未公证，未覆盖安装副本。
+- **P0.1–P0.2**　[渠道开关](app/src/features.rs)合并完毕后，Lite 移除 PR 与 SSH 远端服务开关，保留正式包跨窗拖动。[提示符](app/src/context_chips/prompt.rs)读取时跳过旧 PR 项，[终端](app/src/terminal/view.rs)拒绝建立 GitHub 订阅。[SSH 偏好](app/src/terminal/warpify/settings.rs)在 Lite 中不启用包装或安装流程。旧设置保留。zsh、Bash 语法和包装开关两种状态已检查，另在临时目录解包 Fish 4.10.0，用 `--no-config --interactive` 加载实际引导脚本。两组均完成 Bootstrapped，关闭时 `ssh` 为外部文件且参数透传到本地替身，打开时为函数。未连远端。正式渠道开关断言和断网双窗拖动均通过，后者使用 GUI 测试构建。
+- **P0.1 回归**　在[终端视图测试](app/src/terminal/view_tests.rs)中主动打开 PR 功能、模拟已抑制但会重试的默认校验状态和本地仓库。确认重试条件成立时 Lite 仍拒绝订阅，GitHub 模型为空。旧提示符过滤和保留偏好的用例、正式副本启动与本地分支切换均通过。
+- **P0.3**　[构建特性](crates/warp_assets/src/lib.rs)从编译阶段排除 `async/**`。普通 GUI 未启用该特性，Lite 开发和打包配置均已启用。按相同口径统计，应用依赖仍为 823 个，普通 GUI 938 个。普通版和 Lite 两组嵌入资源单测均通过。
+- **P0.4**　用本地 Git 样本和 zsh 测试。空配置包含 NodeVersion，旧配置含 PR 且没有 NodeVersion，检查 PTY 环境变量分别为 1、0，以确认读到了正确的提示符。两组都要求 SSH 包装关闭、`ssh` 解析为普通命令。用 PATH 中的记录脚本检查自动调用，用 `lsof` 抽样检查进程树。P0 构建 `20261225.134849` 的独立副本加载旧提示符并切换分支后，连网观察 610 秒，569 次采样未发现 IP 套接字，无自动 `gh` 或 `ssh`，退出正常。这轮使用新数据库，后续脚本才加入旧库迁移。构建 `20261225.142107` 用旧混合布局、旧设置及两条测试历史重新联网观察 610 秒。578 次套接字抽样通过，启动前与退出后共 4 个探针全部命中，应用和子进程未观测到出站 IP 或 DNS 服务事件，未自动调用 `gh` 或 `ssh`。
+- **新包联网检查**　构建 `20261225.145731` 加载旧混合布局、历史和偏好，在本地仓库切换分支后观察 610 秒。进程树 575 次套接字抽样均通过。启动前和退出后共 4 个探针命中，未观测到出站 IP 或 DNS 服务事件、自动 `gh` 或 `ssh`。退出、旧库备份与偏好校验正常。按用户确认，整机睡眠唤醒和真实断线重连留待实测。补全与设置的联网验证使用隔离 GUI 构建，未向正式包注入键鼠事件。
+- **上一轮正式包断网检查**　对构建 `20261225.142107` 的临时副本限制出站 IP。空配置启动一次，旧提示符加旧混合布局连续启动四次。每次启动后切换分支并观察 10 秒。共 97 次采样，未发现 IP 套接字、自动 `gh` 或 `ssh`、资源缺失日志或异常退出。旧库只产生一份迁移前备份，原终端 UUID、两条历史、笔记及旧提示符保留，主库与备份的完整性检查通过。再次启用 IP 和 DNS 事件审计，旧库 4 次启动共 57 次套接字抽样，前后 4 个探针有效，应用树无命中。
+- **新包断网检查**　构建 `20261225.145731` 在临时标识下做空配置 1 次、旧库 4 次启动，每次引导后观察 10 秒。共 106 次套接字检查，IP 与 DNS 事件均为零，前后探针有效。未触发 `gh`、`ssh`、资源缺失或异常退出。旧库迁移前备份 1 份，终端 UUID、历史、笔记、PR 提示符、SSH 自动安装偏好及完整性检查通过。
+- **断网 GUI**　关闭进程树出站 IP 与 mDNSResponder 后，15 项 GUI 用例通过，包括旧混合布局、设置、项目入口、双尺寸四角、分屏、Vim 长文件与跨窗拖动。已修正 Ctrl+C 断言，等待输入框恢复后验证中文草稿。全屏网格等待 SIGWINCH 重绘后再比对尺寸。Rust 的历史、选块、复制和搜索定向用例通过。并行初始化本机模拟服务曾触发嵌套运行时错误，失败的 9 项按单线程复测通过。 首次串跑时，跨窗用例遇到测试框架未找到活动窗口。更新复测脚本后整组通过，15 项功能、1 项帧耗时和追加的跨窗复测均通过，前后探针有效，应用树无 IP 或 DNS 服务事件。
+- **联网 GUI**　同样用隔离的测试主目录和随机标识网络审计，覆盖 `local_completions`、`file_tree`、`settings_search` 和 `restore_mixed_notebook_window`。前后探针全部有效，未记录 IP 或 DNS 服务访问，范围限 GUI 集成进程树。
+- **隔离校正**　早期仅指定临时主目录的启动检查不计入旧配置验收。系统偏好文件的修改时间与当次启动重合，没有修改前的逐键快照，无法确认具体变化。之后改用临时标识，未覆盖个人配置或安装副本。 本轮测试前后只核对个人偏好文件与数据库的元数据，修改时间、大小和文件编号均未变化。
+
+### P1　工作区和输入
+
+- **P1.1**　项目树文本文件只保留一个外部编辑器入口。测试确认向 `cat ` 草稿插入中文和空格路径时自动引用，未执行命令。提示符编辑器、提示信息及项目树新增中文映射。断网 GUI 测试右击 `中文 示例.md` 并选择外部编辑器，检查目标路径和单窗格、单标签。中英切换、路径操作和提示符词条测试通过。[编辑器](app/src/util/file/external_editor/mod.rs)修正 Vim 与 Neovim 的无效 `+行:列` 命令，临时主目录下系统 Vim 禁用配置与历史，实测在 `中文 示例.txt` 第 2 行第 4 列。Cursor、VS Code、Zed 的 URL 含中文、空格、`#`、`?` 和 `%20`，解码后路径与行列无损。未启动个人图形编辑器。
+- **P1.2**　`⌘J` 打开会话选择器，保留 `⌘K` 清屏。横竖布局、程序名、目录、上下键、数字切换、Esc、原分屏草稿和 Ctrl+C 已测试。普通搜索按可见路径匹配，绝对路径查询才使用完整目录，避免临时主目录误命中。程序名来自执行事件中的首个顶层命令，复合命令与嵌套 Shell 不保证始终对应当前进程。
+- **P1.3–P1.4**　单窗格不重复显示目录，分屏只显示末级目录，悬停按钮预留宽度，焦点边框用 100 毫秒过渡。两种尺寸下覆盖十标签、长中文目录、放大字体、三窗格、最大化还原和全屏网格四角。两种尺寸下实测悬停、离开后 3 个终端行列数不变。连续六次反向拖移分界线后左侧增宽、右侧两格收窄，焦点仍在右下。项目树连续开合后直接续写原草稿，跨窗拖动后两侧标签和命令归属正确。帧耗时归 P2.1。
+- **P1.5**　[补全引擎](crates/warp_completer/src/completer/suggest/mod.rs)按文件名原文匹配显示标签与高亮，写回时保留 Shell 转义。[临时仓库用例](crates/integration/src/test/input.rs)验证 Git 和启动配置里的 `gco` 别名补全，当前分支仍是 `main`。输入 `cat hello` 后按 Tab 补齐共同前缀，行中 `cat hello\ wo 后缀` 补成 `cat hello\ world 后缀`。新增别名快照随提示符更新，异步请求保留原快照。断网 zsh 中创建 `gcnew`、改绑 `git switch` 和删除后分别验证分支补全与会话状态，均通过。3 项 Precmd 解码测试通过，空列表可清除别名。另在 Bash 交互 PTY 和 Fish 4.10.0 中验证新增、清空及无变化三种上报。测试 Git 分支生成器主动返回 128，标记确认走到失败路径、草稿保留，恢复后补全正常。在全屏 Vim 中输入、按 Tab、退出不保存，回到原 Shell 执行检查通过。[Vim 长文件用例](crates/integration/src/test/workspace.rs)在分屏中打开 1000 行中文文件，持续一分钟交替最大化与还原 12 次，每次跳转首行或末行并检查屏幕内容。退出、关闭窗格后原中文草稿和焦点保留。中文组词 Enter 已用合成事件验证，真实拼音选词待实测。
+- **过期结果**　[输入回归](app/src/terminal/input_tests.rs)确认，在光标移动或插入中文后，迟到的候选不会覆盖草稿或打开旧菜单。
+
+### P2　下一步拆分依据
+
+| 依赖及代码入口 | 已确认的用途和边界 | 下一步 |
+| --- | --- | --- |
+| [cloud_objects](app/src/cloud_object/mod.rs)、[CloudModel 与 SyncQueue](app/src/lib.rs) | 工作区与旧数据仍使用共享对象和 ID。Lite 启动跳过模型与同步队列注册 | 先隔离旧库读取与恢复所需类型，再移出同步实现 |
+| [warp_server_client](app/src/server/server_api.rs) | 共享应用接口与认证事件仍编译，Lite 不启用 Firebase 与事件流 | 逐个移除本地路径中的客户端消费者 |
+| [warp_managed_secrets](crates/managed_secrets/src/lib.rs) | 共享表单和接口需要值类型，Lite 未启用管理器 | 将非必要调用移到完整功能下，保留兼容类型 |
+| [agent_history 和输入](app/src/terminal/input.rs) | 输入与终端仍引用技能、动作类型。Lite 跳过 Agent 页脚、状态与排队视图 | 按模型、渲染和持久化分别隔离，复测旧库及输入 |
+
+- **P2.1**　同机默认外观，单窗口 zsh。构建 `20261225.142107` 临时副本从创建进程到观察到 Shell 引导完成，空配置 2.45 秒，首次迁移 2.39 秒，同一旧库随后三次为 0.49、0.48、0.47 秒。三次重启各自的空闲主进程 RSS 中位数为 208.48、208.25、208.41 MiB，最高采样 208.50 MiB。引导耗时包含轮询误差。编译期间旧包启动超时，单独复测通过。帧耗时用例改成先确认两个 Shell 就绪再施加输出负载，预跑失败不计样本。
+- **新包启动基线**　`Mac15,12`，24 GiB，macOS 27.3，Hack 13，缩放 100%，单窗口。`20261225.145731` 从创建进程到第一次完成 bootstrap 后的 `zle-line-init`，空配置 2666.6 ms，首次迁移 2589.7 ms。复用同一旧库的 3 次重启为 694.1、728.9、687.0 ms，中位 694.1 ms，最慢 728.9 ms。每次就绪 2 秒后至第 10 秒采样，3 次主进程 RSS 中位数分别为 208.34、208.91、208.47 MiB，整体中位 208.47 MiB，最高单次采样 209.05 MiB。ZLE 指标仅代表 Shell 已能接收输入。
+- **真实窗口帧耗时**　`test_lite_frame_timing` 采用 GUI 集成构建，960×640，左右两格。右侧每 16 ms 输出 64 行，左侧输入 12 个字符，分界线连续拖动 12 次。记录事件交给窗口至该窗口下一帧完成回调的间隔。第一轮输入中位 10.28 ms、最大 14.32 ms，拖动中位 8.94 ms、最大 14.06 ms。第二轮输入中位 9.55 ms、最大 14.11 ms，拖动中位 9.54 ms、最大 15.06 ms。断网整组复测时输入中位 9.87 ms、最大 16.29 ms，拖动中位 9.13 ms、最大 15.85 ms。每步检查焦点与运行中命令，输入后检查草稿，拖动后核对列数。数据不包含系统输入设备和显示器延迟，不能代替正式包性能。当前测试进程没有 macOS 系统事件投递权限，未改权限或向正式包发送按键，正式包的两项耗时仍待测。
+- **P2.2**　开发与打包两种配置均通过[依赖断言](script/test_warp_lite_dependencies)。上表列出待拆分的消费者，未删除旧库兼容类型。核对后，技能、MCP、全局规则是主目录监视器的消费者，远端索引由 AI 上下文与搜索使用。已给 Lite 移除主目录监视、强制遍历忽略的技能目录、远端索引及仓库快照订阅，保留本地项目树和 Git 监视。应用和 GUI 测试构建、13 项断网工作区及恢复用例已通过。用 `cargo tree --depth 1 --edges normal,build` 确认上述 4 组均为 `warp` 的直接依赖，包含 `cloud_object_client`、`cloud_object_models` 和 `cloud_object_persistence`，版本均为 `0.1.0`。正式包仍为 823 个不同包名与版本组合，运行时裁减未减少依赖数。
+- **P2.3**　[设置说明生成器](app/src/settings/schema_generation.rs)在生成 Lite 类型定义前过滤账户、Agent、云平台、Drive、SSH 扩展、遥测及其他不可用字段，通知与编辑器嵌套类型同步裁减。普通版和 Lite 的对照测试、依赖和资源准备检查通过。未改偏好导入。保留图标、Dock 插件、命令行入口与第三方许可。生成许可时有 `GPL-2.0` 旧标识解析告警，需在分发前复核。只读核验 `/Applications/Warp Lite.app` 的签名和版本号 `20261223.144922`，没有替换。正式包的设置说明从 214 项降至 112 项，49 个定义均能从本地设置项到达，所有引用可解析，无 Agent、SSH、MCP 或 Drive 类型残留。签名、`warplite` 协议、图标、Dock 插件、命令行入口、许可文件与空框架清单均已核对。[包检查](script/macos/test_warp_lite_bundle)已加入引用检查，缺失定义和孤立自引用两组反例均按预期被拒绝。
+- **旧库回归**　沿用 [P4.3](docs/warp-lite/p4-3.md) 和 [P4.4](docs/warp-lite/p4-4.md) 的方法。启动脚本的 `--legacy` 现在复制仓库中的旧混合布局，加入两条历史，检查原终端 UUID、历史和笔记、唯一迁移前备份及 SQLite `quick_check`。定向测试另覆盖 WAL、失败回滚和导入不覆盖现有目标。
+
+## 历史记录
+
+<details>
+<summary>截至 2026-12-23 的 29 轮记录，沿用当时的任务编号</summary>
 
 ### 第二十九轮 · 本机切换与正式包
 
@@ -53,7 +196,7 @@
 ### 第二十二轮 · 历史消息与服务实现分离
 
 - **依赖对比**　沿用第二十一轮的 macOS Apple Silicon 统计口径，Lite 从 894 降至 848 个包，增加 `release_bundle,extern_plist` 后仍为 848。完整版 GUI 保持 946 个包。[依赖检查](script/test_warp_lite_dependencies)增加了对 `rmcp`、Grok OAuth、托管密钥管理器、Tink 和 HPKE 的检查。
-- **MCP 历史**　[共享结果类型](crates/ai/src/agent/action_result/mcp.rs)在 Lite 直接保留协议中的工具输出与资源内容。[回归测试](crates/ai/src/agent/action_result/convert_tests.rs)验证 JSON 展示、图片和二进制资源往返。仅启用 `agent_mode` 不再引入 `rmcp`，`mcp_server` 负责启用 SDK 和服务。
+- **MCP 历史**　[共享结果类型](crates/agent_history/src/agent/action_result/mcp.rs)在 Lite 直接保留协议中的工具输出与资源内容。[回归测试](crates/agent_history/src/agent/action_result/convert_tests.rs)验证 JSON 展示、图片和二进制资源往返。仅启用 `agent_mode` 不再引入 `rmcp`，`mcp_server` 负责启用 SDK 和服务。
 - **AI 和云端凭据**　Lite 不编译 Grok OAuth、Gemini Enterprise 凭据刷新、托管密钥上传及 GCP 凭据准备。[托管密钥共享层](crates/managed_secrets/src/lib.rs)保留客户端接口、密钥值和身份接口，管理器由 `manager` 特性引入。完整版、TUI 和密钥 WASM 包显式保留所需能力。
 - **仍需拆分**　`ai` 与 `warp_multi_agent_api` 仍用于输入、历史和持久化。云对象、本地存储和共享窗口仍引用 `cloud_object_*`、`warp_server_auth`、`warp_server_client`，认证和表单仍引用 `warp_managed_secrets` 的接口及数据类型。包数量不代表应用包体积或启动耗时。
 
@@ -212,205 +355,4 @@ WARPUI_USE_REAL_DISPLAY_IN_INTEGRATION_TESTS=1 WARP_INTEGRATION_TEST_ARTIFACTS_D
 - **交互**　实测中文粘贴、行中编辑、撤销重做、历史回填、Shell 注释、多行命令、分屏及切换标签后恢复草稿。合成输入事件已测，系统中文输入法选词待测。尚需脱敏旧布局及日常配置完整 L1–L8。
 - **回归**　本机未安装 nextest，改用 `cargo test`。初测 37 项中 26 项因模拟 HTTP 服务嵌套 Tokio 运行时等问题失败。隔离测试依赖后，应用定向测试 58 项、编辑器 501 项、补全 183 项通过，补全另有 4 项忽略。以 `cargo build --offline -p integration --bin integration --features warp/warp_lite` 构建 GUI 测试，修正三项用例的输入设置初始化后，最终 8 项通过，覆盖自动候选、接受补全、历史搜索、窗格和会话恢复、组词期间输入。
 
-| 顺序 | 交付结果 | 开始条件 |
-| --- | --- | --- |
-| [P0](#p0) | 本地功能基线、可重现的构建和测试 | 从包含 `31aa01f82` 或等价改动的分支开始 |
-| [P1](#p1) | 一套纯终端输入、补全和历史路径 | P0 已记录实际行为 |
-| [P2](#p2) | Rex 风格的标签、分屏、会话切换和连续输出 | P1 的编辑与补全用例通过 |
-| [P3](#p3) | 中英文一致的本地菜单、设置与快捷键 | P2 的操作和布局已确定 |
-| [P4](#p4) | 本地恢复与旧数据迁移 | 已明确保留的设置和对象 |
-| [P5](#p5) | 移除后台服务、订阅和专用实现 | 先完成相关消费者改造和 P4 恢复验证 |
-| [P6](#p6) | 清除无用依赖、资源、构建开关和测试残留 | 按 P5 各模块逐批执行 |
-| [P7](#p7) | 可长期自用的独立应用包 | 在干净构建和旧数据升级两条路径通过验收 |
-
-## 1. 从提交记录判断进度
-
-以 `personal/main` 的 `2e69a1d33` 为共同基线，到 `31aa01f82` 共 127 次提交，涉及 1,001 个文件，新增 3,528 行、删除 298,728 行。后续若直接从当前的 `personal/main` 开工，会漏掉这些修改。先用 `git merge-base --is-ancestor 31aa01f82 HEAD` 确认起点，若历史已压缩则核对等价改动。
-
-[README 的里程碑](README.md) 和 [M1 功能清单](M1_FEATURE_INVENTORY.md) 反映早期范围。下面按提交和当前源码修正进度，已经删掉的页面无需重做一遍。
-
-| 历史证据 | 已有成果 | 仍需处理 |
-| --- | --- | --- |
-| `0d11cfdf6`、`089fcafd4`、`30e5956c9`、`4eb707c53`、`2e69a1d33` | Metal 工具缺失时可运行时编译，首轮入口裁剪，修过菜单初始化崩溃，支持简中和英文 | 保留构建回退。清理菜单时同步验证 action 注册和语言切换 |
-| `c69bef337`、`0f00aee37`、`2365a4faa` | Lite 直达本地终端，旧 Agent 默认值回落到本地标签，已有浅色、胶囊标签、连续输出、分屏标题 | 统一窗口层级、焦点、单窗格与分屏操作，处理旧偏好 |
-| `f4de85f6e`、`4b77be4a2`、`bbd0793ed` | 本地历史建议已从网络预测中分离，删除联网命令建议，Enter 回到 Shell | 输入仍有 AI 分类、会话、附件和触发键分支。先保护本地候选和编辑行为 |
-| `4b086fbe1`、`49d8a954e`、`95456c5f0`、`a513e58bf`、`ab11aef57`、`dbc6a2df0` | 已删 Drive 面板、引导、独立代码及笔记本窗格、差异窗格和多批设置、任务列表 UI | 查找菜单、搜索、旧布局、资源及共享类型里的消费者。保留项目树与终端输入编辑器 |
-| `6b60e8e3c` | 已有移除窗口 Agent 筛选字段的迁移 | 同样检查历史库、窗口布局、偏好、快捷键的升级和回退 |
-| `b4c22a29d`、`31aa01f82` | 为修复启动恢复了若干模型注册，部分在 Lite 下返回空状态或停止同步 | 先移除读取者和订阅者，再移除注册。直接跳过单例会重现启动崩溃 |
-
-上次已打包并确认 Debug 进程启动。下列判断来自静态检查及已有应用包，不代表已实测离线、Release、交互或迁移。
-
-## 2. 保留与删除的边界
-
-| 范围 | 保留 | 移除或限制 |
-| --- | --- | --- |
-| 终端 | PTY、Shell 集成、提示符、ANSI、替代屏幕、滚动、链接、复制、查找、书签、命令退出状态 | 托管终端、共享会话、远程接管、上传命令块 |
-| 智能补全 | 命令、别名、参数、路径、环境变量名、本地 Git 上下文、历史灰字与历史搜索 | 云预测、自然语言转命令、远程提示词、会话推荐。无需模型或 API key |
-| 自由编辑 | **执行前**任意落点、选区、多行、撤销重做、多光标、Vim 键位、中文输入法、历史回填后再编辑 | 不改写已经执行的输出，不恢复此前删除的 IDE、Notebook 或代码评审窗格 |
-| 本地工作区 | 多窗口、标签、分屏、缩放、恢复、启动目录、项目树、本地文件搜索、外部编辑器 | 账户、团队、订阅、Drive、云配置及同步。查找文件后可交给外部编辑器 |
-| 外部程序 | 用户自行运行的 `ssh`、`vim`、`tmux`、`git`、`codex`、`claude` 等照常读写终端 | 不内置 Agent 编排、MCP 管理、BYOK、对话索引、远端服务器或 Rex 跨设备协议 |
-| 应用 | 简中默认、英文切换、字体与快捷键、隐私保护、本地日志、手动安装 | 自动更新、遥测上报、崩溃上传、营销、反馈、教程、自动安装工具 |
-
-**自用版取舍。** 延续 M2 的浅色和顶部标签作为默认外观。侧栏复用已有竖排标签，作为另一种视图。此次不增加深色主题工程、独立 TUI 新功能或公开分发流程。终端内运行的全屏程序与仓库的 `crates/warp_tui` 是两件事，前者必须正常，后者只在共享代码变化时检查兼容。
-
-<a id="p0"></a>
-## P0　先固定验证基线
-
-- [ ] **P0.1 构建对照。** 记录提交号、系统、Shell、字体、显示缩放和实际启用的功能。确认 [OSS 入口](app/src/bin/oss.rs)、[Cargo 配置](app/Cargo.toml) 与 [运行脚本](script/run) 走 `warp-oss + gui,warp_lite`。记录首次可输入时间、空闲内存、包大小和依赖树，供 P6 比较。
-- [ ] **P0.2 固定样本。** 准备全新配置、当前 Lite 配置、含旧 Agent/Drive 布局的脱敏副本。准备本地 Git 仓库，含两个分支、中文目录、带空格路径、同前缀文件和一个别名。使用干净的 zsh 及日常配置各走一次文末 L1–L8。原始用户库不参与破坏性测试。
-- [x] **P0.3 固定画面。** 同一台 Mac、同一字号下，记录单窗格、四标签三窗格、竖排标签、补全弹层、设置搜索五张基准图。保留相同的命令和输出，便于 P2 只比较应用界面。记录已有失败，尤其是菜单启动、分屏恢复、切换语言和输入焦点。
-- [x] **P0.4 补最小回归。** 先复用 [输入测试](app/src/terminal/input_tests.rs) 的 `test_tab_completion_with_multibyte_chars`、`test_tab_completion_with_cursor_movement`、`test_history_up_buffer_restoration`、`test_history_up_multiline` 和 [编辑器测试](app/src/editor/view/mod_tests.rs) 的 `test_undo_redo`。仅给缺失的 Lite 行为补用例，确认测试确实开启 `FeatureFlag::WarpLite`，避免仅靠二进制入口的初始化。
-
-**通过条件**　同一份样本能重复触发补全、编辑、分屏、重启恢复。已记录哪些结果与目标不符，后续每批只重测受影响的部分。
-
-<a id="p1"></a>
-## P1　保住 Warp 输入体验，再拆掉 AI 路径
-
-| 交互 | 实现起点 | 目标行为 |
-| --- | --- | --- |
-| 编辑与选区 | [EditorView](app/src/editor/view/mod.rs)、[warp_editor](crates/editor/)、[InputBufferModel](app/src/terminal/input/buffer_model.rs) | 只有一份可编辑文本。鼠标点到行中后可改词、跨行选择、粘贴、撤销。候选及灰字不进入实际缓冲区 |
-| 本地补全 | [SessionContext](app/src/completer/mod.rs)、[warp_completer](crates/warp_completer/)、[候选列表](app/src/input_suggestions.rs) | 从当前窗格的工作目录、PATH、别名和命令签名生成候选。只替换光标处参数，保留引号、转义和右侧文本 |
-| 历史与灰字 | [历史建议](app/src/terminal/input/history_autosuggestion.rs)、[历史模型](app/src/terminal/history.rs)、[命令搜索](app/src/search/command_search/view.rs) | 按前缀和目录匹配，沿用现有接受键。回填后可编辑，取消能还原草稿，不混入对话、工作流或其他窗格的过期候选 |
-| 键盘与弹层 | [Input](app/src/terminal/input.rs)、[共用输入渲染](app/src/terminal/input/common.rs)、[弹层定位](app/src/terminal/input/inline_menu/positioning.rs) | 输入法组词优先，候选打开时按现有绑定选择或取消，随后才处理编辑和提交。全屏程序接管键鼠时按终端协议透传 |
-
-- [ ] **P1.1 分开三种数据。** 分别验证 Tab 候选、行尾历史灰字和历史搜索。有候选时 Esc 只关闭当前层。切换目录、光标、标签或窗格后丢弃过期异步结果。候选生成器失败时仍可直接输入。检查会调用外部命令的生成器，默认候选不得触发远程查询。
-- [x] **P1.2 缩短提交流程。** 从输入事件追到 Shell 写入，逐项拆除 `InputType::AI`、自然语言分类、`#` 搜索触发、Agent 斜杠命令、附件上传和对话切换。保留 Shell 注释、绝对路径、换行、粘贴保护、Ctrl+C 和历史草稿。图片单独粘贴不上传、不切模式，文件路径按 Shell 规则转义。
-- [ ] **P1.3 收拢渲染。** 核查 `terminal/input/{classic,terminal,universal,agent}.rs` 的实际调用。保留本地输入模式共用的编辑与提示符逻辑，删除只服务 Agent 的工具条、模型选择、上下文和状态。删除 [旧测试](app/src/editor/view/mod_tests.rs) 中已失效的切换 Agent 预期，补上文本、光标、无提交的断言。
-- [x] **P1.4 确定实际补全引擎。** [app/Cargo.toml](app/Cargo.toml) 仍有 `classic_completions`、`force_classic_completions` 和可选 `completions_v2`。按 Lite 实际运行路径验证命令签名和动态候选。单跑 v2 测试不能证明应用在使用 v2，不能按名称删除签名库或执行器。
-
-**通过条件**　L2–L5 在断网下通过。输入字面文本、接受候选、送给 PTY 的命令可分别断言。每次明确提交只执行一次。
-
-<a id="p2"></a>
-## P2　按 Rex 的 Mac 界面改造工作区
-
-以 [Rex 官网](https://www.superlogical.com/rex) 的产品画面为准。主要对照 [顶部标签与三窗格](https://www.superlogical.com/rex/hero-live/hero-window.webp?v=8)、[Mac 侧栏](https://www.superlogical.com/ScreenshotMac.webp)、[会话选择器](https://www.superlogical.com/videos/every-machine/poster-wide.webp?v=dbf23cad1e) 和 [单窗格全屏程序](https://www.superlogical.com/rex-twin/shots/k2w5nc-light.webp)。只参考窗口组织、密度、层级和反馈。图中 Claude Code、Vite、lazygit 的应用内容由各程序自己绘制。
-
-### 默认窗口
-
-```text
-┌──────────────────────────────────────────────────────────────────┐
-│ ● ● ●   项目 ▾    (终端 · src)    测试     日志      搜索  ⌘  ＋ │
-│ ┌──────────────────────────────┐ ┌─────────────────────────────┐ │
-│ │ zsh  ~/work/app    分屏 缩放 ×│ │ pnpm  ~/work/app            │ │
-│ │                              │ │ 本地开发服务                │ │
-│ │ ~/work/app  main › git status│ └─────────────────────────────┘ │
-│ │ 命令输出                     │ ┌─────────────────────────────┐ │
-│ │ ~/work/app  main › git ch▏   │ │ zsh  ~/work/app             │ │
-│ │                   补全列表   │ │ 测试输出                    │ │
-│ └──────────────────────────────┘ └─────────────────────────────┘ │
-└──────────────────────────────────────────────────────────────────┘
-```
-
-示意图只约定层级。下表尺寸为建议的 macOS 逻辑点起始值，需用 P0 截图校准。终端文字和行高遵守用户设置。
-
-| 区域 | 从当前实现到目标 | 验收细节 |
-| --- | --- | --- |
-| 窗口与顶栏 | [workspace/view.rs](app/src/workspace/view.rs)、[tab.rs](app/src/tab.rs)。浅灰中性底，原生红绿灯、本地会话选择、横向标签和操作区共用一行，高约 40–44 pt | 窗口有可拖动空白。标题只出现一次。当前标签为白色胶囊，其他标签弱化底色，悬停显示关闭或更多。保留重排和跨窗拖动 |
-| 会话选择与侧栏 | 复用 [竖排标签](app/src/workspace/view/vertical_tabs.rs)、[分组](app/src/workspace/view/tab_grouping.rs) 与现有标签模型。横排时点固定的叠层图标可筛选本地标签、切换或新建；竖排时用约 200–240 pt 的可调栏替代横排列表 | 以本机窗口或项目分组，行内展示程序、短路径和活动状态。选中行有浅底。无项目则显示当前目录。会话栏和文件树共用左侧空间，避免并排两列常驻 |
-| 窗格 | [pane_group/tree.rs](app/src/pane_group/tree.rs)、[pane_impl.rs](app/src/terminal/view/pane_impl.rs)。白色内容面，外边距和间距 6–8 pt，圆角 8–10 pt，细描边。单窗格也有紧凑标题，标题高约 26–30 pt | 左侧程序名和弱化路径，右侧左右拆分、上下拆分、放大还原、关闭。当前或悬停窗格显示操作，位置不跳动。非活动窗格降对比但文字可读，拖动分隔条命中范围不缩小 |
-| 连续输出 | [TerminalSpacing](app/src/settings/mod.rs)、[命令块绘制](app/src/terminal/block_list_element.rs)、[输入渲染](app/src/terminal/input/terminal.rs)。减少命令之间的空行，提示符与输出同列，默认不显示逐块卡片和常驻输入工具条 | 块模型保留。局部选中、整块复制、失败状态、块内查找仍可辨认。当前 Lite 的选中边框宽度为零，需验证背景高亮足够清晰 |
-| 补全与弹出层 | [inline_menu](app/src/terminal/input/inline_menu/) 和现有 WarpUI 菜单。候选跟随输入，在上下空间不足时换向或限高，主文本、参数说明、选中态有层级 | 不跨窗格遮住其他输入，不盖住当前行和输入法候选。小窗优先缩短路径，再收起低频操作，最后折叠侧栏 |
-
-- [x] **P2.1 先做顶部和单窗格。** 在现有 `Appearance` 与主题颜色上统一间距、圆角和焦点，复用按钮主题和持久化的 `MouseStateHandle`。不要全局改按钮或改写 ANSI 配色。窗口控件用系统字体，终端保留等宽字体。
-- [x] **P2.2 再做分屏和连续输出。** 复用分屏、放大、还原、关闭 action。保留当前输入位置偏好，默认让提示符紧跟输出。核对像素到行列的换算、滚动锚点、选择坐标、PTY 尺寸和全屏应用边缘字符。渲染标题时复用已有状态，避免重复获取 `TerminalModel` 锁。
-- [x] **P2.3 接入本地会话切换。** 一个条目对应一个实际标签，切换后恢复其上次聚焦的窗格和草稿。支持方向键、Enter、Esc 和已有数字快捷键。状态只取自本地命令开始、退出码或明确的事件，未知时留空。不要通过扫描输出猜测程序是否在等用户。
-- [ ] **P2.4 截图验收。** 在 1440×900 和 960×640 逻辑尺寸对照四张参考图。覆盖 1 个及 10 个标签、长中文路径、三窗格、悬停、非焦点、放大还原、全屏程序和字体放大。检查边缘对齐、焦点归属、文字截断、图标可点击和键盘可达，再回跑 L2、L3、L5、L6。
-
-<a id="p3"></a>
-## P3　收口所有入口和中文界面
-
-- [x] **P3.1 原生菜单。** [Lite 菜单](app/src/app_menus.rs) 仅构建本地操作。已清理对应注册、描述、默认快捷键和多余分隔线，冷启动及中英文菜单重建回归通过。
-- [x] **P3.2 封闭旁路。** 已检查本地菜单、Dock、命令面板、URI 和配置导入。移除旧 Drive 到项目树的跳转，阻止对话侧栏和云端窗格入口。底层模块删除与依赖清理仍按 P5、P6 推进。
-- [x] **P3.3 只保留有效设置。** [SettingsSection](app/src/settings_view/mod.rs) 已缩为外观、功能、快捷键、隐私、关于。逐行核查会话历史、第三方 Agent 标题、云同步、上传等残项。静态移除的控件不再创建，动态项用 `should_render`。同步清理搜索词、widget 深链、命令面板开关和上下文标志。隐私页保留本地历史与敏感内容保护。
-- [x] **P3.4 修正持久化矛盾。** Lite 固定浅色显示，保留原主题偏好。命令块分隔线仅在未设置时默认关闭。竖排标签按当前开关和窗口快照恢复，见第十轮。
-- [x] **P3.5 补齐简中和英文。** 沿用 [localization.rs](app/src/localization.rs) 的语言切换和原文回退。覆盖菜单、提示、弹层、设置、空结果、错误和关闭确认。清除已删除的翻译键。设置按行提供中英文搜索词，搜索“分屏”“补全”及对应英文时只返回相关项，清空可还原。命令、路径、输出和快捷键保持原文。
-
-**通过条件**　全新和旧配置都能打开全部本地设置。逐一验证菜单、命令面板、快捷键、深链和恢复入口，无孤立标题、空分组、无效按钮、错误跳转或隐形快捷键。
-
-<a id="p4"></a>
-## P4　先迁移个人数据，再拆服务
-
-- [x] **P4.1 列出读写关系。** 见[数据清单与验证](docs/warp-lite/p4-1.md)。 从 [启动逻辑](app/src/lib.rs)、[持久化层](crates/persistence/) 和设置初始化追踪数据库、TOML、平台偏好、钥匙串及窗口恢复键。区分账户标识、历史、书签、快捷键、会话布局、已删除功能专属数据。确认改为无账户后旧历史仍能找到。
-- [x] **P4.2 兼容旧布局。** 保留正常窗格、顺序、当前目录、分屏比例和选中项。旧 Agent、Drive、Notebook 等无法恢复的节点单独跳过，折叠空分支。整窗为空时创建一个本地 Shell。只恢复已有能力支持的状态，不能自动重跑历史命令或承诺恢复已退出的进程。
-- [x] **P4.3 迁移与回退。** 见[备份、导出和回退说明](docs/warp-lite/p4-3.md)。 比照 [已有迁移](crates/persistence/migrations/2026-12-10-003000_drop_agent_management_filters/) 新增向前迁移，更新 Diesel schema、读写模型与测试，保留已发布迁移历史。迁移前备份副本，失败时保留原库并提供本地错误提示。未同步笔记、工作流等用户内容先保留可导出的副本，不能当缓存静默删除。
-- [x] **P4.4 验证。** 见[双启动与回退验收](docs/warp-lite/p4-4.md)。 对新库、当前 Lite 库、旧混合布局、损坏配置各启动两次。核对历史数量、路径、键位、语言、布局。书签只在同一会话内验证标记、定位和取消。第二次无重复导入或回写，旧账户凭据不再被读取或刷新。用备份验证可回退。
-
-<a id="p5"></a>
-## P5　按依赖方向删除后台实现
-
-**每一批都执行同一个顺序。** 搜索构造、读取、订阅和退出回调 → 将仍需的本地能力移到已有本地模型 → 移除消费者和事件 → 删除注册、任务、客户端与专属类型 → 检查依赖和打包产物。每批结束都要冷启动、打开新窗格、恢复旧窗口并退出。空模型、恒假分支和空回调只能作为迁移中的临时状态。
-
-- [x] **P5.1 更新、推广、上报。** [启动与退出](app/src/lib.rs)、[服务请求](app/src/server/server_api.rs)、[遥测开关](crates/warp_core/src/telemetry.rs)。去掉工作区订阅、启动事件、退出 flush、更新状态和上传路径，保留本地错误日志与崩溃恢复。
-  - 验收时确认不请求公告、推荐、实验、更新或遥测。退出不等待上传。
-- [x] **P5.2 Agent 与 MCP。** 从输入、窗格标题、标签、搜索、恢复和项目树解除会话依赖，再拆 [AI 模块](app/src/ai/) 的对话、文档、编排、云环境、MCP 文件监听、模板迁移和进程管理。
-  - 验收时确认没有 Agent 占位模型、MCP 配置扫描或自动拉起的工具进程。直接运行 CLI 仍正常。
-- [x] **P5.3 Drive 与共享。** 检查 [Drive](app/src/drive/)、[云对象更新](app/src/server/cloud_objects/update_manager.rs)、[同步队列](app/src/server/sync_queue.rs) 和共享会话。先拆工作流别名、历史、退出保护对云对象的依赖，再移除队列、事件监听、持久化写入和重试。
-  - 验收时确认关窗、退出、断网重连均不恢复同步，不因虚构的未同步对象阻塞退出。
-- [x] **P5.4 认证、团队、服务端。** [启动路径](app/src/lib.rs) 已停用认证、团队策略、凭据刷新和生产服务，保留本地通信。共享类型和构建依赖归 P6。
-  - 验收时确认新机无登录引导，旧机不读凭据。无多余监听端口，保留必要本地通信。
-
-重点复查 `CloudEnvironmentCatalog`、`AIDocumentModel`、`AgentConversationsModel`、`CloudModel`、`UpdateManager` 和 `SyncQueue`。区分 `app/src/server/sync_queue.rs` 与 `warp_core::sync_queue::SyncQueue<SyncTask>`，它们有不同注册条件。不要用批量删除 `add_singleton_model` 的方式试错。
-
-**网络验收分两轮。** 先断网验证可用性，再在联网且无用户联网命令的环境核对请求。OSS 已移除生产服务配置，仍需核对共享代码及子进程的实际行为。用受控 Shell 排除启动脚本干扰，分别记录应用、自动启动的子进程和用户主动运行的程序。覆盖首次启动、恢复、补全、设置、空闲 10 分钟、睡眠唤醒、重连和退出。检查 DNS、HTTP、WebSocket、失败重试及定时任务，对超过观察期的任务用测试触发。应用及其自动任务的非本地请求和尝试均须为零。
-
-<a id="p6"></a>
-## P6　清到源码、依赖树和应用包
-
-- [ ] **P6.1 源码。** 使用 `rg` 从已删功能的 action、事件、类型名、设置键和 URI 反查。清理无调用模块、空实现、只剩测试的桩、遗留翻译、过期注释和为绕过检查添加的 lint 豁免。检查 [notebooks](app/src/notebooks/) 和 [code](app/src/code/) 中仍被输入、富文本、项目树使用的部分，先拆出共享逻辑再删专用代码。
-- [ ] **P6.2 依赖。** [app/Cargo.toml](app/Cargo.toml) 已定义 Lite 本地特性，依赖对比见第二十一至二十七轮。继续按消费者拆分 `ai`、`cloud_object_*`、`warp_server_*` 和托管密钥，核对工作区成员、构建脚本及 Cargo.lock。保留本地补全签名、Shell 集成和运行时 Metal 回退。
-- [ ] **P6.3 资源。** 新 Debug 包的 `Contents/Resources/bundled` 已为空，`skills` 和 `mcp_skills` 不再打入。继续从嵌入清单核查引导素材、模型权重、旧图标、模板、框架及 CLI 包装脚本。用新输出目录重新打包，不能只手动清理旧包。
-- [ ] **P6.4 共享目标。** 核对 `crates/warp_tui`、集成测试和其他二进制的依赖。仓库内确有其他目标使用的代码应归属使用方并退出 Lite 构建图；全仓无消费者的实现、crate、测试夹具和资源直接删除。旧数据解码仅保留必要字段及兼容测试，不能为读取旧字段保留整套服务。
-- [ ] **P6.5 对账。** 每个删除项记录“名称｜原消费者｜剩余引用及原因｜依赖路径｜包内文件｜运行证据”。完成时无未解释引用，无 Lite 专属死分支，无已移除服务的可执行实现、专属依赖和资源。旧迁移、迁移测试、共享协议及历史文档的合法命中逐项注明，不用全仓关键词数量代替验收。
-
-<a id="p7"></a>
-## P7　完成自用安装与维护
-
-- [ ] **P7.1 修正打包差异。** [script/macos/bundle](script/macos/bundle) 已修正 OSS GUI 的 Lite 和分类器特性。检查 TUI 打包中残留的 `voice_input`。区分优化构建 `--release` 和正式包特性 `release_bundle`，两者分别验证。
-- [x] **P7.2 统一应用身份。** macOS 已改用 Warp Lite、`dev.warp.WarpLite` 和 `warplite`，旧数据由脚本导入，见第二十八轮。
-- [x] **P7.3 实测最终产物。** 本机临时签名后检查 `.app`，从最终签名且资源齐全的应用制作 DMG。挂载后核对应用标识、签名和资源清单，从 `/Applications/Warp Lite.app` 启动，并与旧 WarpOss 同时运行。自用阶段不上传、不公证、不公开发布。
-- [x] **P7.4 同步维护说明。** README 已更新分支、构建、功能状态、上游基线、当前提交、已知限制和恢复方法。以后合入上游改动时重点检查默认特性、菜单、后台任务和打包资源是否重新引入已删功能。
-
-## 3. 最终验收清单
-
-| 编号 | 可重复操作 | 合格结果 |
-| --- | --- | --- |
-| L1 启动 | 无账户、空数据首次启动，再从旧配置启动。新建窗口、标签和分屏 | 直接出现可输入的本地 Shell，无空白页、登录、引导、崩溃或卡死 |
-| L2 补全 | 在样本仓库输入 `git che`、`git checkout `、`cd 中文`，再在 `cat  后缀` 中间补带空格文件名。切到另一目录重复 | 本地上下文正确，候选可选可取消，字符转义正确，右侧文本保留，不主动执行或联网 |
-| L3 编辑 | 鼠标移到行中，中文组词时按 Enter，跨行选取、粘贴、撤销重做，切换窗格再返回 | 组词确认不执行命令，未提交文本和光标仍在，撤销不误改历史，执行一次只生成一个命令块 |
-| L4 历史与块 | 输入部分旧命令，接受灰字或浏览历史后取消，再回填修改。运行一个成功和一个失败命令，搜索、选块、复制 | 草稿可恢复，历史无 AI 条目，退出状态可辨，复制内容准确，连续排版不丢块边界 |
-| L5 终端兼容 | 在分屏打开 Vim、less 或 tmux，拖动边界、缩放、滚动、退出，测试 Ctrl+C | 键鼠传递正确，无补全抢键，网格和光标对齐，退出后原会话可继续编辑 |
-| L6 工作区 | 四标签、左一右二分屏。切换横竖布局、跨窗拖动、最大化还原、重启。搜索中文文件并用外部编辑器打开 | 聚焦、路径和布局正确，不自动重新执行命令，无多余会话栏和空编辑窗格 |
-| L7 本地化 | 切换简中与英文，搜索设置、命令面板，调用旧快捷键和深链，重启 | 切换即时生效，保留偏好，旧入口不可达，命令与用户内容不被翻译 |
-| L8 离线与清理 | 完成 P5 两轮网络检查、P6 引用与包清单对账，核验安装副本和源包 | 无后台外连尝试、无废弃资源、无未解释依赖，日常终端和用户主动启动的程序仍可用 |
-
-### 后续执行时的检查命令
-
-按变更范围选择。命令基于当前目录结构，随模块和产物改名同步更新。测试筛选需确认实际命中了用例。
-
-```bash
-# P0 / P1 · Lite 应用与本地编辑、补全
-cargo check -p warp --bin warp-oss --no-default-features --features gui,warp_lite
-cargo nextest run -p warp --lib --no-default-features --features gui,warp_lite \
-  -E 'test(test_tab_completion) | test(test_history_up) | test(test_find_autosuggestion) | test(test_undo_redo)'
-cargo nextest run -p warp_editor -p warp_completer
-
-# P3 / P4 · 设置、恢复和数据迁移
-cargo nextest run -p warp --lib --no-default-features --features gui,warp_lite \
-  -E 'test(settings_view) | test(restoration)'
-cargo nextest run -p persistence
-
-# P5 / P6 · 搜索只是起点，还需追踪每个命中的消费者
-rg -n 'AISearch|SearchDrive|OpenMCPServerCollection|AgentConversationsModel|CloudEnvironmentCatalog' app/src
-./script/test_warp_lite_dependencies
-cargo tree -p warp --no-default-features --features gui,warp_lite -e normal,build
-cargo check --workspace --all-targets
-git diff --check
-
-# P7 · 先验证正式脚本参数，再核对本地构建产物
-./script/macos/bundle --channel oss --artifact app --arch aarch64 --check-only
-WARP_BIN_NAME=warp-oss WARP_CHANNEL=oss FEATURES=gui,warp_lite ./script/macos/run --dont-open
-codesign --verify --deep --strict "target/debug/bundle/osx/Warp Lite.app"
-find "target/debug/bundle/osx/Warp Lite.app/Contents/Resources" -type f | sort
-```
-
-如果修改了共享框架或打算合入主线，按仓库要求执行对应的格式、Clippy 和 presubmit 检查。最后以安装副本跑完 L1–L8，记录构建号、变更前后数据、测试结果和剩余问题。任何一项仍依赖隐藏入口、空服务或未经验证的迁移，都不能把该项标记为完成。
+</details>

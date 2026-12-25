@@ -6,6 +6,7 @@ use instant::Instant;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSBundle, NSString, NSURL};
+use url::Url;
 use warp_core::AppId;
 use warp_core::channel::ChannelState;
 use warp_errors::report_error;
@@ -157,21 +158,24 @@ impl<'a> Editor {
     ) -> (OpenFileInEditorMethod, Vec<String>) {
         let full_path_with_line_column =
             Self::format_file_path_with_line_and_column(full_path, line_column_number);
+        let editor_url = |scheme: &str| {
+            let path = Url::from_file_path(&full_path_with_line_column)
+                .map(|url| url.path().to_owned())
+                .unwrap_or_else(|_| full_path_with_line_column.clone());
+            format!("{scheme}://file{path}")
+        };
         match self {
             Editor::VSCode => (
                 OpenFileInEditorMethod::AppUrl(None),
-                vec![format!("vscode://file{}", full_path_with_line_column)],
+                vec![editor_url("vscode")],
             ),
             Editor::VSCodeInsiders => (
                 OpenFileInEditorMethod::AppUrl(None),
-                vec![format!(
-                    "vscode-insiders://file{}",
-                    full_path_with_line_column
-                )],
+                vec![editor_url("vscode-insiders")],
             ),
             Editor::Windsurf => (
                 OpenFileInEditorMethod::AppUrl(None),
-                vec![format!("windsurf://file{}", full_path_with_line_column)],
+                vec![editor_url("windsurf")],
             ),
             Editor::PyCharm | Editor::PyCharmCE => {
                 Self::jetbrains_command("pycharm", line_column_number, full_path)
@@ -195,11 +199,11 @@ impl<'a> Editor {
             ),
             Editor::Zed => (
                 OpenFileInEditorMethod::AppUrl(Some(Editor::ZED_IDENTIFIER)),
-                vec![format!("zed://file{}", full_path_with_line_column)],
+                vec![editor_url("zed")],
             ),
             Editor::ZedPreview => (
                 OpenFileInEditorMethod::AppUrl(Some(Editor::ZED_PREVIEW_IDENTIFIER)),
-                vec![format!("zed://file{}", full_path_with_line_column)],
+                vec![editor_url("zed")],
             ),
             Editor::GoLand => Self::jetbrains_command("goland", line_column_number, full_path),
             Editor::Rider => Self::jetbrains_command("rider", line_column_number, full_path),
@@ -212,7 +216,7 @@ impl<'a> Editor {
             }
             Editor::Cursor => (
                 OpenFileInEditorMethod::AppUrl(None),
-                vec![format!("cursor://file{}", full_path_with_line_column)],
+                vec![editor_url("cursor")],
             ),
             Editor::RustRoverPreview | Editor::RustRover => {
                 Self::jetbrains_command("rustrover", line_column_number, full_path)

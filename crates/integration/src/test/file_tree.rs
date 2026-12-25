@@ -1,4 +1,5 @@
 use regex::Regex;
+use warp::features::FeatureFlag;
 use warp::integration_testing::step::new_step_with_default_assertions;
 use warp::integration_testing::tab::assert_pane_title;
 use warp::integration_testing::terminal::wait_until_bootstrapped_single_pane_for_tab;
@@ -24,6 +25,63 @@ fn open_file_tree_panel(app: &mut App) {
             &WorkspaceAction::ToggleProjectExplorer,
         );
     });
+}
+
+#[cfg(target_os = "macos")]
+pub fn test_lite_file_tree() -> Builder {
+    FeatureFlag::WarpLite.set_enabled(true);
+    let toggle = |open| {
+        TestStep::new("Toggle project explorer")
+            .with_action(|app, _, _| open_file_tree_panel(app))
+            .add_assertion(move |app, window_id| {
+                workspace_view(app, window_id).read(app, |view, ctx| {
+                    async_assert_eq!(view.is_left_panel_open(ctx), open)
+                })
+            })
+    };
+    new_builder()
+        .with_real_display()
+        .use_tmp_filesystem_for_test_root_directory()
+        .with_setup(|utils| {
+            let root = utils.test_dir();
+            write_all_rc_files_for_test(&root, "cd \"$HOME\"");
+            std::fs::write(root.join("中文 示例.md"), "本地文件\n").unwrap();
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(TestStep::new("Start draft").with_typed_characters(&["echo "]))
+        .with_step(toggle(true))
+        .with_step(
+            TestStep::new("Request an external editor from the file menu")
+                .with_right_click_on_saved_position("file_tree_item:中文 示例.md")
+                .with_click_on_saved_position("Open in external editor")
+                .add_assertion(|app, window_id| {
+                    workspace_view(app, window_id).read(app, |view, _| {
+                        async_assert!(
+                            view.last_external_editor_request
+                                .as_ref()
+                                .is_some_and(|path| path.ends_with("中文 示例.md"))
+                                && view.tab_count() == 1
+                        )
+                    })
+                })
+                .add_assertion(|app, window_id| {
+                    pane_group_view(app, window_id, 0)
+                        .read(app, |group, _| async_assert_eq!(group.pane_count(), 1))
+                }),
+        )
+        .with_step(toggle(false))
+        .with_step(toggle(true))
+        .with_step(toggle(false))
+        .with_step(
+            TestStep::new("Continue editing after toggling the explorer")
+                .with_typed_characters(&["继续"])
+                .add_assertion(
+                    warp::integration_testing::terminal::assert_input_editor_contents(
+                        0,
+                        "echo 继续",
+                    ),
+                ),
+        )
 }
 
 /// Test that clicking a file in the file tree opens it in Warp's editor.
@@ -211,7 +269,7 @@ pub fn test_file_tree_keyboard_navigation() -> Builder {
             new_step_with_default_assertions("Navigate to a file and press Enter")
                 .with_keystrokes(&["down", "enter"])
                 .add_assertion(|app, window_id| {
-                    if warp::features::FeatureFlag::WarpLite.is_enabled() {
+                    if FeatureFlag::WarpLite.is_enabled() {
                         return workspace_view(app, window_id).read(app, |workspace, _| {
                             async_assert!(
                                 workspace

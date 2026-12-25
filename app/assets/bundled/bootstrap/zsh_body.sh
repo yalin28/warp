@@ -252,6 +252,9 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
   # Note that this is very performance sensitive code, so try not to
   # invoke any external commands in here.
   warp_preexec () {
+      if [[ "${WARP_REFRESH_ALIASES:-}" == 1 && "$1" =~ '(^|[[:space:];&|])(alias|unalias|source|\.)([[:space:]]|$)' ]]; then
+          _WARP_ALIASES_CHANGED=1
+      fi
       local warp_escaped_command="$(warp_escape_json $1)"
       warp_send_json_message "{\"hook\": \"Preexec\", \"value\": {\"command\": \"$warp_escaped_command\", \"session_id\": $WARP_SESSION_ID}}"
       warp_maybe_send_reset_grid_osc
@@ -503,7 +506,13 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
         honor_ps1="false"
       fi
 
+      local alias_update=""
+      if [[ -n "${_WARP_ALIASES_CHANGED:-}" ]]; then
+          unset _WARP_ALIASES_CHANGED
+          alias_update="\"aliases\": \"$(warp_escape_json "$(builtin alias)")\","
+      fi
       local escaped_json="{\"hook\": \"Precmd\", \"value\": {
+      $alias_update
       \"exit_code\": $exit_code,
       \"next_block_id\": \"$next_block_id\",
       \"pwd\": \"$escaped_pwd\",
@@ -939,7 +948,7 @@ if [[ -z $WARP_BOOTSTRAPPED ]]; then
 
   # The SSH logic only applies to local sessions, because we don't yet have support for bootstrapping
   # recursive SSH sessions.
-  if [[ $WARP_IS_LOCAL_SHELL_SESSION == "1" ]]; then
+  if [[ $WARP_IS_LOCAL_SHELL_SESSION == "1" && $WARP_USE_SSH_WRAPPER == "1" ]]; then
       # This helper function determines whether the user's ssh arguments imply
       # creation of a non-interactive session or otherwise would conflict with
       # our SSH wrapper.  Returns 0 for an interactive session; >0 otherwise.

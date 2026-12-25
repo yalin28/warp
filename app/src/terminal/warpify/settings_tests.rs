@@ -1,8 +1,38 @@
 use settings::{Setting, SyncToCloud};
+use warp_util::path::ShellFamily;
 use warpui::{App, SingletonEntity};
 
-use super::{EnableSshWrapper, UseSshTmuxWrapper, WarpifySettings};
+use super::{EnableSshWrapper, SshExtensionInstallMode, UseSshTmuxWrapper, WarpifySettings};
+use crate::features::FeatureFlag;
 use crate::test_util::settings::initialize_settings_for_tests;
+
+#[test]
+fn lite_ignores_ssh_autoinstall_without_overwriting_saved_settings() {
+    App::test((), |mut app| async move {
+        initialize_settings_for_tests(&mut app);
+        WarpifySettings::handle(&app).update(&mut app, |settings, ctx| {
+            settings
+                .enable_ssh_warpification
+                .set_value(true, ctx)
+                .unwrap();
+            settings
+                .ssh_extension_install_mode
+                .set_value(SshExtensionInstallMode::AlwaysInstall, ctx)
+                .unwrap();
+            let _lite = FeatureFlag::WarpLite.override_enabled(true);
+            assert!(!settings.ssh_wrapper_enabled());
+            assert!(
+                !settings
+                    .is_compatible_subshell_command("gcloud compute ssh vm", ShellFamily::Posix)
+            );
+            assert!(*settings.enable_ssh_warpification.value());
+            assert_eq!(
+                *settings.ssh_extension_install_mode.value(),
+                SshExtensionInstallMode::AlwaysInstall
+            );
+        });
+    });
+}
 
 #[test]
 fn test_parsed_subshell_commands_updated_via_self_subscription() {

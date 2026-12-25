@@ -271,6 +271,10 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
     # Note that this is very performance sensitive code, so try not to
     # invoke any external commands in here.
     warp_preexec () {
+        local alias_pattern='(^|[[:space:];&|])(alias|unalias|source|\.)([[:space:]]|$)'
+        if [[ "${WARP_REFRESH_ALIASES:-}" == 1 && "$BASH_COMMAND" =~ $alias_pattern ]]; then
+          _WARP_ALIASES_CHANGED=1
+        fi
         # Use the $BASH_COMMAND environment variable instead of $1, which is passed in by bash_preeexec.
         #
         # Bash_preexec intends to pass the command to preexec functions (as $1), but it utilizes session
@@ -687,7 +691,13 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
           warp_send_hook_kv_pair "session_id" "$WARP_SESSION_ID"
           warp_send_hook_via_kv_pairs_end
         else
+          local alias_update=""
+          if [[ -n "${_WARP_ALIASES_CHANGED:-}" ]]; then
+            unset _WARP_ALIASES_CHANGED
+            alias_update="\"aliases\": \"$(warp_escape_json "$(builtin alias)")\","
+          fi
           local escaped_json="{\"hook\": \"Precmd\", \"value\": {
+          $alias_update
           \"exit_code\": $exit_code,
           \"next_block_id\": \"$next_block_id\",
           \"pwd\": \"$escaped_pwd\",
@@ -962,7 +972,7 @@ if [ -z "$WARP_BOOTSTRAPPED" ]; then
 
     # The SSH logic only applies to local sessions, because we don't yet have support for bootstrapping
     # recursive SSH sessions.
-    if [[ $WARP_IS_LOCAL_SHELL_SESSION == "1" ]]; then
+    if [[ $WARP_IS_LOCAL_SHELL_SESSION == "1" && $WARP_USE_SSH_WRAPPER == "1" ]]; then
         # This helper function determines whether the user's ssh arguments imply
         # creation of a non-interactive session or otherwise would conflict with
         # our SSH wrapper.  Returns 0 for an interactive session; >0 otherwise.

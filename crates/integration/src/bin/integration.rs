@@ -483,7 +483,17 @@ fn register_tests() -> HashMap<&'static str, BoxedBuilderFn> {
     // Video recording test (manual only)
     register_test!(test_video_recording);
     register_test!(test_lite_workspace_baseline);
+    #[cfg(target_os = "macos")]
+    register_test!(test_lite_local_completions);
     register_test!(test_lite_session_picker);
+    #[cfg(target_os = "macos")]
+    register_test!(test_lite_drag_between_windows);
+    #[cfg(target_os = "macos")]
+    register_test!(test_lite_file_tree);
+    #[cfg(target_os = "macos")]
+    register_test!(test_lite_frame_timing);
+    #[cfg(target_os = "macos")]
+    register_test!(test_lite_vim_session);
     register_test!(test_lite_tab_close);
     register_test!(test_lite_layout_wide);
     register_test!(test_lite_layout_narrow);

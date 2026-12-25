@@ -478,6 +478,27 @@ impl Sessions {
         self.sessions.get(&session_id).map(Clone::clone)
     }
 
+    pub(in crate::terminal) fn refresh_aliases(&mut self, id: SessionId, output: &str) {
+        let Some(session) = self.sessions.get_mut(&id).filter(|s| s.is_local()) else {
+            return;
+        };
+        let aliases = session.shell().shell_type().aliases(output);
+        if aliases == session.info.aliases {
+            return;
+        }
+        // Keep in-flight completions on their original snapshot.
+        let mut info = session.info.clone();
+        info.aliases = aliases;
+        let mut updated = Session::new(info, session.command_executor.read().clone());
+        if session.has_loaded_external_commands() {
+            updated.external_commands = session.external_commands.clone();
+            updated.load_external_commands_future = session.load_external_commands_future.clone();
+        }
+        updated.additional_function_names = session.additional_function_names.clone();
+        updated.additional_builtin_names = session.additional_builtin_names.clone();
+        *session = Arc::new(updated);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.sessions.is_empty()
     }

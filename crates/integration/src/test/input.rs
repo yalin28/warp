@@ -24,6 +24,200 @@ use warpui_core::{Event, async_assert_eq};
 use super::new_builder;
 use crate::Builder;
 
+#[cfg(target_os = "macos")]
+pub fn test_lite_local_completions() -> Builder {
+    use std::os::unix::fs::PermissionsExt;
+
+    use warp::integration_testing::terminal::{
+        assert_active_block_received_precmd, assert_focused_editor_in_tab,
+        assert_input_editor_contents, run_alt_grid_program, run_completer,
+    };
+    use warpui_core::async_assert;
+
+    use crate::util::{ShellRcType, write_rc_files_for_test};
+
+    FeatureFlag::WarpLite.set_enabled(true);
+    let run = |command: &str| {
+        execute_command_for_single_terminal_in_tab(
+            0,
+            command.to_owned(),
+            ExpectedExitStatus::Success,
+            (),
+        )
+    };
+    let clear = || {
+        TestStep::new("Cancel the completion and discard the draft")
+            .with_keystrokes(&["escape", "ctrl-e", "ctrl-u"])
+            .set_timeout(Duration::from_secs(3))
+            .add_assertion(assert_input_editor_contents(0, ""))
+    };
+    let complete_branch = |prefix: &'static str| {
+        run_completer(0, format!("{prefix} feature-l")).add_assertion(move |app, window_id| {
+            single_input_view_for_tab(app, window_id, 0).read(app, |view, ctx| {
+                let draft = view.buffer_text(ctx);
+                async_assert_eq!(draft.trim_end(), format!("{prefix} feature-local"))
+            })
+        })
+    };
+    new_builder()
+        .with_real_display()
+        .use_tmp_filesystem_for_test_root_directory()
+        .with_setup(|utils| {
+            let git = utils.test_dir().join("git");
+            std::fs::write(
+                &git,
+                r#"#!/bin/sh
+if [ -f "$HOME/fail-branches" ] && [ "$1 $2" = "--no-optional-locks branch" ]; then
+  touch "$HOME/branch-failed"
+  exit 128
+fi
+exec /usr/bin/git "$@"
+"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(git, std::fs::Permissions::from_mode(0o755)).unwrap();
+            write_rc_files_for_test(
+                utils.test_dir(),
+                "export PATH=\"$HOME:$PATH\"\nalias gco='git checkout'",
+                [ShellRcType::Zsh, ShellRcType::Bash],
+            );
+        })
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(run(
+            "git init -qb main && git -c user.name=Test -c user.email=test@localhost \
+             commit --allow-empty -qm initial && git branch feature-local",
+        ))
+        .with_step(run(
+            "mkdir '中文 目录' && touch '中文 目录/hello world' '中文 目录/hello warp'",
+        ))
+        .with_step(run_completer(0, "git che"))
+        .with_step(clear())
+        .with_step(run("touch fail-branches"))
+        .with_step(
+            TestStep::new("Keep editing when the branch generator exits 128")
+                .with_typed_characters(&["git checkout feature-l"])
+                .with_keystrokes(&["tab"])
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(|_, _| {
+                    let home = std::env::var_os("HOME").unwrap();
+                    async_assert!(std::path::Path::new(&home).join("branch-failed").exists())
+                })
+                .add_assertion(assert_input_editor_contents(0, "git checkout feature-l")),
+        )
+        .with_step(clear())
+        .with_step(run("mv fail-branches recovered"))
+        .with_step(complete_branch("git checkout"))
+        .with_step(clear())
+        .with_step(complete_branch("gco"))
+        .with_step(clear())
+        .with_step(run("alias gcnew='git checkout'"))
+        .with_step(complete_branch("gcnew"))
+        .with_step(clear())
+        .with_step(
+            run("alias gcnew='git switch'").add_assertion(|app, window_id| {
+                single_input_view_for_tab(app, window_id, 0).read(app, |view, ctx| {
+                    let session = view.active_session(ctx).unwrap();
+                    async_assert_eq!(session.alias_value("gcnew"), Some("git switch"))
+                })
+            }),
+        )
+        .with_step(complete_branch("gcnew"))
+        .with_step(clear())
+        .with_step(run("unalias gcnew").add_assertion(|app, window_id| {
+            single_input_view_for_tab(app, window_id, 0).read(app, |view, ctx| {
+                let session = view.active_session(ctx).unwrap();
+                async_assert_eq!(session.alias_value("gcnew"), None)
+            })
+        }))
+        .with_step(run("test \"$(git branch --show-current)\" = main"))
+        .with_step(
+            run_completer(0, "cd 中文")
+                .add_assertion(assert_input_editor_contents(0, r"cd 中文\ 目录/")),
+        )
+        .with_step(clear())
+        .with_step(TestStep::new("Start a draft").with_typed_characters(&["cat "]))
+        .with_step(
+            TestStep::new("Insert a path without executing the draft")
+                .with_action(|app, window_id, _| {
+                    single_terminal_view_for_tab(app, window_id, 0).update(app, |view, ctx| {
+                        view.attach_path_as_context("中文 目录/hello world".as_ref(), ctx);
+                    });
+                })
+                .add_assertion(assert_input_editor_contents(
+                    0,
+                    "cat '中文 目录/hello world'",
+                )),
+        )
+        .with_step(clear())
+        .with_step(run("cd '中文 目录'"))
+        .with_step(
+            run_completer(0, "cat hello")
+                .add_assertion(assert_input_editor_contents(0, r"cat hello\ w")),
+        )
+        .with_step(clear())
+        .with_step(
+            TestStep::new("Complete a spaced filename in the middle of the command")
+                .with_typed_characters(&[r"cat hello\ wo 后缀"])
+                .with_keystrokes(&["left", "left", "left", "tab"])
+                .set_timeout(Duration::from_secs(3))
+                .add_assertion(assert_input_editor_contents(0, r"cat hello\ world 后缀")),
+        )
+        .with_step(
+            TestStep::new("Keep the draft during IME confirmation")
+                .with_keystrokes_in_composing(&["enter"])
+                .set_timeout(Duration::from_secs(3))
+                .add_assertion(assert_input_editor_contents(0, r"cat hello\ world 后缀")),
+        )
+        .with_step(clear())
+        .with_steps(run_alt_grid_program(
+            "/usr/bin/vim -Nu NONE -i NONE -n 'hello world'",
+            0,
+            0,
+            TestStep::new("Leave Vim without saving")
+                .with_keystrokes(&["escape"])
+                .with_typed_characters(&[":q!"])
+                .with_keystrokes(&["enter"]),
+            vec![
+                TestStep::new("Send keys directly to Vim")
+                    .with_typed_characters(&["i", "vim-input"])
+                    .with_keystrokes(&["tab"])
+                    .with_typed_characters(&["after-tab"])
+                    .set_timeout(Duration::from_secs(5))
+                    .add_assertion(|app, window_id| {
+                        single_terminal_view_for_tab(app, window_id, 0).read(app, |view, _| {
+                            let output = view.model.lock().alt_screen().output_to_string();
+                            async_assert!(
+                                output.contains("vim-input") && output.contains("after-tab")
+                            )
+                        })
+                    }),
+            ],
+        ))
+        .with_step(
+            TestStep::new("Wait for the prompt after Vim exits")
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(assert_active_block_received_precmd(0, 0))
+                .add_assertion(assert_focused_editor_in_tab(0)),
+        )
+        .with_step(
+            TestStep::new("Continue typing in the shell after Vim")
+                .with_typed_characters(&["test ! -s 'hello world' && touch ../vim-returned"])
+                .add_assertion(assert_input_editor_contents(
+                    0,
+                    "test ! -s 'hello world' && touch ../vim-returned",
+                )),
+        )
+        .with_step(
+            TestStep::new("Check that the shell executed the draft")
+                .with_keystrokes(&["enter"])
+                .set_timeout(Duration::from_secs(5))
+                .add_assertion(|_, _| {
+                    let home = std::env::var_os("HOME").unwrap();
+                    async_assert!(std::path::Path::new(&home).join("vim-returned").exists())
+                }),
+        )
+}
+
 /// Ensures that tab completions are hidden when the completions menu is opened
 /// but re-appear when the menu is closed.
 pub fn test_autosuggestions_are_hidden_when_opening_tab_completions() -> Builder {

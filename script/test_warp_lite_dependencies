@@ -3,8 +3,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-cargo tree --locked -p warp --no-default-features --features gui,warp_lite \
-  --edges normal,build --prefix none --format '{p}|{f}' | awk -F'|' '
+for features in gui,warp_lite release_bundle,extern_plist,gui,warp_lite; do
+  cargo tree --locked -p warp --no-default-features --features "$features" \
+    --edges normal,build --prefix none --format '{p}|{f}' | awk -F'|' '
   {
     split($1, package, " ")
     name = package[1]
@@ -14,6 +15,9 @@ cargo tree --locked -p warp --no-default-features --features gui,warp_lite \
         print "Unexpected Lite features: " $2
         failed = 1
       }
+    }
+    if (name == "warp_assets" && $2 ~ /(^|,)warp_lite(,| |$)/) {
+      lite_assets = 1
     }
     if (name ~ /^(ai|aws-config|aws-sdk-.*|warp_multi_agent_client|mcp|rmcp|opentelemetry|opentelemetry-otlp|input_classifier|natural_language_detection|http_server|app-installation-detection)$/ ||
         name ~ /^(firebase|hpke|tink-.*|oauth2|aha-reqwest-eventsource|eventsource-stream)$/ ||
@@ -26,8 +30,12 @@ cargo tree --locked -p warp --no-default-features --features gui,warp_lite \
       failed = 1
     }
   }
-  END { exit (!found || failed) }
-'
+  END {
+    if (!lite_assets) print "Missing Lite resource selection in warp_assets"
+    exit (!found || !lite_assets || failed)
+  }
+  '
+done
 
 # The app still consumes Drive models directly, so check the transport separately.
 cargo tree --locked -p warp_server_client --no-default-features \

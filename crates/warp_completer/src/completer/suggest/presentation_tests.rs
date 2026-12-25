@@ -1,6 +1,6 @@
 use super::{
-    ExplicitTabCompletion, MatchedSuggestion, Priority, Suggestion, SuggestionResults,
-    SuggestionType,
+    EngineFileType, ExplicitTabCompletion, MatchedSuggestion, Priority, Suggestion,
+    SuggestionResults, SuggestionType,
 };
 use crate::completer::{MatchStrategy, MatchType, TopLevelCommandCaseSensitivity};
 use crate::meta::Span;
@@ -29,6 +29,38 @@ fn results(query: &str, displays: &[&str]) -> SuggestionResults {
             .collect(),
         match_strategy: MatchStrategy::Fuzzy,
     }
+}
+
+#[test]
+fn escaped_filename_matches_literal_label_but_inserts_escaped_path() {
+    let query = r"src/中文\ wo";
+    let mut file = Suggestion::new(
+        "中文 world",
+        r"src/中文\ world",
+        None,
+        SuggestionType::Argument,
+        Priority::default(),
+    );
+    file.file_type = Some(EngineFileType::File);
+    let strategy = MatchStrategy::CaseInsensitive;
+    let matched = strategy.get_match_type(query, &file.replacement).unwrap();
+    let results = SuggestionResults {
+        replacement_span: Span::new(0, query.len()),
+        suggestions: vec![MatchedSuggestion::new(file, matched)],
+        match_strategy: strategy,
+    };
+    let ExplicitTabCompletion::InsertSingle { suggestion, .. } =
+        results.explicit_tab_completion(query, PATH_SEPARATORS)
+    else {
+        panic!("expected the matching file to be inserted");
+    };
+    assert_eq!(suggestion.suggestion.replacement, r"src/中文\ world");
+    assert_eq!(suggestion.matching_indices, [0, 1, 2, 3, 4]);
+    assert!(
+        results
+            .prepare_for_query(r"other/中文\ wo", PATH_SEPARATORS)
+            .is_empty()
+    );
 }
 
 #[test]
